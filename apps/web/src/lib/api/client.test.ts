@@ -3,6 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import {
   ApiError,
   apiFetch,
+  apiFetchEnvelope,
   apiFetchHalaman,
   bacaTotal,
   mockDelay,
@@ -105,6 +106,18 @@ describe("apiFetch", () => {
   it("membuka amplop { code, message, data }", async () => {
     jawab({ code: "200", message: "OK", data: { id: "5" } });
     assert.deepEqual(await apiFetch("/v1/master/perubahan/5"), { id: "5" });
+  });
+
+  it("membuka amplop { code, message, ml } walaupun data di-omit", async () => {
+    jawab({
+      code: "200",
+      message: "OK",
+      ml: { tersedia: true, data_utama: "DATASAFE", siklus: { cycle_id: "C20261125T02Z" } },
+      data_env: "prod",
+    });
+    const env = await apiFetchEnvelope<unknown>("/v1/prediksi/CBM-KRT");
+    assert.equal(env.ml?.tersedia, true);
+    assert.equal(env.ml?.siklus?.cycle_id, "C20261125T02Z");
   });
 });
 

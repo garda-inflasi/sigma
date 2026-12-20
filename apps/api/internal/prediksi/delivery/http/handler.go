@@ -11,6 +11,7 @@ import (
 	"github.com/garda-inflasi/api/internal/prediksi/domain"
 	"github.com/garda-inflasi/api/internal/prediksi/dto"
 	"github.com/garda-inflasi/api/internal/prediksi/usecase"
+	"github.com/garda-inflasi/api/pkg/middleware"
 	"github.com/garda-inflasi/api/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -69,8 +70,13 @@ func (h *Handler) Registri(c *gin.Context) {
 
 // GET /v1/prediksi/:kode?kabupaten=1171&horizon=14
 func (h *Handler) GetByKode(c *gin.Context) {
-	detail, ok := h.detail(c)
+	detail, ok := h.detail(c, middleware.DataEnv(c) == middleware.DataEnvProd)
 	if !ok {
+		return
+	}
+	if detail == nil {
+		// Mode Prod tanpa baris PostgreSQL: kembalikan objek kosong agar `"data"` tetap ada dan Pengaya melampirkan `ml.forecast`.
+		response.Success(c, map[string]any{})
 		return
 	}
 	response.Success(c, dto.ToProyeksi(*detail))
@@ -86,7 +92,7 @@ var csvHeader = []string{
 // Seri grafik satu komoditas (riwayat aktual, titik sambung, jalur proyeksi) sebagai CSV
 // (titik koma, BOM UTF-8, seperti ekspor lain). Sel kosong berarti titik itu tidak punya nilai tersebut.
 func (h *Handler) Export(c *gin.Context) {
-	detail, ok := h.detail(c)
+	detail, ok := h.detail(c, false)
 	if !ok {
 		return
 	}
@@ -131,7 +137,7 @@ func (h *Handler) Export(c *gin.Context) {
 }
 
 // detail memuat proyeksi lengkap untuk :kode; false bila sudah dijawab dengan galat.
-func (h *Handler) detail(c *gin.Context) (*domain.Detail, bool) {
+func (h *Handler) detail(c *gin.Context, izinkanKosongProd bool) (*domain.Detail, bool) {
 	var req dto.GetProyeksiRequest
 	if err := c.ShouldBindUri(&req); err != nil {
 		response.BadRequest(c, "Validasi gagal: "+err.Error())
@@ -145,6 +151,9 @@ func (h *Handler) detail(c *gin.Context) (*domain.Detail, bool) {
 	detail, err := h.uc.Detail(c.Request.Context(), req.Kode, kabupaten, horizon)
 	switch {
 	case errors.Is(err, usecase.ErrNotFound):
+		if izinkanKosongProd {
+			return nil, true
+		}
 		response.NotFound(c, "Proyeksi tidak ditemukan")
 		return nil, false
 	case err != nil:

@@ -51,11 +51,11 @@ async function kirimApi<T>(
   }
   if (res.status === 204) return { data: undefined as T, res };
   const body = (await res.json()) as unknown;
-  // Backend Go membungkus semua respons sebagai { code, message, data, ml?, data_env? }.
-  // Envelope di-unwrap di satu tempat ini agar pemanggil menerima payload langsung.
-  if (body && typeof body === "object" && "code" in body && "data" in body) {
+  // Backend Go membungkus semua respons sebagai { code, message, data?, ml?, data_env? }.
+  // Envelope di-unwrap di satu tempat ini agar pemanggil menerima payload & lampiran ml meskipun data di-omit.
+  if (body && typeof body === "object" && "code" in body && ("data" in body || "ml" in body)) {
     const envBody = body as {
-      data: T;
+      data?: T;
       ml?: LampiranMlResponse;
       data_env?: LingkunganData;
     };
@@ -69,7 +69,7 @@ async function kirimApi<T>(
       });
     }
     return {
-      data: envBody.data,
+      data: envBody.data as T,
       ml: envBody.ml,
       dataEnv: envBody.data_env,
       res,

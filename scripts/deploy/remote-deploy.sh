@@ -222,6 +222,13 @@ export MONGO_VOLUME="${MONGO_VOLUME:-garda_pipeline_mongo_data}"
 export MONGO_USER="${MONGO_USER:-garda}"
 export MONGO_DB="${MONGO_DB:-garda_inflasi}"
 export MONGO_DB_UNSEEN="${MONGO_DB_UNSEEN:-dataunseen}"
+if [[ "${MONGO_DB_SAFE:-}" == "datasafe" && -z "${MONGO_DB_PREDICTIONS:-}" ]]; then
+  MONGO_DB_SAFE="ml_predictions"
+  sed -i 's/^MONGO_DB_SAFE=datasafe$/MONGO_DB_SAFE=ml_predictions/' ./.env || true
+fi
+if ! grep -q '^MONGO_DB_PREDICTIONS=' ./.env 2>/dev/null; then
+  printf 'MONGO_DB_PREDICTIONS=%s\n' "${MONGO_DB_PREDICTIONS:-ml_predictions}" >> ./.env
+fi
 export MONGO_DB_PREDICTIONS="${MONGO_DB_PREDICTIONS:-ml_predictions}"
 export MONGO_DB_SAFE="${MONGO_DB_SAFE:-${MONGO_DB_PREDICTIONS}}"
 export CRAWLER_BRONZE_ONLY="${CRAWLER_BRONZE_ONLY:-true}"
@@ -262,6 +269,9 @@ if [[ "$NEED_PIPELINE" -eq 1 ]]; then
   export ML_N_JOBS="${ML_N_JOBS:-4}"
   export ML_INTERVAL_SELEKSI_JAM="${ML_INTERVAL_SELEKSI_JAM:-24}"
   mkdir -p ./data/raw ./data/silver ./data/gold ./data/models
+  # Container crawler (uid 10001) & ml-worker (uid 100) sama-sama menulis ke ./data di VM Linux.
+  chmod 0777 ./data/raw ./data/silver ./data/gold ./data/models
+  chmod -R a+rwX ./data/raw ./data/silver ./data/gold ./data/models 2>/dev/null || true
 fi
 
 if [[ -f ./.env.tags ]]; then

@@ -454,9 +454,16 @@ triggerML:
 
 	_, pState, err := o.postTrigger(ctx, o.pipelineURL, nil)
 	if err != nil {
-		o.catatChain("GAGAL", 100, "Gagal memicu ML pipeline: "+err.Error(), true, err.Error(), "")
-		o.broadcast(o.Status(context.Background()))
-		return
+		if errors.Is(err, ErrSedangBerjalan) {
+			// Crawler atau jadwal mungkin baru saja memicu ml-worker lebih dulu; ikut pantau job aktifnya.
+			if !pState.Berjalan {
+				pState = o.getWorkerStatus(ctx, o.pipelineURL)
+			}
+		} else {
+			o.catatChain("GAGAL", 100, "Gagal memicu ML pipeline: "+err.Error(), true, err.Error(), "")
+			o.broadcast(o.Status(context.Background()))
+			return
+		}
 	}
 	o.catatChain("ML_PIPELINE", 52, "ML pipeline dimulai ("+pState.JobID+").", false, "", pState.JobID)
 	o.broadcast(o.Status(ctx))
@@ -485,7 +492,7 @@ triggerML:
 				o.broadcast(o.Status(context.Background()))
 				return
 			}
-			o.catatChain("SELESAI", 100, "Rantai Crawler -> ML selesai. Hasil datasafe diperbarui.", true, "", pStat.JobID)
+			o.catatChain("SELESAI", 100, "Rantai Crawler -> ML selesai. Hasil ml_predictions diperbarui.", true, "", pStat.JobID)
 			o.broadcast(o.Status(context.Background()))
 			if o.log != nil {
 				o.log.Info("ml: rantai crawler -> pipeline selesai", map[string]interface{}{"chain_id": chainID, "cycle_id": pStat.CycleID})

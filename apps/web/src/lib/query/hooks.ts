@@ -252,9 +252,9 @@ export const useRingkasanEksekutif = (opsi?: LiveQueryOptions) => {
     placeholderData: keepPreviousData,
   });
 };
-export const useXai = (kode: string) => {
+export const useXai = (kode: string, enabled = true) => {
   useDataEnv();
-  return useQuery({ queryKey: qk.eksekutif.xai(kode), queryFn: () => api.eksekutif.xai(kode), placeholderData: (prev) => prev });
+  return useQuery({ queryKey: qk.eksekutif.xai(kode), queryFn: () => api.eksekutif.xai(kode), placeholderData: (prev) => prev, enabled });
 };
 export const useProyeksiRingkasan = () => {
   useDataEnv();
@@ -1103,11 +1103,12 @@ export const useMlCycles = (limit = 24) => {
   });
 };
 
-export const usePipelineJobs = () => {
+export const usePipelineJobs = (enabled = true) => {
   useDataEnv();
   return useQuery({
     queryKey: qk.crawler.jobs(),
     queryFn: getPipelineJobs,
+    enabled,
     refetchInterval: (q) => {
       const d = q.state.data;
       return d && (d.crawler.berjalan || d.pipeline.berjalan || d.chain.aktif) ? 2_500 : 15_000;

@@ -1,7 +1,9 @@
 """Daily (06:00 WIB) & hourly field-sync worker scheduler + healthcheck heartbeat."""
 
 import logging
+import os
 import threading
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +18,7 @@ from garda_crawler.config.settings import CrawlerSettings
 from garda_crawler.domain.enums import TriggerType
 from garda_crawler.orchestration.control_server import (
     CrawlerControlState,
+    notify_ml_pipeline,
     start_control_server_background,
 )
 from garda_crawler.orchestration.orchestrator import CrawlOrchestrator
@@ -89,6 +92,8 @@ def _run_daily_cycle(settings: CrawlerSettings, db: Database | None) -> None:
     repo = BronzeOnlyRepository() if (settings.bronze_only or db is None) else UnseenRepository(db)
     orchestrator = CrawlOrchestrator(settings, repo)
     orchestrator.run_sources(DEFAULT_ACTIVE_SOURCES, trigger=TriggerType.SCHEDULED, now_utc=utc_now())
+    if settings.bronze_only:
+        notify_ml_pipeline()
 
 
 def _run_field_sync_cycle(settings: CrawlerSettings, db: Database | None) -> None:
@@ -97,7 +102,10 @@ def _run_field_sync_cycle(settings: CrawlerSettings, db: Database | None) -> Non
             return
         now = utc_now()
         with PostgresFieldReader(settings.postgres_url) as reader:
-            entries = reader.fetch_all()
+            index = reader.fetch_index()
+            entries = reader.fetch_rows_by_ids([row["id"] for row in index])
+        if not entries:
+            return
         logs = PostgresCrawlLogRepository(settings.postgres_url)
         store = BronzeStore(
             local_dir=settings.bronze_dir,
@@ -144,12 +152,32 @@ class CrawlerWorker:
         else:
             self._db = db
         self._local_slots: dict[str, str] = {}
+        if self._db is None and settings.bronze_only and settings.postgres_url:
+            try:
+                import psycopg
+
+                with psycopg.connect(settings.postgres_url, connect_timeout=5) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT to_char(max((crawled_at AT TIME ZONE 'Asia/Jakarta')::date), 'YYYY-MM-DD')
+                            FROM crawl_logs
+                            WHERE source_code = 'BPS_TABLES'
+                              AND status IN ('WRITTEN', 'SKIPPED_DUPLICATE')
+                            """
+                        )
+                        row = cur.fetchone()
+                        if row and row[0]:
+                            self._local_slots["harian"] = str(row[0])
+            except Exception as exc:
+                logger.debug("skip restore harian slot from crawl_logs: %s", exc)
         self._stop_event = threading.Event()
         self.control_state = CrawlerControlState(self._db)
 
     def tick(self, now_utc: datetime | None = None) -> None:
         """Evaluate scheduled daily/hourly slots once and update heartbeat."""
         moment = now_utc or utc_now()
+        write_heartbeat(self._settings.heartbeat_path, moment)
         local_wib = moment.astimezone(WIB_TZ)
         daily_slot = local_wib.date().isoformat()
         hourly_slot = local_wib.strftime("%Y-%m-%dT%H")
@@ -168,7 +196,10 @@ class CrawlerWorker:
         except Exception as exc:
             logger.exception("hourly field sync error: %s", exc)
 
-        if local_wib.hour >= DAILY_RUN_HOUR_WIB:
+        bronze_kosong = self._settings.bronze_only and not any(
+            Path(self._settings.bronze_dir).rglob("*.json.gz")
+        )
+        if local_wib.hour >= DAILY_RUN_HOUR_WIB or bronze_kosong:
             try:
                 if self._db is not None:
                     run_if_due(
@@ -177,7 +208,7 @@ class CrawlerWorker:
                         daily_slot,
                         lambda: _run_daily_cycle(self._settings, self._db),
                     )
-                elif self._local_slots.get("harian") != daily_slot:
+                elif self._local_slots.get("harian") != daily_slot or bronze_kosong:
                     _run_daily_cycle(self._settings, None)
                     self._local_slots["harian"] = daily_slot
             except Exception as exc:
@@ -200,6 +231,7 @@ class CrawlerWorker:
             SCHEDULE_COLLECTION,
         )
         try:
+            write_heartbeat(self._settings.heartbeat_path)
             while not self._stop_event.is_set():
                 self.tick()
                 self._stop_event.wait(HEARTBEAT_INTERVAL_SECONDS)

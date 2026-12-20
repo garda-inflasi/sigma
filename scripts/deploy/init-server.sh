@@ -79,7 +79,7 @@ fi
 
 # 3. Create remote directories
 log_info "Menyiapkan direktori aplikasi di ${REMOTE_DIR} ..."
-vm_ssh "mkdir -p '${REMOTE_DIR}'/{compose,dist,scripts,backups,data/uploads,logs,docker/postgres,db/migrations} && chmod 750 '${REMOTE_DIR}' && chmod 700 '${REMOTE_DIR}/backups'"
+vm_ssh "mkdir -p '${REMOTE_DIR}'/{compose,dist,scripts,backups,data/uploads,data/raw,data/silver,data/gold,data/models,logs,docker/postgres,db/migrations} && chmod 750 '${REMOTE_DIR}' && chmod 700 '${REMOTE_DIR}/backups' && chmod 0777 '${REMOTE_DIR}'/data/{raw,silver,gold,models}"
 log_success "Struktur direktori di ${REMOTE_DIR} siap."
 
 # 4. Verify external Caddy gateway

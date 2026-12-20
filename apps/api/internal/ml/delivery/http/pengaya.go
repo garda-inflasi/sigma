@@ -18,7 +18,7 @@ import (
 
 // anggaranPengayaan membatasi seluruh bacaan Mongo untuk lampiran satu respons endpoint lama: Mongo yang lambat
 // hanya menunda respons sebanyak ini, lalu lampiran dikirim tersedia=false dan data lama tetap utuh.
-const anggaranPengayaan = 1500 * time.Millisecond
+const anggaranPengayaan = 3500 * time.Millisecond
 
 // kabupatenPrediksiBawaan sama dengan bawaan GET /v1/prediksi (internal/prediksi/usecase.DefaultKabupaten), supaya
 // blok forecast menerangkan wilayah yang sama dengan `data`.

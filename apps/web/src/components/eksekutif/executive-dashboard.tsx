@@ -370,9 +370,18 @@ export function ExecutiveDashboard() {
         />
       )}
 
-      {tab === "proyeksi" && lihatPrediksi && !proyeksiMl.aktif && (
+      {tab === "proyeksi" && lihatPrediksi && !proyeksiMl.aktif && !mlAktif && (
         <IsiPas>
           <XaiPanel kode={kode} onKodeChange={setKode} className="lg:flex-1" />
+        </IsiPas>
+      )}
+
+      {tab === "proyeksi" && lihatPrediksi && mlAktif && !proyeksiMl.aktif && (
+        <IsiPas>
+          <Kosong
+            judul="Proyeksi harga"
+            pesan="Belum ada hasil forecast harga harian di MongoDB ml_predictions untuk siklus ini."
+          />
         </IsiPas>
       )}
 

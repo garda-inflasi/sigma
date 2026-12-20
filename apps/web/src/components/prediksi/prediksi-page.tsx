@@ -68,6 +68,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PemilihSiklusMl } from "@/components/ml/siklus-ml";
 import { namaKomoditasMl } from "@/lib/ml/label";
+import { useMlAktif } from "@/lib/query/ml-hooks";
 import { PanelPenjelasan, PanelProyeksi } from "./panel-proyeksi";
 import {
   barisKomoditasMl,
@@ -252,6 +253,7 @@ export function PrediksiPage() {
   const params = useSearchParams();
   const router = useRouter();
   const [tab, setTab] = useTabHalaman(TAB, "proyeksi");
+  const mlAktif = useMlAktif();
   const [kode, setKode] = useState(params.get("komoditas") ?? "CBM-KRT");
   const {
     data: xai,
@@ -260,7 +262,7 @@ export function PrediksiPage() {
     isError: xaiGalat,
     error: galatXai,
     refetch: muatUlangXai,
-  } = useXai(kode);
+  } = useXai(kode, !mlAktif);
   const { data: proyeksiLama, isLoading: memuatProyeksiLama } =
     useProyeksiRingkasan();
   const { data: model, isLoading: memuatModel } = useModelPrediksi();
@@ -659,7 +661,7 @@ export function PrediksiPage() {
         </div>
       )}
 
-      {tab === "proyeksi" && ml.aktif && (
+      {tab === "proyeksi" && mlAktif && ml.aktif && (
         <TabProyeksiMl
           ml={ml}
           kode={kode}
@@ -671,7 +673,24 @@ export function PrediksiPage() {
         />
       )}
 
-      {tab === "proyeksi" && !ml.aktif && (
+      {tab === "proyeksi" && mlAktif && !ml.aktif && (
+        <IsiPas>
+          {ml.forecast.jenis === "memuat" ? (
+            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
+              <Shimmer className="h-80 w-full rounded-lg" />
+              <Shimmer className="h-64 w-full rounded-lg" />
+            </div>
+          ) : (
+            <EmptyState
+              icon={LineChart}
+              title="Proyeksi harga belum tersedia di Mode Prod"
+              description="Siklus training terbaru di MongoDB ml_predictions belum memiliki seri forecast harga harian untuk wilayah/komoditas ini."
+            />
+          )}
+        </IsiPas>
+      )}
+
+      {tab === "proyeksi" && !mlAktif && (
         <>
           <RingkasanKeputusan items={ringkasan} label="Ringkasan proyeksi" />
           <IsiPas kolom="lg:grid-cols-[minmax(0,1fr)_22rem]">

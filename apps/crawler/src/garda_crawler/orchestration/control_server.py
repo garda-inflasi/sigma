@@ -1,13 +1,17 @@
 """Internal HTTP control server (:8091) exposing /health, /status, and /run."""
 
 import json
+import logging
+import os
 import threading
+import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+import psycopg
 from pymongo.database import Database
 
 from garda_crawler.adapters.registry import DEFAULT_ACTIVE_SOURCES
@@ -23,6 +27,7 @@ from garda_crawler.transport.time_utils import ensure_utc, utc_now
 
 DEFAULT_CONTROL_PORT = 8091
 MAX_LOG_ENTRIES = 120
+_logger = logging.getLogger("garda_crawler.control")
 
 SCHEDULE_METADATA: dict[str, str] = {
     "harian": "Setiap hari 06:00 WIB",
@@ -30,10 +35,50 @@ SCHEDULE_METADATA: dict[str, str] = {
 }
 
 
-def find_last_failed_sources(db: Database | None) -> list[str]:
+def notify_ml_pipeline() -> None:
+    """Best-effort trigger `ml-worker` (/run) after Bronze crawl finishes."""
+    base = (os.environ.get("ML_PIPELINE_SERVICE_URL") or "http://ml-worker:8092").strip().rstrip("/")
+    if not base:
+        return
+    try:
+        req = urllib.request.Request(
+            f"{base}/run",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            _logger.info("ml-worker pipeline triggered after Bronze crawl: HTTP %s", resp.status)
+    except Exception as exc:
+        _logger.info("ml-worker auto-trigger skipped (%s): %s", base, exc)
+
+
+def find_last_failed_sources(db: Database | None, postgres_url: str = "") -> list[str]:
     """Identify retryable ERROR sources (excluding intentional DILEWATI/skipped sources)."""
     if db is None:
-        return []
+        if not postgres_url:
+            return []
+        try:
+            with psycopg.connect(postgres_url, connect_timeout=5) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT DISTINCT ON (source_code, dataset_code)
+                            source_code, status, error_message
+                        FROM crawl_logs
+                        ORDER BY source_code, dataset_code, crawled_at DESC, id DESC
+                        """
+                    )
+                    rows = cur.fetchall()
+            seen_pg = {
+                str(r[0]).upper()
+                for r in rows
+                if str(r[1]) == SourceStatus.ERROR and not str(r[2] or "").startswith(SKIPPED_MESSAGE_PREFIX)
+            }
+            return [s for s in DEFAULT_ACTIVE_SOURCES if s in seen_pg]
+        except Exception as exc:
+            _logger.warning("gagal membaca failed sources dari crawl_logs: %s", exc)
+            return []
     latest_by_dataset: dict[tuple[str, str], dict[str, Any]] = {}
     cursor = db[RUNS_COLLECTION].find(
         {"sumber": {"$in": list(DEFAULT_ACTIVE_SOURCES)}},
@@ -205,6 +250,8 @@ def _default_run_executor(
                     trigger=TriggerType.MANUAL,
                     on_progress=state.record_progress,
                 )
+                if settings.bronze_only:
+                    notify_ml_pipeline()
             else:
                 with MongoLeaseLock(state._db, "manual-control") as lock:  # noqa: SLF001
                     if not lock.acquired:
@@ -279,7 +326,8 @@ def create_control_server(
             if isinstance(raw_sources, list) and raw_sources:
                 sources = [str(item).strip().upper() for item in raw_sources if str(item).strip()]
             elif failed_only:
-                sources = find_last_failed_sources(state._db)  # noqa: SLF001
+                pg_dsn = settings.postgres_url if settings is not None else ""
+                sources = find_last_failed_sources(state._db, pg_dsn)  # noqa: SLF001
             else:
                 sources = list(DEFAULT_ACTIVE_SOURCES)
 

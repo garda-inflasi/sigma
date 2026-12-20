@@ -148,7 +148,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(json.dumps(payload_out, ensure_ascii=False, indent=2))
                     return 1
                 with reader:
-                    entries = reader.fetch_all()
+                    index = reader.fetch_index()
+                    entries = reader.fetch_rows_by_ids([row["id"] for row in index])
                 now = utc_now()
                 logs = PostgresCrawlLogRepository(settings.postgres_url) if settings.postgres_url else None
                 store = BronzeStore(

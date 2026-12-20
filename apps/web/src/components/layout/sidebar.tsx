@@ -8,6 +8,8 @@ import {
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
+  Play,
+  RotateCcw,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -35,8 +37,11 @@ import { inisialNama } from "@/lib/nama";
 import { spring } from "@/lib/motion/presets";
 import {
   useJumlahUsulanMenunggu,
+  usePipelineJobs,
   useRingkasanHarga,
   useSiklusAktif,
+  useTriggerCrawler,
+  useTriggerPipeline,
 } from "@/lib/query/hooks";
 import { can } from "@/lib/rbac/permissions";
 import { ROLES } from "@/lib/rbac/roles";
@@ -336,6 +341,149 @@ export function WorkspaceSwitcher({
   );
 }
 
+function SidebarPipelineWidget({ collapsed }: { collapsed: boolean }) {
+  const user = useSession();
+  const bolehKelola =
+    can(user, "sumber.kelola") || can(user, "model.kelola");
+  const { data: jobs } = usePipelineJobs(bolehKelola);
+  const triggerCrawler = useTriggerCrawler();
+  const triggerPipeline = useTriggerPipeline();
+
+  if (!bolehKelola) return null;
+
+  const crawlerAktif = jobs?.crawler.berjalan ?? false;
+  const mlAktif = jobs?.pipeline.berjalan ?? false;
+  const chainAktif = jobs?.chain.aktif ?? false;
+  const berjalan = crawlerAktif || mlAktif || chainAktif;
+  const mutating = triggerCrawler.isPending || triggerPipeline.isPending;
+
+  const gagal =
+    !berjalan &&
+    (jobs?.chain.tahap === "GAGAL" ||
+      jobs?.crawler.tahap === "GAGAL" ||
+      jobs?.pipeline.tahap === "GAGAL" ||
+      Boolean(jobs?.chain.error || jobs?.crawler.error || jobs?.pipeline.error));
+
+  const pct = chainAktif
+    ? jobs?.chain.progress_pct
+    : mlAktif
+      ? jobs?.pipeline.progress_pct
+      : crawlerAktif
+        ? jobs?.crawler.progress_pct
+        : undefined;
+
+  const statusText = chainAktif
+    ? `Rantai ${pct ?? 0}%`
+    : mlAktif
+      ? `Train ML ${pct ?? 0}%`
+      : crawlerAktif
+        ? `Crawler ${pct ?? 0}%`
+        : gagal
+          ? "Gagal"
+          : "Siaga";
+
+  const handleRetryPipeline = () => {
+    if (berjalan || mutating) return;
+    triggerCrawler.mutate({ lanjut_ml: true });
+  };
+
+  const handleTrainMl = () => {
+    if (berjalan || mutating) return;
+    triggerPipeline.mutate();
+  };
+
+  if (collapsed) {
+    return (
+      <div className="px-2 pb-1.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={handleRetryPipeline}
+              disabled={berjalan || mutating}
+              aria-label="Retry pipeline Crawler ke ML"
+              className={cn(
+                "flex h-8 w-full items-center justify-center rounded-md border border-sidebar-border/80 bg-sidebar-accent/35 text-muted-foreground transition hover:bg-sidebar-accent/70 hover:text-foreground disabled:opacity-50",
+                berjalan && "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+                gagal && "border-rose-500/40 text-rose-600 dark:text-rose-400",
+              )}
+            >
+              <RotateCcw
+                className={cn("size-3.5", berjalan && "animate-spin")}
+                strokeWidth={1.75}
+              />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            Pipeline: {statusText} · Klik untuk retry Crawler → ML
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-2.5 pb-2">
+      <div
+        className={cn(
+          "rounded-lg border border-sidebar-border/80 bg-sidebar-accent/30 p-2",
+          gagal && "border-rose-500/40 bg-rose-500/5",
+        )}
+      >
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <Link
+            href="/crawler"
+            className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-foreground/90 hover:underline"
+          >
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full bg-muted-foreground/60",
+                berjalan && "animate-pulse bg-emerald-500",
+                gagal && "bg-rose-500",
+              )}
+            />
+            <span className="truncate">Pipeline Data</span>
+          </Link>
+          <span
+            className={cn(
+              "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground",
+              berjalan && "text-emerald-600 dark:text-emerald-400",
+              gagal && "text-rose-600 dark:text-rose-400",
+            )}
+          >
+            {statusText}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={handleRetryPipeline}
+            disabled={berjalan || mutating}
+            title="Jalankan ulang Crawler lalu otomatis Training ML"
+            className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-sidebar-border bg-background/80 px-2 text-[11px] font-medium text-foreground transition hover:bg-sidebar-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RotateCcw
+              className={cn("size-3", (berjalan || triggerCrawler.isPending) && "animate-spin")}
+              strokeWidth={1.75}
+            />
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={handleTrainMl}
+            disabled={berjalan || mutating}
+            title="Latih ulang model ML dari data Bronze yang sudah ada"
+            className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-sidebar-border bg-background/80 px-2 text-[11px] font-medium text-foreground transition hover:bg-sidebar-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Play className="size-3" strokeWidth={1.75} />
+            Train ML
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar() {
   const user = useSession();
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -353,6 +501,7 @@ export function Sidebar() {
         <WorkspaceSwitcher collapsed={collapsed} />
       </div>
       <NavList collapsed={collapsed} />
+      <SidebarPipelineWidget collapsed={collapsed} />
       <div
         className={cn(
           "space-y-1 border-t border-sidebar-border p-2.5",

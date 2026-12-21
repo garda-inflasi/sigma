@@ -1,0 +1,6 @@
+# OSM ways that carry the traffic of a broken main road but are mapped as a small road.
+# Long routes skip small roads, so build-tiles.sh gives these the class of the road they replace.
+# Format: way ID, class. An ID that no longer exists in OSM does nothing.
+# Blangkejeren–Kutacane, around 3.676 N 97.661 E, washed out in the floods of November 2025 (OSM 2026-09-02)
+1554441210 trunk
+1554441209 trunk

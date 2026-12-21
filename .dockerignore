@@ -31,6 +31,9 @@ build
 *.test
 *.out
 
+# Ubin mesin rute (sekitar 110 MB); dipasang sebagai volume, bukan masuk image
+data/routing
+
 # Worktree dan data lokal Claude Code (bisa berukuran gigabyte)
 .claude
 

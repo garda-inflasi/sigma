@@ -30,6 +30,20 @@ x-s3-env: &s3-env
   S3_SECRET_ACCESS_KEY_STAGING: "${S3_SECRET_ACCESS_KEY_STAGING:-}"
   S3_SECRET_ACCESS_KEY_PROD: "${S3_SECRET_ACCESS_KEY_PROD:-}"
 
+# Pengiriman email (SMTP) dan Web Push (VAPID): api untuk reset sandi dan undangan, worker untuk notifikasi EWS.
+# SMTP_HOST atau kunci VAPID yang kosong berarti kanal itu tidak mengirim; notifikasinya hanya dicatat.
+x-notifikasi-env: &notifikasi-env
+  APP_BASE_URL: "${APP_PUBLIC_URL:-http://localhost:3000}"
+  SMTP_HOST: "${SMTP_HOST:-}"
+  SMTP_PORT: "${SMTP_PORT:-587}"
+  SMTP_USER: "${SMTP_USERNAME:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  SMTP_FROM: "${SMTP_FROM:-noreply@gardainflasi.id}"
+  SMTP_TLS: "${SMTP_TLS:-}"
+  VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+  VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+  VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:ews@gardainflasi.id}"
+
 services:
   api:
     build:
@@ -45,7 +59,7 @@ services:
       - ALL
     mem_limit: 256m
     environment:
-      <<: *s3-env
+      <<: [*s3-env, *notifikasi-env]
       APP_ENV: "${APP_ENV:-development}"
       APP_ADDR: "0.0.0.0:8080"
       OPS_ADDR: "0.0.0.0:9090"
@@ -62,6 +76,12 @@ services:
       ML_SERVICE_URL: "${ML_SERVICE_URL:-http://ml:8000}"
       ML_CONTROL_URL: "${ML_CONTROL_URL:-http://ml-worker:8092}"
       CRAWLER_CONTROL_URL: "${CRAWLER_CONTROL_URL:-http://crawler:8091}"
+      # Mesin rute jalan (profil `routing`). Bila mati, jarak menjadi perkiraan garis lurus yang ditandai.
+      VALHALLA_URL: "${VALHALLA_URL:-http://valhalla:8002}"
+      # Narasi policy brief. Tanpa kunci, brief disusun dari templat.
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
     networks:
       - garda_inflasi_net
 
@@ -79,6 +99,7 @@ services:
       - ALL
     mem_limit: 128m
     environment:
+      <<: *notifikasi-env
       APP_ENV: "${APP_ENV:-development}"
       DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:-${POSTGRES_USER:-garda}}}:${DB_APP_PASSWORD:-${DB_PASSWORD:-${POSTGRES_PASSWORD:-garda}}}@postgres:5432/${DB_NAME:-${POSTGRES_DB:-garda_inflasi}}?sslmode=disable"
       DB_MAX_CONNECTIONS: "${WORKER_DB_MAX_CONNS:-8}"
@@ -90,6 +111,7 @@ services:
       JOB_AUDIT_PARTISI_OWNER: "${JOB_AUDIT_PARTISI_OWNER:-rust}"
       JOB_AUDIT_VERIFIKASI_OWNER: "${JOB_AUDIT_VERIFIKASI_OWNER:-rust}"
       JOB_EWS_OWNER: "${JOB_EWS_OWNER:-rust}"
+      JOB_EWS_NOTIFIKASI_OWNER: "${JOB_EWS_NOTIFIKASI_OWNER:-rust}"
       JOB_INGESTION_OWNER: "${JOB_INGESTION_OWNER:-rust}"
       JOB_ML_OWNER: "${JOB_ML_OWNER:-rust}"
       JOB_PREDIKSI_OWNER: "${JOB_PREDIKSI_OWNER:-rust}"
@@ -272,22 +294,39 @@ services:
     networks:
       - garda_inflasi_net
 
+  # Mesin rute jalan. Hanya menyajikan ubin yang dibuat di laptop oleh scripts/routing/build-tiles.sh;
+  # VM tidak pernah membangun ubin. Nyalakan dengan COMPOSE_PROFILES=routing.
   valhalla:
-    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    image: ghcr.io/valhalla/valhalla:3.6.0
     container_name: garda-valhalla
     profiles: ["routing"]
     restart: unless-stopped
-    environment:
-      tile_urls: "${VALHALLA_TILE_URL:-https://download.geofabrik.de/asia/indonesia/sumatra-latest.osm.pbf}"
-      serve_tiles: "True"
-      build_elevation: "False"
-      build_admins: "True"
-      build_time_zones: "False"
-      use_tiles_ignore_pbf: "True"
-    ports:
-      - "127.0.0.1:8002:8002"
+    command: ["valhalla_service", "/routing/valhalla.json", "1"]
+    user: "65534:65534"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Terukur dengan ubin Aceh: 40 MB saat mulai, 290 MB setelah enam matriks 26x26.
+    mem_limit: 448m
+    tmpfs:
+      - /tmp:size=16m
     volumes:
-      - valhalla_data:/custom_files
+      - type: bind
+        source: ${ROUTING_DATA_DIR:-./data/routing}
+        target: /routing
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${VALHALLA_PORT:-8002}:8002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8002/status"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     networks:
       - garda_inflasi_net
 
@@ -298,4 +337,3 @@ networks:
 
 volumes:
   audit_arsip:
-  valhalla_data:

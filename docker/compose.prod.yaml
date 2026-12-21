@@ -30,6 +30,7 @@ services:
       ML_SERVICE_URL: "http://ml:8000"
       ML_CONTROL_URL: "http://ml-worker:8092"
       CRAWLER_CONTROL_URL: "http://crawler:8091"
+      VALHALLA_URL: "http://valhalla:8002"
     restart: unless-stopped
 
   worker:
@@ -100,6 +101,12 @@ services:
       COOKIE_SECURE: "true"
       GARDA_JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi}"
       APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:?APP_ALLOWED_ORIGINS wajib diisi (origin publik)}"
+    restart: unless-stopped
+
+  # Hanya jalan bila COMPOSE_PROFILES memuat `routing` dan ./data/routing berisi ubin (lihat compose.yaml).
+  valhalla:
+    image: ghcr.io/valhalla/valhalla:3.6.0
+    ports: !reset []
     restart: unless-stopped
 
   caddy:

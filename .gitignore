@@ -56,6 +56,7 @@ build/
 *.log
 /data/raw/
 /data/gold/
+/data/routing/
 mlruns/
 
 # === Deploy (build di Mac → transfer ke VM) ===

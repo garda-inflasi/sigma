@@ -175,6 +175,18 @@ pub async fn commit_to_postgres_with_origin(
     .await
     .map_err(|e| DomainError::Storage(format!("gagal upsert ml_training_cycles: {e}")))?;
 
+    // A second run inside the same hour reuses `cycle_id`: replace its rows instead of duplicating them.
+    for sql in [
+        "DELETE FROM ml_predictions WHERE cycle_id = $1",
+        "DELETE FROM region_clusters WHERE cycle_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(&s.cycle_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Storage(format!("gagal mengganti hasil siklus yang sama: {e}")))?;
+    }
+
     // 2. Forecasts -> existing `ml_predictions` table (`parquet_version` is VARCHAR(64), full S3 path lives in `ml_training_cycles.s3_serving_prefix`).
     let short_parquet_version = if s3_serving_prefix.len() <= 64 {
         s3_serving_prefix

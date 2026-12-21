@@ -4,5 +4,6 @@ pub mod config;
 pub mod control;
 pub mod inference;
 pub mod ops;
+pub mod series;
 pub mod telemetry;
 pub mod worker;

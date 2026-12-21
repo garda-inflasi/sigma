@@ -12,6 +12,7 @@ pub mod artifact_store;
 pub mod ledger;
 pub mod lock_manager;
 pub mod medallion;
+pub mod raw_discovery;
 pub mod raw_reader;
 pub mod schemas;
 pub mod serving_writer;

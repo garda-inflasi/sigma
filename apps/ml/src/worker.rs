@@ -1,16 +1,18 @@
-//! Full zero-MongoDB `mlv2 worker` cycle runner:
+//! ML cycle runner (PostgreSQL + Redis + S3/R2):
 //!
 //! 1. Acquire PostgreSQL distributed lease (`ml_worker_locks` + monotonic fencing token).
-//! 2. Load raw Parquet from S3/R2 (or seed isolated shadow raw data when `--seed-shadow` is passed)
-//!    and apply all anti-bias/anti-leakage rules (`ml_data::raw_reader`).
-//! 3. Run M2 feature engineering (`ml-features`), M3 clustering/forecasting (`ml-models`),
-//!    M4 evaluation/anomaly/XAI/EWS (`ml-eval`, `ml-post`), and M6 incremental `.safetensors` + PSI (`ml-incremental`).
-//! 4. Commit atomically across all 3 layers (NO MongoDB):
-//!    - S3/R2: `gold/serving/.../outputs.json`, `raw` Parquet zstd, `models/.../state.safetensors`,
+//! 2. Load raw Parquet from S3/R2: every `FRESH` run recorded in `crawl_runs` (live), or an isolated
+//!    synthetic dataset (`--seed-shadow`), then apply all anti-bias/anti-leakage rules (`ml_data::raw_reader`).
+//! 3. Run feature engineering (`ml-features`), clustering/forecasting (`ml-models`),
+//!    evaluation/anomaly/XAI/EWS (`ml-eval`, `ml-post`), and incremental `.safetensors` + PSI (`ml-incremental`).
+//! 4. Commit atomically across all 3 layers:
+//!    - S3/R2: `gold/serving/.../outputs.json`, `models/.../state.safetensors`,
 //!      `trained_ledger.parquet`, and CAS `models/manifests/active.json`.
 //!    - PostgreSQL (1 atomic tx): `ml_predictions`, `region_clusters`, `ml_inflasi_signals`,
 //!      `ml_xai_explanations`, `ml_ews_signals`, and `ml_training_cycles` (`BERJALAN` -> `BERHASIL`).
 //!    - Redis: `INCR ml:epoch`, cache `ml:latest:cycle`, and `PUBLISH ml:events`.
+//!
+//! A live cycle without usable price data ends as [`CycleRun::Skipped`]; it never publishes an empty cycle.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -24,13 +26,16 @@ use ml_data::medallion::{
     decode_raw_prices_parquet, encode_raw_prices_parquet, models_ledger_key, raw_parquet_key,
     serving_archive_key,
 };
+use ml_data::raw_discovery::{
+    PRICE_SOURCES, RawBatch, RawLocation, WEATHER_SOURCES, list_fresh_runs, load_runs, validate_raw_key,
+};
 use ml_data::raw_reader::filter_and_dedup_raw_prices;
-use ml_data::schemas::{RawPriceRecord, SilverPriceRow};
+use ml_data::schemas::RawPriceRecord;
 use ml_data::serving_writer::{commit_cycle_3step, notify_redis};
 use ml_data::time_utils::{build_cycle_id, seconds_until_next_cycle, to_wib_date, wib_date_str};
-use ml_domain::constants::{DEFAULT_HORIZONS, INFERENCE_Z_80};
+use ml_domain::constants::{DEFAULT_HORIZONS, INFERENCE_Z_80, MAX_LABEL_STALE_DAYS};
 use ml_domain::entities::{
-    AlertSignal, CycleOutputs, CycleSummary, ForecastResult, PriceSeries, QuantilePoint,
+    AlertSignal, CycleOutputs, CycleSummary, ForecastResult, QuantilePoint,
     RiskPrediction, XaiExplanation,
 };
 use ml_domain::enums::{ContributionUnit, CycleStatus, ModelFamily, SourceStatus};
@@ -48,12 +53,15 @@ use ml_models::clustering::fit_regency_clusters;
 use ml_models::forecasting::{fit_smoothing_params, forecast_smoothing_path};
 use ml_post::anomaly_detector::{IsolationForestModel, classify_anomaly_severity};
 use ml_post::explainability::{aggregate_factor_groups, narrate_forecast};
+use ml_http::control::CycleRequest;
 use ml_post::signal_builder::{build_pressure_signals, consolidate_ews_signals};
 use serde_json::json;
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::config::MlConfig;
 use crate::inference::wait_for_shutdown_signal;
+use crate::series::{build_daily_series, build_weather_history};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum RunMode {
@@ -224,36 +232,6 @@ fn build_shadow_raw_records(end_day: NaiveDate, run_id: &str) -> Vec<RawPriceRec
     records
 }
 
-fn group_into_price_series(rows: &[SilverPriceRow]) -> Vec<PriceSeries> {
-    let mut grouped: BTreeMap<(String, String), Vec<&SilverPriceRow>> = BTreeMap::new();
-    for r in rows {
-        grouped
-            .entry((r.komoditas_kode.clone(), r.kabupaten_kode.clone()))
-            .or_default()
-            .push(r);
-    }
-
-    let mut out = Vec::with_capacity(grouped.len());
-    for ((kom, kab), mut items) in grouped {
-        items.sort_by_key(|r| r.periode);
-        let dates: Vec<NaiveDate> = items.iter().map(|r| r.periode).collect();
-        let log_prices: Vec<f64> = items.iter().map(|r| r.nilai.ln()).collect();
-        let n = dates.len();
-        out.push(PriceSeries {
-            commodity_code: kom,
-            regency_code: kab,
-            dates,
-            log_prices,
-            is_original: vec![true; n],
-            weights: items.iter().map(|r| r.weight).collect(),
-            ages: vec![0.0; n],
-            unit: items.last().map(|r| r.satuan.clone()).unwrap_or_else(|| "Rp/kg".into()),
-            source_code: items.last().map(|r| r.sumber.clone()).unwrap_or_else(|| "PIHPS".into()),
-        });
-    }
-    out
-}
-
 fn prefix_key(shadow_prefix: Option<&str>, key: &str) -> String {
     match shadow_prefix {
         Some(p) if !p.trim().is_empty() => format!("{}/{}", p.trim_matches('/'), key.trim_start_matches('/')),
@@ -261,8 +239,73 @@ fn prefix_key(shadow_prefix: Option<&str>, key: &str) -> String {
     }
 }
 
-/// Run a single complete zero-MongoDB ML cycle across S3/R2 + PostgreSQL + Redis.
-pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<CycleOutputs, String> {
+const UPLOAD_CONCURRENCY: usize = 8;
+
+/// Upload many small artifacts with bounded concurrency; one failure fails the cycle before commit.
+async fn upload_all(store: &S3ObjectStore, items: Vec<(String, Bytes)>) -> Result<(), String> {
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut queue = items.into_iter();
+    loop {
+        while tasks.len() < UPLOAD_CONCURRENCY
+            && let Some((key, bytes)) = queue.next()
+        {
+            let store = store.clone();
+            tasks.spawn(async move { store.put_bytes(&key, bytes).await });
+        }
+        match tasks.join_next().await {
+            Some(done) => {
+                done.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+            }
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Result of one cycle: published outputs, or a controlled skip with the reason for the operator.
+#[derive(Debug)]
+pub enum CycleRun {
+    Completed(Box<CycleOutputs>),
+    Skipped { reason: String },
+}
+
+/// Price and weather records read for one live cycle.
+struct LiveInputs {
+    prices: RawBatch,
+    weather: RawBatch,
+}
+
+/// Read the raw history of a live cycle from `crawl_runs`, plus an explicitly named file.
+async fn load_live_inputs(
+    store: &S3ObjectStore,
+    pool: &PgPool,
+    loc: RawLocation<'_>,
+    raw_key: Option<&str>,
+    today: NaiveDate,
+) -> Result<LiveInputs, String> {
+    let price_runs = list_fresh_runs(pool, PRICE_SOURCES, today).await.map_err(|e| e.to_string())?;
+    let weather_runs = list_fresh_runs(pool, WEATHER_SOURCES, today).await.map_err(|e| e.to_string())?;
+    let mut prices = load_runs(store, loc, &price_runs).await;
+    let weather = load_runs(store, loc, &weather_runs).await;
+
+    // The crawler names the file it just wrote. `crawl_runs` normally lists it already; read it here
+    // only when that row is missing, so new data is never lost.
+    if let Some(key) = raw_key {
+        validate_raw_key(key, loc.raw_prefix).map_err(|e| e.to_string())?;
+        if !prices.keys.iter().chain(&weather.keys).any(|k| k == key) {
+            let obj = store.get_bytes(key).await.map_err(|e| e.to_string())?;
+            let records = decode_raw_prices_parquet(obj.bytes).map_err(|e| e.to_string())?;
+            prices.records.extend(records);
+            prices.keys.push(key.to_string());
+        }
+    }
+    for reason in prices.rejected.iter().chain(&weather.rejected) {
+        tracing::warn!(%reason, "run crawl tidak dipakai untuk training");
+    }
+    Ok(LiveInputs { prices, weather })
+}
+
+/// Run a single complete ML cycle across S3/R2 + PostgreSQL + Redis.
+pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<CycleRun, String> {
     let started = Instant::now();
     let now = Utc::now();
     let cycle_id = if opts.shadow_prefix.is_some() {
@@ -287,15 +330,18 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         .await
         .map_err(|e| format!("gagal konek PostgreSQL: {e}"))?;
 
-    let store = S3ObjectStore::build(
-        &cfg.s3.endpoint,
-        &cfg.s3.region,
-        &cfg.s3.bucket_models,
-        cfg.s3.access_key_id.expose(),
-        cfg.s3.secret_access_key.expose(),
-        !cfg.s3.secure,
-    )
-    .map_err(|e| e.to_string())?;
+    let open_bucket = |bucket: &str| {
+        S3ObjectStore::build(
+            &cfg.s3.endpoint,
+            &cfg.s3.region,
+            bucket,
+            cfg.s3.access_key_id.expose(),
+            cfg.s3.secret_access_key.expose(),
+            !cfg.s3.secure,
+        )
+        .map_err(|e| e.to_string())
+    };
+    let store = open_bucket(&cfg.s3.bucket_models)?;
 
     let lock_mgr = PostgresLockManager::new(pool.clone());
     let lock_name = if shadow.is_some() {
@@ -312,7 +358,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
 
     let run_result = async {
         // 1. Load or seed raw Parquet in Zone 1 (`raw/` or `<shadow>/raw/`).
-        let raw_key = if opts.seed_shadow {
+        let (raw_records, weather_records, raw_keys) = if opts.seed_shadow {
             let run_id = format!("SHADOW-{}", now.format("%Y%m%dT%H%M%SZ"));
             let records = build_shadow_raw_records(cutoff, &run_id);
             let bytes = encode_raw_prices_parquet(&records).map_err(|e| e.to_string())?;
@@ -342,36 +388,59 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             .await
             .map_err(|e| format!("gagal simpan crawl_runs shadow: {e}"))?;
 
-            key
-        } else {
-            opts.raw_key
+            (records, Vec::new(), vec![key])
+        } else if opts.mode == RunMode::Shadow {
+            let key = opts
+                .raw_key
                 .clone()
-                .ok_or_else(|| "setel --seed-shadow atau --raw-key untuk menjalankan siklus".to_string())?
+                .ok_or_else(|| "mode shadow membutuhkan --seed-shadow atau --raw-key".to_string())?;
+            let obj = store.get_bytes(&key).await.map_err(|e| e.to_string())?;
+            (decode_raw_prices_parquet(obj.bytes).map_err(|e| e.to_string())?, Vec::new(), vec![key])
+        } else {
+            let raw_store = open_bucket(&cfg.s3.bucket_raw)?;
+            let loc = RawLocation { bucket: &cfg.s3.bucket_raw, raw_prefix: &cfg.s3.prefix_raw };
+            let inputs = load_live_inputs(&raw_store, &pool, loc, opts.raw_key.as_deref(), cutoff).await?;
+            tracing::info!(
+                price_files = inputs.prices.keys.len(),
+                price_rows = inputs.prices.records.len(),
+                weather_files = inputs.weather.keys.len(),
+                rejected = inputs.prices.rejected.len() + inputs.weather.rejected.len(),
+                "data raw dibaca dari crawl_runs + S3"
+            );
+            if inputs.prices.records.is_empty() {
+                let reason = match inputs.prices.rejected.first() {
+                    Some(first) => format!("tidak ada Parquet harga yang bisa dipakai ({first})"),
+                    None => "belum ada data harga baru di crawl_runs; jalankan crawl PIHPS lebih dulu".into(),
+                };
+                return Ok(CycleRun::Skipped { reason });
+            }
+            (inputs.prices.records, inputs.weather.records, inputs.prices.keys)
         };
 
-        let raw_obj = store.get_bytes(&raw_key).await.map_err(|e| e.to_string())?;
-        let raw_records = decode_raw_prices_parquet(raw_obj.bytes).map_err(|e| e.to_string())?;
-
-        // 2. Apply anti-bias / anti-leakage rules & read trained ledger.
+        // 2. Apply anti-bias / anti-leakage rules & build one dense daily series per commodity x regency.
         let ledger_key = prefix_key(shadow, &models_ledger_key());
         let mut ledger = match store.get_bytes(&ledger_key).await {
             Ok(obj) => TrainedLedger::decode_parquet(obj.bytes).unwrap_or_default(),
             Err(_) => TrainedLedger::default(),
         };
-        let silver_rows = filter_and_dedup_raw_prices(&raw_records, ledger.last_trained_watermark());
-        let delta_series = group_into_price_series(&silver_rows);
-        let effective_rows = if delta_series.is_empty()
-            || delta_series.iter().any(|s| s.log_prices.len() < 28)
-        {
-            // Re-scoring full history when delta batch is smaller than smoothing window (28 days).
-            filter_and_dedup_raw_prices(&raw_records, None)
-        } else {
-            silver_rows
-        };
-        let series_list = group_into_price_series(&effective_rows);
+        let silver_rows = filter_and_dedup_raw_prices(&raw_records, None);
+        let built = build_daily_series(&silver_rows, cutoff);
+        if built.series.is_empty() {
+            return Ok(CycleRun::Skipped {
+                reason: format!(
+                    "belum ada deret harga yang layak dari {} berkas ({} terlalu pendek, {} terlalu usang); \
+                     jalankan backfill PIHPS untuk melengkapi riwayat",
+                    raw_keys.len(),
+                    built.too_short,
+                    built.too_stale
+                ),
+            });
+        }
+        let series_list = built.series;
+        let weather = build_weather_history(&weather_records);
 
         // 3. M2 feature panel & regency profiles (retained & propagated to XAI stage).
-        let panel = build_feature_panel(&series_list, &[], cutoff);
+        let panel = build_feature_panel(&series_list, &weather, cutoff);
         let weather_present = panel
             .weather_features
             .values()
@@ -386,7 +455,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             tracing::warn!(
                 cycle_id = %cycle_id,
                 weather_coverage_pct,
-                "feature panel dibangun tanpa observasi cuaca; faktor cuaca_hujan_7 tidak disisipkan sebagai 0.0 diam-diam"
+                "feature panel dibangun tanpa observasi cuaca; cuaca_hujan_7 dilaporkan kosong, bukan 0"
             );
         }
         let profiles = summarize_regency_profiles(&series_list);
@@ -419,6 +488,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         let mut ews_candidates = Vec::new();
         let mut anomaly_rows = Vec::new();
         let mut state_artifacts: BTreeMap<String, String> = BTreeMap::new();
+        let mut state_uploads: Vec<(String, Bytes)> = Vec::new();
         let mut winner_counts: BTreeMap<String, u64> = BTreeMap::new();
         let mut mapes = Vec::new();
         let mut rmses = Vec::new();
@@ -426,11 +496,13 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         for s in &series_list {
             let y: Vec<f64> = s.log_prices.iter().map(|v| v.exp()).collect();
             let latest_price = *y.last().unwrap_or(&1.0);
-            let latest_date = s.dates.last().copied().unwrap_or(cutoff);
+            // The grid ends at the cutoff; the last real observation can be older.
+            let grid_end = s.dates.last().copied().unwrap_or(cutoff);
+            let latest_date = s.latest_date().unwrap_or(grid_end);
 
             // Walk-forward selection: naive vs holt_winters on last 4 weekly origins.
             let mut fold_scores = FoldScores::new();
-            let origins = build_walk_forward_folds(latest_date);
+            let origins = build_walk_forward_folds(grid_end);
             let mut naive_map = BTreeMap::new();
             let mut hw_map = BTreeMap::new();
             let hw_params = fit_smoothing_params(&y, true).map_err(|e| e.to_string())?;
@@ -439,6 +511,8 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                     && let Some(pos) = s.dates.iter().position(|&d| d == orig_day)
                     && pos >= 30
                     && pos + 30 < y.len()
+                    // A forward-filled target would reward "nothing changes" for missing data.
+                    && s.ages[pos + 30] <= f64::from(MAX_LABEL_STALE_DAYS)
                 {
                     let train_slice = &y[..pos];
                     let actual_30 = y[pos + 30].ln();
@@ -460,12 +534,16 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             };
             *winner_counts.entry(model_family.as_str().into()).or_insert(0) += 1;
 
-            let best_scores = fold_scores
+            let evaluated = fold_scores
                 .get(model_family.as_str())
-                .and_then(|m| m.values().next().copied())
-                .unwrap_or(ml_eval::metrics::RegressionScores { rmse: 0.0, mape: 0.0 });
-            mapes.push(best_scores.mape);
-            rmses.push(best_scores.rmse);
+                .and_then(|m| m.values().next().copied());
+            // Without a testable fold there is no error to report; 0% would read as a perfect model.
+            if let Some(sc) = evaluated {
+                mapes.push(sc.mape);
+                rmses.push(sc.rmse);
+            }
+            let best_scores =
+                evaluated.unwrap_or(ml_eval::metrics::RegressionScores { rmse: 0.0, mape: 0.0 });
 
             let traj = forecast_smoothing_path(model_family.as_str(), &y, hw_params, 30)
                 .map_err(|e| e.to_string())?;
@@ -477,7 +555,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                     let spread = INFERENCE_Z_80 * sd * (f64::from(h) / 30.0).sqrt();
                     QuantilePoint {
                         horizon_days: h,
-                        target_date: latest_date + TimeDelta::days(i64::from(h)),
+                        target_date: grid_end + TimeDelta::days(i64::from(h)),
                         p10: (mid - spread).max(1.0),
                         p50: mid.max(1.0),
                         p90: (mid + spread).max(1.0),
@@ -504,7 +582,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 shadow,
                 &format!("models/state/{}_{}/{cycle_id}/state.safetensors", s.commodity_code, s.regency_code),
             );
-            store.put_bytes(&st_key, st_bytes).await.map_err(|e| e.to_string())?;
+            state_uploads.push((st_key.clone(), st_bytes));
             state_artifacts.insert(st_key, st_sha);
 
             let mid_split = y.len() / 2;
@@ -534,9 +612,15 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             }
 
             let mut metrics = BTreeMap::new();
-            metrics.insert("mape".into(), json!(best_scores.mape));
-            metrics.insert("rmse".into(), json!(best_scores.rmse));
+            metrics.insert("mape".into(), json!(evaluated.map(|sc| sc.mape)));
+            metrics.insert("rmse".into(), json!(evaluated.map(|sc| sc.rmse)));
             metrics.insert("psi".into(), json!(psi));
+            let rain_7d = panel
+                .weather_features
+                .get(&(s.commodity_code.clone(), s.regency_code.clone()))
+                .and_then(|rows| rows.last())
+                .and_then(|w| w.cuaca_hujan_7);
+            metrics.insert("cuaca_hujan_7_mm".into(), json!(rain_7d));
             metrics.insert("gate".into(), json!(format!("{gate:?}")));
 
             forecasts.push(ForecastResult {
@@ -547,7 +631,11 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 unit: s.unit.clone(),
                 model_name: model_family,
                 is_fallback: model_family == ModelFamily::Naive,
-                reason: "walk-forward shadow selection".into(),
+                reason: if evaluated.is_some() {
+                    "seleksi walk-forward naive vs holt_winters".into()
+                } else {
+                    "riwayat belum cukup untuk uji walk-forward".into()
+                },
                 metrics,
                 quantiles,
                 candidate_count: Some(2),
@@ -557,28 +645,17 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                     .map(|c| c.cluster_id),
             });
 
-            // M4 XAI factor attribution derived from actual feature panel (never silent 0.0 for missing weather).
-            let key = (s.commodity_code.clone(), s.regency_code.clone());
-            let mut feat_names = vec!["lag_7".into()];
-            let mut feat_vals = vec![(traj.values[29] - latest_price) / latest_price];
-            if let Some(rain) = panel
-                .weather_features
-                .get(&key)
-                .and_then(|rows| rows.last())
-                .and_then(|w| w.cuaca_hujan_7)
-            {
-                feat_names.push("cuaca_hujan_7".into());
-                feat_vals.push(rain);
-            }
-            if let Some(eid_days) = panel
-                .calendar_features
-                .get(&key)
-                .and_then(|rows| rows.last())
-                .map(|c| c.kal_hari_ke_idulfitri)
-            {
-                feat_names.push("kal_hari_ke_idulfitri".into());
-                feat_vals.push(eid_days);
-            }
+            // XAI: how much each forecast component moves the 30-day price, relative to the latest price.
+            // Weather and calendar are not inputs of these models, so they are not presented as causes.
+            let feature_change = |delta: f64| delta / latest_price.max(1.0);
+            let (feat_names, feat_vals): (Vec<String>, Vec<f64>) = [
+                ("tren_harga", feature_change(traj.level_delta[29] + traj.trend_delta[29])),
+                ("kal_pola_pekanan", feature_change(traj.seasonal_delta[29])),
+            ]
+            .into_iter()
+            .filter(|(_, v)| v.abs() > 1e-6)
+            .map(|(name, v)| (name.to_string(), v))
+            .unzip();
             let factors = aggregate_factor_groups(&feat_names, &feat_vals, 100.0, 3);
             let narrative = narrate_forecast(&s.commodity_code, &s.regency_code, factors.first());
             xai.push(XaiExplanation {
@@ -622,16 +699,8 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         ews_candidates.extend(build_pressure_signals(&risk_predictions));
         let ews_signals = consolidate_ews_signals(ews_candidates, &BTreeSet::new());
 
-        let mean_mape = if mapes.is_empty() {
-            0.0
-        } else {
-            mapes.iter().sum::<f64>() / mapes.len() as f64
-        };
-        let mean_rmse = if rmses.is_empty() {
-            0.0
-        } else {
-            rmses.iter().sum::<f64>() / rmses.len() as f64
-        };
+        let mean = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
+        let (mean_mape, mean_rmse) = (mean(&mapes), mean(&rmses));
 
         let mut counts = BTreeMap::new();
         counts.insert("forecasts".into(), forecasts.len() as u64);
@@ -648,7 +717,12 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 data_cutoff: cutoff,
                 duration_ms: Some(started.elapsed().as_millis() as u64),
                 status: CycleStatus::Succeeded,
-                message: "mlv2 shadow cycle selesai (PG + Redis + S3/R2, tanpa MongoDB)".into(),
+                message: format!(
+                    "Siklus {} selesai: {} deret dari {} berkas raw",
+                    opts.mode.as_str(),
+                    forecasts.len(),
+                    raw_keys.len()
+                ),
                 code_version: ml_domain::VERSION.into(),
                 target_inflasi: Some("INDEKS_PANGAN".into()),
                 counts,
@@ -673,6 +747,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             ews_signals,
         };
 
+        upload_all(&store, state_uploads).await?;
         lock_mgr.assert_held(&lease).await.map_err(|e| e.to_string())?;
 
         // 6. Atomic 3-step commit (S3/R2 Parquet/JSON + manifest CAS -> PG 1 tx -> Redis epoch/SSE).
@@ -740,10 +815,10 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             manifest = %receipt.manifest_key,
             redis_epoch = ?receipt.redis_epoch,
             duration_ms = started.elapsed().as_millis() as u64,
-            "mlv2 cycle commit 3 langkah selesai (PG + Redis + S3/R2, tanpa MongoDB)"
+            "siklus ML selesai di-commit (S3/R2 + PostgreSQL + Redis)"
         );
 
-        Ok(outputs)
+        Ok(CycleRun::Completed(Box::new(outputs)))
     }
     .await;
 
@@ -754,8 +829,14 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
 pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), String> {
     cfg.validate_production()?;
     if opts.once {
-        let outputs = run_cycle_once(cfg, &opts).await?;
-        println!("{}", serde_json::to_string_pretty(&outputs.summary).unwrap_or_default());
+        match run_cycle_once(cfg, &opts).await? {
+            CycleRun::Completed(outputs) => {
+                println!("{}", serde_json::to_string_pretty(&outputs.summary).unwrap_or_default());
+            }
+            CycleRun::Skipped { reason } => {
+                println!("{}", json!({ "status": ml_http::control::STATUS_SKIPPED, "pesan": reason }));
+            }
+        }
         return Ok(());
     }
 
@@ -763,16 +844,18 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
         selection_interval_hours = cfg.selection_interval_hours,
         n_jobs = cfg.n_jobs,
         control_addr = %cfg.control_addr,
-        s3_bucket_models = %cfg.s3.bucket_models,
+        deploy_env = cfg.s3.deploy_env,
+        bucket = %cfg.s3.bucket_models,
         "ml worker scheduler + control plane (:8092) aktif (PG + Redis + S3/R2)"
     );
 
     // Run internal control plane (`:8092`) concurrently with the hourly scheduler loop
-    // so `POST /v1/ml/pipeline/run` from `apiv2` triggers live zero-MongoDB cycles.
+    // so `POST /v1/ml/pipeline/run` from `apiv2` and the crawler can start cycles too.
     let control_state = crate::control::build_control_state(cfg.clone(), opts.clone());
     let control_listener = tokio::net::TcpListener::bind(cfg.control_addr)
         .await
         .map_err(|e| format!("gagal bind control port {}: {e}", cfg.control_addr))?;
+    let scheduler_state = control_state.clone();
     let control_task = tokio::spawn(async move {
         let _ = axum::serve(control_listener, ml_http::control::build_control_router(control_state))
             .with_graceful_shutdown(wait_for_shutdown_signal())
@@ -789,8 +872,15 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
                 break;
             }
             _ = tokio::time::sleep(std::time::Duration::from_secs_f64(wait_secs.max(1.0))) => {
-                if let Err(err) = run_cycle_once(cfg, &opts).await {
-                    tracing::error!(error = %err, "putaran siklus mlv2 gagal");
+                // Same path as `POST /run`, so /status shows scheduled cycles and runs never overlap.
+                let job_id = format!("JADWAL-{}", Utc::now().timestamp_millis());
+                match scheduler_state.start(Some(job_id), CycleRequest::default()) {
+                    (Some(task), _) => {
+                        if let Err(err) = task.await {
+                            tracing::error!(error = %err, "siklus terjadwal berhenti tidak wajar");
+                        }
+                    }
+                    (None, _) => tracing::info!("siklus terjadwal dilewati: siklus lain sedang berjalan"),
                 }
             }
         }

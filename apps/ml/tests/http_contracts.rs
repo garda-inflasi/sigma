@@ -88,7 +88,7 @@ async fn inference_http_server_matches_python_golden_contract_and_rejects_bad_pa
 
 #[tokio::test]
 async fn control_plane_enforces_anti_double_run_and_reports_progress() {
-    let executor: CycleExecutor = Arc::new(|progress| {
+    let executor: CycleExecutor = Arc::new(|progress, _request| {
         Box::pin(async move {
             progress("TRAINING", 50, "Melatih model...", Some("C20260630T10Z"));
             tokio::time::sleep(Duration::from_millis(120)).await;
@@ -121,4 +121,39 @@ async fn control_plane_enforces_anti_double_run_and_reports_progress() {
     assert_eq!(snap["tahap"], "SELESAI");
     assert_eq!(snap["progress_pct"], 100);
     assert_eq!(snap["cycle_id"], "C20260630T10Z");
+}
+
+#[tokio::test]
+async fn control_plane_passes_the_trigger_and_reports_a_skip_without_error() {
+    let seen: Arc<std::sync::Mutex<Vec<ml_http::control::CycleRequest>>> = Arc::default();
+    let sink = seen.clone();
+    let executor: CycleExecutor = Arc::new(move |_progress, request| {
+        sink.lock().unwrap().push(request);
+        Box::pin(async { Ok(json!({ "status": "SKIPPED", "pesan": "belum ada data harga baru" })) })
+    });
+    let state = PipelineControlState::new(executor);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, build_control_router(state)).await;
+    });
+
+    let (bad, _) = send_http(addr, "POST", "/run", Some("{bukan json")).await;
+    assert!(bad.contains("400"), "{bad}");
+
+    let body = json!({ "raw_key": "raw/a.parquet", "sumber": "PIHPS", "dataset": "d", "run_id": "R1" });
+    for payload in [body.to_string(), "{}".to_string()] {
+        let (st, _) = send_http(addr, "POST", "/run", Some(&payload)).await;
+        assert!(st.contains("202"), "{st}");
+        tokio::time::sleep(Duration::from_millis(60)).await;
+    }
+    let (_, body) = send_http(addr, "GET", "/status", None).await;
+    let snap: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((&snap["tahap"], &snap["error"]), (&json!("SKIPPED"), &Value::Null));
+    assert_eq!(snap["hasil"]["pesan"], "belum ada data harga baru");
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].raw_key.as_deref(), Some("raw/a.parquet"));
+    assert_eq!(seen[1], ml_http::control::CycleRequest::default());
 }

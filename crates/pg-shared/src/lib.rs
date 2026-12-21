@@ -13,6 +13,6 @@ pub use crawl::{
 pub use migrate::{MIGRATIONS_DIR, MigrationSummary, list_migration_versions};
 pub use pool::{PgPoolConfig, build_pool, healthcheck};
 pub use tx::{
-    AuditTxInput, begin_repeatable_read_ro, record_audit_tx, resolve_canonical_lock_key,
+    begin_repeatable_read_ro, resolve_canonical_lock_key,
     try_lock_xact,
 };

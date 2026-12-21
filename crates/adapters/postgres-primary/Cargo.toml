@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 backoffice = { path = "../../contexts/backoffice" }
 chrono.workspace = true
+domain = { path = "../../domain" }
 kernel = { path = "../../kernel" }
 security = { path = "../security" }
 serde.workspace = true

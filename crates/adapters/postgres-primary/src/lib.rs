@@ -12,6 +12,7 @@ pub mod ops_11_16;
 pub mod ops_17_21;
 pub mod ops_ingestion_medallion;
 pub mod ops_secondary;
+mod siklus_engine;
 pub mod worker_ops;
 
 use std::time::Duration;

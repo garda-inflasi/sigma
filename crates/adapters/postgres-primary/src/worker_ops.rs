@@ -10,10 +10,11 @@ use kernel::KernelError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{Acquire, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
-use crate::audit_tx::verify_audit_chain_live;
+use crate::audit_tx::{AuditWriteEvent, record_audit_tx, verify_audit_chain_live};
+use crate::siklus_engine;
 use crate::try_advisory_xact_lock;
 
 /// Shared maintenance lock key preventing `audit_partisi` and `audit_verifikasi` overlap.
@@ -273,8 +274,19 @@ impl PgWorkerOps {
 
             let dispatch_res = match event_type.as_str() {
                 "EwsAlertTriggered" => {
-                    self.consume_ews_alert_triggered_tx(&mut tx, event_id, &payload)
+                    // Savepoint: a failed statement would otherwise abort the whole batch, so the event could
+                    // neither be retried nor moved to the dead letters.
+                    let mut event_tx = tx
+                        .begin()
                         .await
+                        .map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
+                    let handled = self.consume_ews_alert_triggered_tx(&mut event_tx, event_id, &payload).await;
+                    match &handled {
+                        Ok(()) => event_tx.commit().await,
+                        Err(_) => event_tx.rollback().await,
+                    }
+                    .map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
+                    handled
                 }
                 other => Err(KernelError::Validation(format!(
                     "event_type outbox tidak dikenal: {other}"
@@ -613,108 +625,36 @@ impl PgWorkerOps {
     }
 
     async fn evaluate_siklus_tx(&self, tx: &mut Transaction<'_, Postgres>) -> Result<Value, KernelError> {
-        let rules = sqlx::query(
-            "SELECT kode, siklus::text AS siklus, indikator, jenis_ews::text AS jenis_ews,
-                    severity_min::text AS severity_min, jumlah_min, ambang, prioritas
-             FROM aturan_siklus
-             WHERE aktif = true
-             ORDER BY prioritas ASC",
-        )
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(|e| KernelError::Internal(format!("load aturan_siklus gagal: {e}")))?;
-
-        let latest_mtm: Option<f64> = sqlx::query_scalar(
-            "SELECT mtm::float8 FROM inflasi_bulanan ORDER BY periode DESC LIMIT 1",
-        )
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|e| KernelError::Internal(format!("load inflasi_bulanan mtm gagal: {e}")))?;
-
-        let mut target_siklus = "NORMAL".to_string();
-        let mut matched_rule: Option<String> = None;
-        let mut missing_mtm = false;
-
-        for r in rules {
-            let kode: String = r.get("kode");
-            let siklus: String = r.get("siklus");
-            let indikator: String = r.get("indikator");
-            match indikator.as_str() {
-                "ALERT_EWS" => {
-                    let jenis: String = r.get::<Option<String>, _>("jenis_ews").unwrap_or_default();
-                    let sev_min: String = r.get::<Option<String>, _>("severity_min").unwrap_or_default();
-                    let jml_min: i32 = r.get::<Option<i32>, _>("jumlah_min").unwrap_or(1);
-                    let count: i64 = sqlx::query_scalar(
-                        "SELECT count(*) FROM ews_alert
-                         WHERE status <> 'SELESAI'::status_ews
-                           AND jenis::text = $1
-                           AND severity >= $2::severity",
-                    )
-                    .bind(&jenis)
-                    .bind(&sev_min)
-                    .fetch_one(&mut **tx)
-                    .await
-                    .map_err(|e| KernelError::Internal(format!("count ews_alert gagal: {e}")))?;
-                    if count >= i64::from(jml_min.max(1)) {
-                        target_siklus = siklus;
-                        matched_rule = Some(kode);
-                        break;
-                    }
-                }
-                "INFLASI_MTM" => {
-                    let Some(mtm) = latest_mtm else {
-                        missing_mtm = true;
-                        continue;
-                    };
-                    if let Some(ambang) = r.get::<Option<f64>, _>("ambang") {
-                        let matched = if siklus == "SURPLUS" { mtm <= ambang } else { mtm >= ambang };
-                        if matched {
-                            target_siklus = siklus;
-                            matched_rule = Some(kode);
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        let _data_tersedia = !missing_mtm || matched_rule.is_some();
-
-        let current: Option<(i64, String, String)> = sqlx::query_as(
-            "SELECT id, wilayah_kode, siklus::text FROM siklus_ekonomi WHERE akhir_pada IS NULL ORDER BY mulai_pada DESC LIMIT 1",
-        )
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|e| KernelError::Internal(format!("load siklus aktif gagal: {e}")))?;
-
-        let mut changed = false;
-        if let Some((cur_id, wilayah, cur_siklus)) = current
-            && cur_siklus != target_siklus
-        {
-            sqlx::query("UPDATE siklus_ekonomi SET akhir_pada = NOW() WHERE id = $1")
-                .bind(cur_id)
-                .execute(&mut **tx)
-                .await
-                .map_err(|e| KernelError::Internal(format!("tutup siklus lama gagal: {e}")))?;
-            let alasan = json!({
-                "sumber": "worker_siklus_evaluasi",
-                "rule": matched_rule,
-                "dari": cur_siklus,
-                "ke": target_siklus,
-            });
-            sqlx::query(
-                "INSERT INTO siklus_ekonomi (wilayah_kode, siklus, mulai_pada, otomatis, alasan)
-                 VALUES ($1, $2::siklus, NOW(), true, $3)",
+        let ev = siklus_engine::evaluate(tx, siklus_engine::DEFAULT_WILAYAH).await?;
+        if ev.berubah {
+            tracing::info!(
+                dari = ev.sebelumnya.map_or("-", |s| s.as_db_str()),
+                ke = ev.siklus.map_or("-", |s| s.as_db_str()),
+                ringkasan = %ev.ringkasan,
+                "siklus ekonomi berganti"
+            );
+            record_audit_tx(
+                tx,
+                &AuditWriteEvent {
+                    aktor_id: None,
+                    aktor_nama: Some("Mesin siklus".into()),
+                    aktor_email: None,
+                    aktor_peran: None,
+                    aksi: "GANTI_SIKLUS".into(),
+                    entitas: "siklus_ekonomi".into(),
+                    entitas_id: siklus_engine::DEFAULT_WILAYAH.into(),
+                    hasil: "BERHASIL".into(),
+                    ip: None,
+                    user_agent: None,
+                    correlation_id: None,
+                    sebelum: Some(json!({ "siklus": ev.sebelumnya })),
+                    sesudah: Some(json!({ "siklus": ev.siklus, "alasan": ev.alasan })),
+                    metadata: Some(json!({ "pemicu": "jadwal", "ringkasan": ev.ringkasan })),
+                },
             )
-            .bind(&wilayah)
-            .bind(&target_siklus)
-            .bind(alasan)
-            .execute(&mut **tx)
-            .await
-            .map_err(|e| KernelError::Internal(format!("insert siklus baru gagal: {e}")))?;
-            changed = true;
+            .await?;
         }
-        Ok(json!({ "target": target_siklus, "rule": matched_rule, "changed": changed }))
+        Ok(json!({ "siklus": ev.siklus, "berubah": ev.berubah, "ringkasan": ev.ringkasan }))
     }
 
     // ── 5. `auth_pembersihan` ──

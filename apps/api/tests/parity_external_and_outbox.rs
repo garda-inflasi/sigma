@@ -42,6 +42,8 @@ async fn maybe_pg_pool() -> Option<PgPool> {
     connect_pool(&PgConfig::new(url)).await.ok()
 }
 
+/// The relay takes every pending event, so tests that run it must not overlap.
+static OUTBOX_QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 async fn sumber_data_anti_double_run_and_bps_key_redaction_pg() {
@@ -229,6 +231,7 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
         eprintln!("SKIP: TEST_DATABASE_URL not set");
         return;
     };
+    let _queue = OUTBOX_QUEUE.lock().await;
     let worker = PgWorkerOps::new(pool.clone());
     let event_id = Uuid::new_v4();
     let agg_id = format!("test-ews-{}", &event_id.to_string()[..8]);
@@ -287,6 +290,63 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
     // Cleanup synthetic outbox & dedup rows.
     let _ = sqlx::query("DELETE FROM outbox_consumer_dedup WHERE event_id = $1").bind(event_id).execute(&pool).await;
     let _ = sqlx::query("DELETE FROM outbox WHERE event_id = $1").bind(event_id).execute(&pool).await;
+}
+
+/// Regression: a failed statement aborted the transaction of the whole batch, so one bad event blocked the
+/// queue for good: nothing was processed, retried, or moved to the dead letters.
+#[tokio::test]
+async fn one_failing_outbox_event_does_not_block_the_others_pg() {
+    let Some(pool) = maybe_pg_pool().await else {
+        eprintln!("SKIP: TEST_DATABASE_URL not set");
+        return;
+    };
+    let _queue = OUTBOX_QUEUE.lock().await;
+    // The card title is the alert title plus a prefix, so a title of full length no longer fits.
+    let (alert_id, title): (i64, String) = sqlx::query_as(
+        "SELECT id, judul FROM ews_alert a WHERE komoditas_kode IS NOT NULL AND kabupaten_kode IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM intervensi i WHERE i.ews_alert_id = a.id) ORDER BY id LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("alert");
+    let set_title = async |t: String| {
+        sqlx::query("UPDATE ews_alert SET judul = $2 WHERE id = $1").bind(alert_id).bind(t).execute(&pool).await.expect("judul");
+    };
+    set_title("x".repeat(255)).await;
+
+    let (bad, good) = (Uuid::new_v4(), Uuid::new_v4());
+    for (event, alert) in [(bad, alert_id), (good, 9_999_999)] {
+        sqlx::query(
+            "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, next_retry_at)
+             VALUES ($1, 'EwsAlertTriggered', 'ews_alert', $2, $3, NOW() - interval '1 second')",
+        )
+        .bind(event)
+        .bind(alert.to_string())
+        .bind(json!({ "alert_id": alert, "severity": "KRITIS" }))
+        .execute(&pool)
+        .await
+        .expect("insert outbox event");
+    }
+    let report = PgWorkerOps::new(pool.clone()).run_outbox_relay_once(998_877_665_545, 50).await;
+    set_title(title).await;
+
+    let state = async |event: Uuid| -> (String, i32, bool) {
+        sqlx::query_as("SELECT status, attempts, last_error IS NOT NULL FROM outbox WHERE event_id = $1")
+            .bind(event)
+            .fetch_one(&pool)
+            .await
+            .expect("outbox row")
+    };
+    let (bad_state, good_state) = (state(bad).await, state(good).await);
+    for sql in [
+        "DELETE FROM outbox_consumer_dedup WHERE event_id = ANY($1)",
+        "DELETE FROM outbox WHERE event_id = ANY($1)",
+    ] {
+        sqlx::query(sql).bind(vec![bad, good]).execute(&pool).await.expect("cleanup");
+    }
+    report.expect("relay pass").expect("got lock");
+    assert_eq!(bad_state, ("PENDING".into(), 1, true), "gagal dicatat dan dicoba lagi");
+    assert_eq!(good_state, ("PROCESSED".into(), 0, false));
 }
 
 /// Regression: the crawler page's "Crawl" went to the ML worker's `/run` (which ignores its body), and the answer

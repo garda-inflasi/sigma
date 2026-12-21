@@ -2,6 +2,7 @@
 //! `garda-audit-v1` chained SHA-256 verification (byte-for-byte compatible with Go).
 
 pub mod audit;
+pub mod perubahan;
 pub mod pii_csv;
 pub mod rbac;
 

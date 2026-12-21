@@ -4,7 +4,7 @@
 use backoffice::{MANAGE_USERS_PERMISSION, ensure_not_last_user_manager, sanitize_csv_cell, verify_catalog};
 use chrono::{DateTime, Duration, Utc};
 use kernel::{
-    KernelError, Principal, has_csv_formula_prefix, mask_ip_partial, mask_phone,
+    KernelError, Principal, has_csv_formula_prefix, mask_phone,
     reject_markup_or_script, reject_unsafe_chars,
 };
 use serde_json::{Value, json};
@@ -1547,217 +1547,6 @@ impl PgAdminMasterOps {
     }
 
     // ── Audit Export CSV (03) ───────────────────────────────────────────────
-
-    pub async fn export_audit_csv(&self, limit: i64) -> Result<String, KernelError> {
-        let rows = sqlx::query(
-            "SELECT id, waktu, aktor_email, aktor_peran, aksi, entitas, entitas_id, hasil, ip
-               FROM audit_log ORDER BY id DESC LIMIT $1",
-        )
-        .bind(limit.clamp(1, 10_000))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("ekspor audit: {e}")))?;
-
-        let mut csv = String::from("id,waktu,aktor_email,aktor_peran,aksi,entitas,entitas_id,hasil,ip\n");
-        for r in rows {
-            let waktu: DateTime<Utc> = r.get("waktu");
-            csv.push_str(&format!(
-                "{},{},{},{},{},{},{},{},{}\n",
-                r.get::<i64, _>("id"),
-                waktu.to_rfc3339(),
-                csv_field(r.get::<Option<String>, _>("aktor_email").as_deref().unwrap_or("")),
-                csv_field(r.get::<Option<String>, _>("aktor_peran").as_deref().unwrap_or("")),
-                csv_field(&r.get::<String, _>("aksi")),
-                csv_field(&r.get::<String, _>("entitas")),
-                csv_field(&r.get::<String, _>("entitas_id")),
-                csv_field(&r.get::<String, _>("hasil")),
-                csv_field(&mask_ip_partial(r.get::<Option<String>, _>("ip").as_deref().unwrap_or(""))),
-            ));
-        }
-        Ok(csv)
-    }
-
-    // ── Master Details & Proposals SoD (04) ─────────────────────────────────
-
-    pub async fn get_komoditas_versi(&self, kode: &str) -> Result<Vec<Value>, KernelError> {
-        let rows = sqlx::query(
-            "SELECT versi, nama, kategori, satuan, harga_acuan, shelf_life_hari, pilot, berlaku_dari
-               FROM komoditas_versi WHERE komoditas_kode = $1 ORDER BY versi DESC",
-        )
-        .bind(kode)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("komoditas versi: {e}")))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                json!({
-                    "versi": r.get::<i32, _>("versi"),
-                    "nama": r.get::<String, _>("nama"),
-                    "kategori": r.get::<String, _>("kategori"),
-                    "satuan": r.get::<String, _>("satuan"),
-                    "harga_acuan": r.get::<i32, _>("harga_acuan"),
-                    "shelf_life_hari": r.get::<i32, _>("shelf_life_hari"),
-                    "pilot": r.get::<bool, _>("pilot"),
-                    "berlaku_dari": r.get::<DateTime<Utc>, _>("berlaku_dari"),
-                })
-            })
-            .collect())
-    }
-
-    pub async fn list_perubahan_master(&self, limit: i64) -> Result<Vec<Value>, KernelError> {
-        let rows = sqlx::query(
-            "SELECT id, kode, entitas, entitas_id, jenis, versi, status::text AS status,
-                    diajukan_oleh_id::text AS diajukan_oleh_id, alasan, dibuat_pada
-               FROM perubahan_master ORDER BY dibuat_pada DESC, id DESC LIMIT $1",
-        )
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("list perubahan_master: {e}")))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                json!({
-                    "id": r.get::<i64, _>("id").to_string(),
-                    "kode": r.get::<Option<String>, _>("kode"),
-                    "entitas": r.get::<String, _>("entitas"),
-                    "entitas_id": r.get::<Option<String>, _>("entitas_id"),
-                    "jenis": r.get::<Option<String>, _>("jenis"),
-                    "versi": r.get::<i32, _>("versi"),
-                    "status": r.get::<String, _>("status"),
-                    "diajukan_oleh_id": r.get::<Option<String>, _>("diajukan_oleh_id"),
-                    "alasan": r.get::<Option<String>, _>("alasan"),
-                    "dibuat_pada": r.get::<DateTime<Utc>, _>("dibuat_pada"),
-                })
-            })
-            .collect())
-    }
-
-    pub async fn delete_komoditas_safe(&self, kode: &str, actor_id: Option<Uuid>) -> Result<bool, KernelError> {
-        let mut tx = self.pool.begin().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-        let res = sqlx::query("DELETE FROM komoditas WHERE kode = $1")
-            .bind(kode)
-            .execute(&mut *tx)
-            .await;
-
-        match res {
-            Ok(done) => {
-                if done.rows_affected() > 0 {
-                    record_audit_tx(
-                        &mut tx,
-                        &AuditWriteEvent {
-                            aktor_id: actor_id,
-                            aktor_nama: None,
-                            aktor_email: None,
-                            aktor_peran: None,
-                            aksi: "HAPUS_KOMODITAS".into(),
-                            entitas: "komoditas".into(),
-                            entitas_id: kode.into(),
-                            hasil: "BERHASIL".into(),
-                            ip: None,
-                            user_agent: None,
-                            correlation_id: None,
-                            sebelum: None,
-                            sesudah: None,
-                            metadata: None,
-                        },
-                    )
-                    .await?;
-                }
-                tx.commit().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-                Ok(done.rows_affected() > 0)
-            }
-            Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23503") => {
-                Err(KernelError::Conflict(format!(
-                    "komoditas '{kode}' tidak dapat dihapus karena masih dirujuk oleh data lain"
-                )))
-            }
-            Err(e) => Err(KernelError::Internal(format!("hapus komoditas: {e}"))),
-        }
-    }
-
-    pub async fn decide_perubahan_master_tx(
-        &self,
-        id: i64,
-        reviewer_id: Uuid,
-        approve: bool,
-        alasan_penolakan: Option<&str>,
-    ) -> Result<(), KernelError> {
-        let mut tx = self.pool.begin().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-        let row = sqlx::query(
-            "SELECT entitas, entitas_id, status::text AS status, diajukan_oleh_id
-               FROM perubahan_master WHERE id = $1 FOR UPDATE",
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| KernelError::Internal(e.to_string()))?;
-
-        let Some(r) = row else {
-            return Err(KernelError::NotFound(format!("usulan perubahan '{id}' tidak ditemukan")));
-        };
-        let status: String = r.get("status");
-        let pengaju_id: Option<Uuid> = r.get("diajukan_oleh_id");
-        let entitas: String = r.get("entitas");
-        let entitas_id: String = r.get::<Option<String>, _>("entitas_id").unwrap_or_default();
-
-        if status != "MENUNGGU" {
-            return Err(KernelError::Conflict("usulan perubahan sudah diproses sebelumnya".into()));
-        }
-        if pengaju_id == Some(reviewer_id) {
-            return Err(KernelError::Forbidden(
-                "pelanggaran SoD: pengaju tidak boleh menyetujui/menolak usulannya sendiri".into(),
-            ));
-        }
-
-        if approve {
-            sqlx::query(
-                "UPDATE perubahan_master SET status = 'DISETUJUI', disetujui_oleh_id = $1, disetujui_pada = NOW() WHERE id = $2",
-            )
-            .bind(reviewer_id)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| KernelError::Internal(e.to_string()))?;
-        } else {
-            sqlx::query(
-                "UPDATE perubahan_master SET status = 'DITOLAK', ditolak_oleh_id = $1, ditolak_pada = NOW(), alasan_penolakan = $2 WHERE id = $3",
-            )
-            .bind(reviewer_id)
-            .bind(alasan_penolakan.unwrap_or("ditolak peninjau"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| KernelError::Internal(e.to_string()))?;
-        }
-
-        record_audit_tx(
-            &mut tx,
-            &AuditWriteEvent {
-                aktor_id: Some(reviewer_id),
-                aktor_nama: None,
-                aktor_email: None,
-                aktor_peran: None,
-                aksi: if approve { "SETUJUI_PERUBAHAN_MASTER" } else { "TOLAK_PERUBAHAN_MASTER" }.into(),
-                entitas,
-                entitas_id,
-                hasil: "BERHASIL".into(),
-                ip: None,
-                user_agent: None,
-                correlation_id: None,
-                sebelum: None,
-                sesudah: Some(json!({ "perubahan_id": id, "status": if approve { "DISETUJUI" } else { "DITOLAK" } })),
-                metadata: None,
-            },
-        )
-        .await?;
-
-        tx.commit().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-        Ok(())
-    }
 }
 
 fn sha256_lower(s: &str) -> String {
@@ -1821,9 +1610,9 @@ fn parse_csv_line(line: &str) -> Vec<String> {
     fields
 }
 
-fn csv_field(value: &str) -> String {
+pub(crate) fn csv_field(value: &str) -> String {
     let safe = sanitize_csv_cell(value);
-    if safe.contains([',', '"', '\n']) {
+    if safe.contains([',', ';', '"', '\r', '\n']) {
         format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
         safe

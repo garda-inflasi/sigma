@@ -1,12 +1,9 @@
 //! Transactional `audit_log` writer (PostgreSQL trigger `trg_audit_log_rantai` locks & chains
-//! SHA-256 automatically) + live streaming `garda-audit-v1` integrity verifier.
+//! SHA-256 automatically). Reading and verifying the log is in `audit_ops`.
 
-use backoffice::{AuditLogRow, AuditVerifier};
-use chrono::{DateTime, Utc};
 use kernel::{KernelError, Principal};
-use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -55,6 +52,31 @@ pub fn attach_impersonation_metadata(existing: Option<Value>, principal: Option<
 }
 
 impl AuditWriteEvent {
+    /// Successful action without details; set the other fields with struct update syntax.
+    pub fn baru(
+        aktor_id: Option<Uuid>,
+        aksi: impl Into<String>,
+        entitas: impl Into<String>,
+        entitas_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            aktor_id,
+            aktor_nama: None,
+            aktor_email: None,
+            aktor_peran: None,
+            aksi: aksi.into(),
+            entitas: entitas.into(),
+            entitas_id: entitas_id.into(),
+            hasil: "BERHASIL".into(),
+            ip: None,
+            user_agent: None,
+            correlation_id: None,
+            sebelum: None,
+            sesudah: None,
+            metadata: None,
+        }
+    }
+
     /// Populate actor fields & impersonation dual-actor metadata from an authenticated `Principal`.
     pub fn with_principal(mut self, principal: Option<&Principal>) -> Self {
         if let Some(p) = principal {
@@ -125,71 +147,4 @@ pub async fn record_audit_tx(
         KernelError::Internal("kesalahan kueri basis data (audit_insert)".into())
     })?;
     Ok(row_id)
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct AuditIntegrityReport {
-    pub valid: bool,
-    pub jumlah_baris: i64,
-    pub jumlah_masalah: i64,
-    pub id_awal: i64,
-    pub id_akhir: i64,
-    pub masalah: Vec<backoffice::AuditIssue>,
-}
-
-/// Stream `audit_log` rows ordered by ascending `id` and verify the `garda-audit-v1` SHA-256 chain.
-pub async fn verify_audit_chain_live(pool: &PgPool, limit: i64) -> Result<AuditIntegrityReport, KernelError> {
-    let rows = sqlx::query(
-        "SELECT id, waktu, kode, aktor_nama, aktor_email, aktor_peran, aksi, entitas, entitas_id,
-                hasil, ip, user_agent, correlation_id, sebelum::text AS sebelum, sesudah::text AS sesudah,
-                metadata::text AS metadata, hash_sebelumnya, hash
-           FROM audit_log
-          ORDER BY id ASC
-          LIMIT $1",
-    )
-    .bind(limit.clamp(1, 100_000))
-    .fetch_all(pool)
-    .await
-    .map_err(|e| {
-        tracing::error!(error = %e, "gagal membaca audit_log untuk verifikasi");
-        KernelError::Internal("kesalahan kueri basis data (audit_verify)".into())
-    })?;
-
-    let mut verifier = AuditVerifier::new(vec![]);
-    for r in rows {
-        let waktu: DateTime<Utc> = r.get("waktu");
-        let item = AuditLogRow {
-            id: r.get("id"),
-            waktu,
-            kode: r.get("kode"),
-            aktor_nama: r.get("aktor_nama"),
-            aktor_email: r.get("aktor_email"),
-            aktor_peran: r.get("aktor_peran"),
-            aksi: r.get("aksi"),
-            entitas: r.get("entitas"),
-            entitas_id: r.get("entitas_id"),
-            hasil: r.get("hasil"),
-            ip: r.get("ip"),
-            user_agent: r.get("user_agent"),
-            correlation_id: r.get("correlation_id"),
-            sebelum: r.get("sebelum"),
-            sesudah: r.get("sesudah"),
-            metadata: r.get("metadata"),
-            hash_sebelumnya: r.get("hash_sebelumnya"),
-            hash: r.get("hash"),
-        };
-        if let Err(err) = verifier.verify_row(&item) {
-            return Err(KernelError::Internal(err));
-        }
-    }
-    let _head = verifier.finish();
-
-    Ok(AuditIntegrityReport {
-        valid: verifier.jumlah_masalah == 0,
-        jumlah_baris: verifier.jumlah_baris,
-        jumlah_masalah: verifier.jumlah_masalah,
-        id_awal: verifier.id_awal,
-        id_akhir: verifier.id_akhir,
-        masalah: verifier.masalah,
-    })
 }

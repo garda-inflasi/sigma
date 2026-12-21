@@ -1,10 +1,16 @@
 //! Pure prediction, XAI, model registry, and what-if scenario simulation context.
 //! Formula in `simulate_scenario` mirrors Go `apps/api/internal/prediksi/usecase/simulasi.go` verbatim.
 
+pub mod komoditas;
+pub mod pelatihan;
+pub mod proyeksi;
+
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};
 
 pub const SUMBER_KOEFISIEN_ASUMSI: &str = "ASUMSI";
+/// Shown with every simulation: none of the coefficients were estimated from data.
+pub const CATATAN_KOEFISIEN: &str = "Terbatas: koefisien sensitivitas belum diestimasi dari data (riwayat pasokan, cuaca, dan subsidi belum tersedia) dan memakai asumsi generik yang sama untuk semua komoditas. Efek dijumlahkan linear di atas proyeksi model. Gunakan sebagai bahan diskusi, bukan keputusan final.";
 pub const CURAH_HUJAN_NORMAL: f64 = 100.0;
 pub const KOEF_HUJAN: f64 = 0.06;
 pub const KOEF_PASOKAN: f64 = -0.35;
@@ -75,7 +81,8 @@ fn make_effect(faktor: &str, koef: f64, deviasi: f64, parameter: f64) -> EfekSim
         faktor: faktor.to_string(),
         parameter,
         koefisien: koef,
-        efek_pct: round_dec(koef * deviasi, 1),
+        // `+ 0.0` turns a negative zero (a negative coefficient times no change) into zero.
+        efek_pct: round_dec(koef * deviasi, 1) + 0.0,
         sumber: SUMBER_KOEFISIEN_ASUMSI.to_string(),
     }
 }

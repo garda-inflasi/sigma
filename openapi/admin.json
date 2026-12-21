@@ -75,7 +75,7 @@
             "StaffBearer": []
           }
         ],
-        "summary": "Ekspor audit log CSV/JSON (PII tersamar)",
+        "summary": "Ekspor audit log CSV (PII tersamar)",
         "x-body-limit-bytes": 65536,
         "x-permission": "audit.lihat",
         "x-timeout-secs": 15
@@ -106,7 +106,7 @@
             "StaffBearer": []
           }
         ],
-        "summary": "Status verifikasi rantai hash SHA-256 garda-audit-v1",
+        "summary": "Verifikasi terakhir rantai hash garda-audit-v1, partisi, dan arsip",
         "x-body-limit-bytes": 65536,
         "x-permission": "audit.lihat",
         "x-timeout-secs": 10

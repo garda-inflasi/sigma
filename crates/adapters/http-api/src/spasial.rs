@@ -1,22 +1,33 @@
-//! Spatial routing & map HTTP routes (all 14 `/v1/spasial/*` endpoints live against PG,
-//! Redis route cache + automatic invalidation on road disruption changes, and Haversine fallback).
+//! Spatial map HTTP routes `/v1/spasial/*`: region borders, supply balance, real truck routes (Valhalla on
+//! OpenStreetMap) with detours around road disruptions, trips with a ferry, and the distribution optimiser.
 
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
+use chrono::{DateTime, NaiveDate, Utc};
 use http::{Method, StatusCode};
 use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{
-    KernelError, Principal, normalize_multiline, normalize_single_line, validate_aceh_coords,
-    validate_bounded_int, validate_code, validate_wilayah_kode,
+    KernelError, Principal, normalize_multiline, normalize_single_line, validate_aceh_coords, validate_bounded_int,
+    validate_code, validate_enum, validate_iso_date, validate_wilayah_kode,
 };
-use postgres_primary::GangguanInput;
+use postgres_primary::{GangguanInput, GangguanUbah, PgOps1116, RencanaBaru, RuteRencana, SaldoWilayah};
+use routing_valhalla::{
+    HasilWilayah, JaringanLaut, PermintaanRute, Profil, StatusMesin, TitikBernama, ValhallaAdapter,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use spasial::{Koordinat, haversine_fallback_distance, route_cache_key};
+use spasial::geometri::{Titik, sederhanakan_garis};
+use spasial::optimasi::{
+    Batas, FAKTOR_JALAN_BAWAAN, Posisi, TARIF_BAWAAN_TON_KM, bandingkan, optimalkan, pisah_posisi, serakah,
+};
+use spasial::rute::{KECEPATAN_ESTIMASI_KMJ, SumberRute, bulat1};
+use spasial::{Koordinat, haversine_km, route_cache_key};
 use uuid::Uuid;
 
 use crate::live::G1LiveDeps;
@@ -26,15 +37,15 @@ pub const SPASIAL_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::GET, "/v1/spasial/neraca", "spasial.lihat", 64 * 1024, 10, "Neraca surplus-defisit antar wilayah"),
     (Method::GET, "/v1/spasial/rute", "spasial.lihat", 64 * 1024, 10, "Daftar rute distribusi"),
     (Method::GET, "/v1/spasial/kandidat-cold-storage", "spasial.lihat", 64 * 1024, 10, "Kandidat lokasi cold storage"),
-    (Method::GET, "/v1/spasial/geometri", "spasial.lihat", 64 * 1024, 15, "Geometri GeoJSON wilayah"),
-    (Method::GET, "/v1/spasial/lokasi", "spasial.lihat", 64 * 1024, 10, "Titik lokasi fasilitas/pasar"),
-    (Method::GET, "/v1/spasial/titik-desa", "spasial.lihat", 64 * 1024, 10, "Titik desa"),
-    (Method::GET, "/v1/spasial/jarak", "spasial.lihat", 64 * 1024, 15, "Jarak/durasi via Valhalla + haversine fallback"),
+    (Method::GET, "/v1/spasial/geometri", "spasial.lihat", 64 * 1024, 15, "Batas wilayah (GeoJSON FeatureCollection)"),
+    (Method::GET, "/v1/spasial/lokasi", "spasial.lihat", 64 * 1024, 10, "Kabupaten/kota dari satu koordinat"),
+    (Method::GET, "/v1/spasial/titik-desa", "spasial.lihat", 64 * 1024, 10, "Sentra pertanian dan perkampungan"),
+    (Method::GET, "/v1/spasial/jarak", "spasial.lihat", 64 * 1024, 15, "Rute jalan truk (Valhalla) atau darat + kapal, dengan pengalihan gangguan jalan; estimasi garis lurus bila mesin mati"),
     (Method::GET, "/v1/spasial/gangguan-jalan", "spasial.lihat", 64 * 1024, 10, "Daftar gangguan jalan aktif"),
     (Method::POST, "/v1/spasial/gangguan-jalan", "logistik.kelola", 64 * 1024, 10, "Tambah gangguan jalan (+ invalidasi cache)"),
     (Method::PATCH, "/v1/spasial/gangguan-jalan/{id}", "logistik.kelola", 64 * 1024, 10, "Ubah gangguan jalan (+ invalidasi cache)"),
     (Method::DELETE, "/v1/spasial/gangguan-jalan/{id}", "logistik.kelola", 64 * 1024, 10, "Hapus gangguan jalan (+ invalidasi cache)"),
-    (Method::POST, "/v1/spasial/optimasi-rute", "spasial.lihat", 256 * 1024, 20, "Jalankan optimasi rute distribusi"),
+    (Method::POST, "/v1/spasial/optimasi-rute", "spasial.lihat", 256 * 1024, 20, "Rencana distribusi surplus ke defisit berbiaya terendah; `simpan` butuh izin logistik.kelola"),
     (Method::GET, "/v1/spasial/optimasi-rute", "spasial.lihat", 64 * 1024, 10, "Riwayat optimasi rute"),
 ];
 
@@ -49,18 +60,49 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     Ok(())
 }
 
+const EPOCH_SPASIAL: &str = "apiv2:spasial:epoch";
+const UMUR_CACHE_JARAK_DETIK: u64 = 300;
+const FAKTOR_JARAK_BAWAAN: f64 = 1.30;
+const JENIS_GANGGUAN: &[&str] = &["LONGSOR", "BANJIR", "JEMBATAN_PUTUS", "JALAN_RUSAK", "PENUTUPAN"];
+const TINGKAT_GANGGUAN: &[&str] = &["TUTUP_TOTAL", "TERHAMBAT"];
+const MAKS_PENYESUAIAN: usize = 50;
+/// The plan answers within the route timeout even when the engine draws the roads slowly.
+const TENGGAT_GAMBAR_RENCANA: Duration = Duration::from_secs(7);
+/// About 100 m: enough for lines on a map of the whole province.
+const TOLERANSI_RENCANA: f64 = 0.001;
+
+type Hasil = Result<Response, Response>;
+type Deps = Option<Extension<G1LiveDeps>>;
+
 fn map_err(e: KernelError) -> Response {
     http_core::map_kernel_error(e)
 }
 
-async fn get_wilayah(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    match ops.spasial_wilayah().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+fn salah(pesan: impl Into<String>) -> Response {
+    ApiError::new(ProblemCode::ValidationFailed, pesan.into()).into_response()
+}
+
+fn tidak_ada(pesan: &str) -> Response {
+    ApiError::new(ProblemCode::NotFound, pesan).into_response()
+}
+
+fn ok(data: impl serde::Serialize) -> Hasil {
+    Ok(Json(json!({ "code": "OK", "data": data })).into_response())
+}
+
+fn siap(deps: Deps) -> Result<(G1LiveDeps, Arc<PgOps1116>), Response> {
+    deps.and_then(|Extension(d)| d.ops_11_16.clone().map(|ops| (d, ops)))
+        .ok_or_else(|| ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response())
+}
+
+/// Trimmed text, `None` when empty.
+fn isi(s: Option<&str>) -> Option<&str> {
+    s.map(str::trim).filter(|s| !s.is_empty())
+}
+
+async fn get_wilayah(deps: Deps) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    ok(ops.spasial_wilayah().await.map_err(map_err)?)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -70,58 +112,47 @@ struct NeracaQuery {
     periode: Option<String>,
 }
 
-async fn get_neraca(
-    deps: Option<Extension<G1LiveDeps>>,
-    Query(q): Query<NeracaQuery>,
-) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    if let Some(ref p) = q.periode
-        && !p.trim().is_empty()
-        && chrono::NaiveDate::parse_from_str(p.trim(), "%Y-%m-%d").is_err()
-    {
-        return ApiError::new(ProblemCode::ValidationFailed, "format periode wajib YYYY-MM-DD").into_response();
-    }
-    let kom_filter = q
-        .komoditas
-        .or(q.komoditas_kode)
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    match ops.spasial_neraca_filtered(200, kom_filter.as_deref()).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+async fn get_neraca(deps: Deps, Query(q): Query<NeracaQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let komoditas = isi(q.komoditas.as_deref()).or(isi(q.komoditas_kode.as_deref()));
+    let periode = isi(q.periode.as_deref()).map(|p| validate_iso_date("periode", p)).transpose().map_err(map_err)?;
+    ok(ops.neraca_wilayah(komoditas, periode).await.map_err(map_err)?)
 }
 
-async fn get_rute(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    match ops.spasial_rute().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+async fn get_rute(deps: Deps) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    ok(ops.rute_distribusi().await.map_err(map_err)?)
 }
 
-async fn get_kandidat_cs(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    match ops.spasial_kandidat_cs().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+async fn get_kandidat_cs(deps: Deps) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    ok(ops.kandidat_cold_storage().await.map_err(map_err)?)
 }
 
-async fn get_geometri(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
+#[derive(Debug, Default, Deserialize)]
+struct GeometriQuery {
+    zoom: Option<i32>,
+    /// `min_lng,min_lat,max_lng,max_lat`
+    bbox: Option<String>,
+}
+
+fn baca_kotak(teks: &str) -> Result<[f64; 4], String> {
+    let angka: Option<Vec<f64>> = teks.split(',').map(|a| a.trim().parse().ok().filter(|v: &f64| v.is_finite())).collect();
+    let Some(Ok(k)) = angka.map(<[f64; 4]>::try_from) else {
+        return Err("bbox harus berisi empat angka: min_lng,min_lat,max_lng,max_lat".into());
     };
-    match ops.spasial_geometri().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
+    if k[0] > k[2] || k[1] > k[3] || k[0] < -180.0 || k[2] > 180.0 || k[1] < -90.0 || k[3] > 90.0 {
+        return Err("bbox di luar rentang atau terbalik".into());
     }
+    Ok(k)
+}
+
+async fn get_geometri(deps: Deps, Query(q): Query<GeometriQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let kotak = isi(q.bbox.as_deref()).map(baca_kotak).transpose().map_err(salah)?;
+    let zoom = q.zoom.unwrap_or(8);
+    validate_bounded_int("zoom", i64::from(zoom), 0, 22).map_err(map_err)?;
+    ok(ops.geometri_wilayah(zoom, kotak).await.map_err(map_err)?)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -130,328 +161,526 @@ struct LokasiQuery {
     lng: Option<f64>,
 }
 
-async fn get_lokasi(
-    deps: Option<Extension<G1LiveDeps>>,
-    Query(q): Query<LokasiQuery>,
-) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
+async fn get_lokasi(deps: Deps, Query(q): Query<LokasiQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let titik = match (q.lat, q.lng) {
+        (Some(lat), Some(lng)) if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) => Koordinat { lat, lng },
+        _ => return Err(salah("parameter lat dan lng wajib keduanya dan valid")),
     };
-    match (q.lat, q.lng) {
-        (Some(lat), Some(lng)) if lat.is_finite() && lng.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) => {
-            match ops.spasial_lokasi_by_point(lat, lng).await {
-                Ok(Some(data)) => Json(json!({ "code": "200", "data": data })).into_response(),
-                Ok(None) => ApiError::new(ProblemCode::NotFound, "wilayah tidak ditemukan").into_response(),
-                Err(e) => map_err(e),
+    match ops.wilayah_di_titik(titik).await.map_err(map_err)? {
+        Some(data) => ok(data),
+        None => Err(tidak_ada("wilayah tidak ditemukan")),
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct TitikDesaQuery {
+    jenis: Option<String>,
+    kabupaten_kode: Option<String>,
+}
+
+async fn get_titik_desa(deps: Deps, Query(q): Query<TitikDesaQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let jenis = isi(q.jenis.as_deref())
+        .map(|j| validate_enum("jenis", j, &["PERTANIAN", "PERKAMPUNGAN"]))
+        .transpose()
+        .map_err(map_err)?;
+    let kabupaten = isi(q.kabupaten_kode.as_deref()).map(validate_wilayah_kode).transpose().map_err(map_err)?;
+    ok(ops.titik_desa(jenis, kabupaten.as_deref()).await.map_err(map_err)?)
+}
+
+// ── Distance and route ──────────────────────────────────────────────────────
+
+#[derive(Debug, Default, Deserialize)]
+struct JarakQuery {
+    asal_kode: Option<String>,
+    asal_lat: Option<f64>,
+    asal_lng: Option<f64>,
+    tujuan_kode: Option<String>,
+    tujuan_lat: Option<f64>,
+    tujuan_lng: Option<f64>,
+    faktor_jalan: Option<f64>,
+    profil: Option<String>,
+}
+
+/// Point from explicit coordinates, otherwise from the code of a known place. `None` when neither is given.
+async fn cari_titik(
+    ops: &PgOps1116,
+    sebutan: &str,
+    kode: Option<&str>,
+    posisi: (Option<f64>, Option<f64>),
+) -> Result<Option<TitikBernama>, Response> {
+    let kode = isi(kode);
+    match posisi {
+        (Some(lat), Some(lng)) => {
+            validate_aceh_coords(lat, lng).map_err(map_err)?;
+            let nama = match kode {
+                Some(k) => ops.cari_titik(k).await.map_err(map_err)?.map(|(nama, _)| nama),
+                None => None,
+            };
+            Ok(Some(TitikBernama { nama: nama.unwrap_or_else(|| sebutan.to_string()), titik: Koordinat { lat, lng } }))
+        }
+        (None, None) => {
+            let Some(k) = kode else { return Ok(None) };
+            match ops.cari_titik(k).await.map_err(map_err)? {
+                Some((nama, titik)) => Ok(Some(TitikBernama { nama, titik })),
+                None => Err(tidak_ada(&format!("Titik {} dengan kode {k} tidak ditemukan", sebutan.to_lowercase()))),
             }
         }
-        (None, None) | (Some(_), _) | (_, Some(_)) => {
-            ApiError::new(ProblemCode::ValidationFailed, "parameter lat dan lng wajib keduanya dan valid").into_response()
-        }
+        _ => Err(salah(format!("Koordinat {} harus berisi lintang dan bujur", sebutan.to_lowercase()))),
     }
 }
 
-async fn get_titik_desa() -> Response {
-    Json(json!({ "code": "OK", "data": [] })).into_response()
+fn faktor_valid(faktor: Option<f64>, bawaan: f64) -> Result<f64, Response> {
+    match faktor.filter(|f| *f != 0.0) {
+        None => Ok(bawaan),
+        Some(f) if (1.0..=3.0).contains(&f) => Ok(f),
+        Some(_) => Err(salah("faktor_jalan harus di antara 1 dan 3")),
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct JarakQuery {
-    asal_lat: f64,
-    asal_lng: f64,
-    tujuan_lat: f64,
-    tujuan_lng: f64,
+/// The nearest facilities of one kind, with road distance and time.
+async fn fasilitas_terdekat(mesin: &ValhallaAdapter, asal: Koordinat, isi: &[Value], profil: Profil, faktor: f64) -> Vec<Value> {
+    let titik: Vec<Koordinat> = isi
+        .iter()
+        .map(|f| Koordinat { lat: f["lat"].as_f64().unwrap_or(f64::NAN), lng: f["lng"].as_f64().unwrap_or(f64::NAN) })
+        .collect();
+    mesin
+        .terdekat(asal, &titik, profil, faktor)
+        .await
+        .into_iter()
+        .map(|(i, km, menit)| {
+            let mut f = isi[i].clone();
+            f["jarak_lurus_km"] = json!(bulat1(haversine_km(asal, titik[i])));
+            f["jarak_jalan_km"] = json!(km);
+            f["estimasi_menit_tempuh"] = json!(menit);
+            f["menit_tempuh"] = json!(menit);
+            f
+        })
+        .collect()
 }
 
-async fn get_jarak(deps: Option<Extension<G1LiveDeps>>, Query(q): Query<JarakQuery>) -> Response {
-    let epoch = match deps.as_ref().and_then(|Extension(d)| d.redis.as_ref()) {
-        Some(r) => r.get_epoch("apiv2:spasial:epoch").await,
+async fn get_jarak(deps: Deps, Query(q): Query<JarakQuery>) -> Hasil {
+    let (d, ops) = siap(deps)?;
+    let faktor = faktor_valid(q.faktor_jalan, FAKTOR_JARAK_BAWAAN)?;
+    let profil = match isi(q.profil.as_deref()) {
+        None | Some("truck") => Profil::Truk,
+        Some("auto") => Profil::Mobil,
+        Some(_) => return Err(salah("profil harus truck atau auto")),
+    };
+    let asal = cari_titik(&ops, "Asal", q.asal_kode.as_deref(), (q.asal_lat, q.asal_lng))
+        .await?
+        .ok_or_else(|| salah("Isi asal_kode atau asal_lat dan asal_lng"))?;
+    let tujuan = cari_titik(&ops, "Tujuan", q.tujuan_kode.as_deref(), (q.tujuan_lat, q.tujuan_lng)).await?;
+
+    let epoch = match &d.redis {
+        Some(r) => r.get_epoch(EPOCH_SPASIAL).await,
         None => 0,
     };
-    let key = format!(
-        "{}:e{epoch}",
-        route_cache_key(
-            &format!("{:.4},{:.4}", q.asal_lat, q.asal_lng),
-            &format!("{:.4},{:.4}", q.tujuan_lat, q.tujuan_lng),
-        )
+    let sebut = |t: &TitikBernama| format!("{:.5},{:.5},{}", t.titik.lat, t.titik.lng, t.nama);
+    let kunci = format!(
+        "{}:{faktor}:{profil:?}:v2:e{epoch}",
+        route_cache_key(&sebut(&asal), &tujuan.as_ref().map(sebut).unwrap_or_default())
     );
-    if let Some(r) = deps.as_ref().and_then(|Extension(d)| d.redis.as_ref())
-        && let Some(hit) = r.get_string(&key).await
-        && let Ok(val) = serde_json::from_str::<Value>(&hit)
+    if let Some(r) = &d.redis
+        && let Some(hit) = r.get_string(&kunci).await
+        && let Ok(data) = serde_json::from_str::<Value>(&hit)
     {
-        return Json(json!({ "code": "OK", "cached": true, "data": val })).into_response();
+        return Ok(Json(json!({ "code": "OK", "cached": true, "data": data })).into_response());
     }
-    let (valhalla, medallion, redis) = match deps.as_ref() {
-        Some(Extension(d)) => (d.valhalla.clone(), d.medallion.clone(), d.redis.clone()),
-        None => (None, None, None),
-    };
-    let disruptions = match medallion {
-        Some(m) => m.list_active_gangguan_coords().await.unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let a = Koordinat { lat: q.asal_lat, lng: q.asal_lng };
-    let b = Koordinat { lat: q.tujuan_lat, lng: q.tujuan_lng };
-    let res = match valhalla {
-        Some(v) => v.compute_distance_async(a, b, &disruptions).await,
-        None => haversine_fallback_distance(a, b),
-    };
-    if let (Some(r), Ok(raw)) = (redis, serde_json::to_string(&res)) {
-        r.set_string_ex(&key, &raw, 300).await;
+
+    let mesin = d.valhalla.clone().unwrap_or_else(|| Arc::new(ValhallaAdapter::new(None)));
+    let mut data = json!({});
+    let mut dari_mesin = true;
+    if let Some(t) = &tujuan {
+        let gangguan = ops.gangguan_aktif().await.map_err(map_err)?;
+        let (pelabuhan, lintas) = ops.jaringan_laut().await.map_err(map_err)?;
+        let permintaan = PermintaanRute {
+            asal: &asal,
+            tujuan: t,
+            profil,
+            faktor,
+            gangguan: &gangguan,
+            laut: JaringanLaut { pelabuhan: &pelabuhan, lintas: &lintas },
+            alternatif: 2,
+        };
+        let hasil = mesin.hitung(&permintaan).await;
+        dari_mesin = hasil.status_mesin == StatusMesin::Terhubung;
+        data = json!(hasil);
+        // Older name of the same route, still read by the map.
+        data["rute_diblokir"] = data["rute_terdampak"].clone();
+        data["jarak_lurus_km"] = json!(bulat1(haversine_km(asal.titik, t.titik)));
+        data["tujuan_lat"] = json!(t.titik.lat);
+        data["tujuan_lng"] = json!(t.titik.lng);
+        data["tujuan_nama"] = json!(t.nama);
     }
-    Json(json!({ "code": "OK", "cached": false, "data": res })).into_response()
+    let (pasar, gudang): (Vec<Value>, Vec<Value>) =
+        ops.fasilitas_tujuan().await.map_err(map_err)?.into_iter().partition(|f| f["jenis"] == "PASAR");
+    data["asal_kode"] = json!(isi(q.asal_kode.as_deref()));
+    data["tujuan_kode"] = json!(isi(q.tujuan_kode.as_deref()));
+    data["asal_lat"] = json!(asal.titik.lat);
+    data["asal_lng"] = json!(asal.titik.lng);
+    data["asal_nama"] = json!(asal.nama);
+    data["faktor_jalan"] = json!(faktor);
+    data["profil_kendaraan"] = json!(if profil == Profil::Truk { "truck" } else { "auto" });
+    data["pasar_terdekat"] = json!(fasilitas_terdekat(&mesin, asal.titik, &pasar, profil, faktor).await);
+    data["cold_storage_terdekat"] = json!(fasilitas_terdekat(&mesin, asal.titik, &gudang, profil, faktor).await);
+
+    // An estimate is not kept: the real route must appear as soon as the engine is back.
+    if dari_mesin && let (Some(r), Ok(raw)) = (&d.redis, serde_json::to_string(&data)) {
+        r.set_string_ex(&kunci, &raw, UMUR_CACHE_JARAK_DETIK).await;
+    }
+    Ok(Json(json!({ "code": "OK", "cached": false, "data": data })).into_response())
 }
 
-async fn list_gangguan(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk spasial belum di-wire").into_response();
-    };
-    match repo.list_gangguan_jalan().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+// ── Road disruptions ────────────────────────────────────────────────────────
+
+#[derive(Debug, Default, Deserialize)]
+struct GangguanQuery {
+    aktif: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+async fn list_gangguan(deps: Deps, Query(q): Query<GangguanQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    ok(ops.daftar_gangguan(q.aktif).await.map_err(map_err)?)
+}
+
+#[derive(Debug, Default, Deserialize)]
 struct GangguanReq {
-    judul: String,
+    judul: Option<String>,
     jenis: Option<String>,
     tingkat: Option<String>,
     kabupaten_kode: Option<String>,
     ruas_jalan: Option<String>,
-    lat: f64,
-    lng: f64,
+    lat: Option<f64>,
+    lng: Option<f64>,
     radius_m: Option<i32>,
     keterangan: Option<String>,
     aktif: Option<bool>,
+    perkiraan_selesai: Option<DateTime<Utc>>,
+}
+
+impl GangguanReq {
+    /// The fields that were sent, checked against the limits of the table.
+    fn periksa(self) -> Result<GangguanUbah, KernelError> {
+        let pilih = |nama: &str, nilai: &Option<String>, boleh: &[&'static str]| {
+            isi(nilai.as_deref()).map(|n| validate_enum(nama, n, boleh).map(str::to_string)).transpose()
+        };
+        match (self.lat, self.lng) {
+            (Some(lat), Some(lng)) => drop(validate_aceh_coords(lat, lng)?),
+            (None, None) => {}
+            _ => return Err(KernelError::Validation("lat dan lng harus diisi bersama".into())),
+        }
+        if let Some(r) = self.radius_m {
+            validate_bounded_int("radius_m", i64::from(r), 50, 10_000)?;
+        }
+        Ok(GangguanUbah {
+            judul: self.judul.as_deref().map(|j| normalize_single_line("judul gangguan", j, 1, 180)).transpose()?,
+            jenis: pilih("jenis gangguan", &self.jenis, JENIS_GANGGUAN)?,
+            tingkat: pilih("tingkat gangguan", &self.tingkat, TINGKAT_GANGGUAN)?,
+            ruas_jalan: self.ruas_jalan.as_deref().map(|r| normalize_single_line("ruas jalan", r, 0, 160)).transpose()?,
+            lat: self.lat,
+            lng: self.lng,
+            radius_m: self.radius_m,
+            keterangan: self
+                .keterangan
+                .as_deref()
+                .map(|k| normalize_multiline("keterangan", k, 0, 1000, false))
+                .transpose()?,
+            aktif: self.aktif,
+            perkiraan_selesai: self.perkiraan_selesai,
+        })
+    }
+}
+
+fn pelaku(principal: Option<Extension<Principal>>) -> Result<(Principal, Uuid), Response> {
+    let Some(Extension(p)) = principal else {
+        return Err(ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response());
+    };
+    let id = Uuid::parse_str(&p.user_id).map_err(|_| salah("user_id tidak valid"))?;
+    Ok((p, id))
+}
+
+/// Routes in the cache were computed with the old disruptions.
+async fn lupakan_rute(d: &G1LiveDeps) {
+    if let Some(r) = &d.redis {
+        let _ = r.incr_epoch(EPOCH_SPASIAL).await;
+    }
 }
 
 async fn create_gangguan(
-    deps: Option<Extension<G1LiveDeps>>,
+    deps: Deps,
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<GangguanReq>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+) -> Hasil {
+    let (p, uid) = pelaku(principal)?;
+    let (d, ops) = siap(deps)?;
+    let kabupaten = isi(body.kabupaten_kode.as_deref()).map(validate_wilayah_kode).transpose().map_err(map_err)?;
+    let g = body.periksa().map_err(map_err)?;
+    let (Some(judul), Some(lat), Some(lng)) = (g.judul, g.lat, g.lng) else {
+        return Err(salah("judul, lat, dan lng wajib diisi"));
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let kabupaten_kode = match kabupaten {
+        Some(k) => Some(k),
+        None => ops
+            .wilayah_di_titik(Koordinat { lat, lng })
+            .await
+            .map_err(map_err)?
+            .and_then(|w| w["kode"].as_str().map(str::to_string)),
     };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let Some(ops) = live.ops_11_16 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let judul = match normalize_single_line("judul gangguan", &body.judul, 1, 200) {
-        Ok(v) => v,
-        Err(e) => return map_err(e),
-    };
-    let jenis = match validate_code("jenis gangguan", body.jenis.as_deref().unwrap_or("LONGSOR"), 2, 32) {
-        Ok(v) => v,
-        Err(e) => return map_err(e),
-    };
-    let tingkat = match validate_code("tingkat gangguan", body.tingkat.as_deref().unwrap_or("TERHAMBAT"), 2, 32) {
-        Ok(v) => v,
-        Err(e) => return map_err(e),
-    };
-    let kab = match body.kabupaten_kode.as_deref() {
-        Some(k) if !k.trim().is_empty() => match validate_wilayah_kode(k) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    let ruas = match body.ruas_jalan.as_deref() {
-        Some(r) if !r.trim().is_empty() => match normalize_single_line("ruas jalan", r, 1, 200) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    let keterangan = match body.keterangan.as_deref() {
-        Some(k) if !k.trim().is_empty() => match normalize_multiline("keterangan", k, 1, 1000, false) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    if let Err(e) = validate_aceh_coords(body.lat, body.lng) {
-        return map_err(e);
-    }
-    let radius_m = body.radius_m.unwrap_or(500);
-    if let Err(e) = validate_bounded_int("radius_m", i64::from(radius_m), 1, 100_000) {
-        return map_err(e);
-    }
     let input = GangguanInput {
         judul,
-        jenis,
-        tingkat,
-        kabupaten_kode: kab,
-        ruas_jalan: ruas,
-        lat: body.lat,
-        lng: body.lng,
-        radius_m,
-        keterangan,
-        aktif: body.aktif.unwrap_or(true),
+        jenis: g.jenis.unwrap_or_else(|| "LONGSOR".into()),
+        tingkat: g.tingkat.unwrap_or_else(|| "TUTUP_TOTAL".into()),
+        kabupaten_kode,
+        ruas_jalan: g.ruas_jalan,
+        lat,
+        lng,
+        radius_m: g.radius_m.unwrap_or(350),
+        keterangan: g.keterangan,
+        aktif: g.aktif.unwrap_or(true),
+        perkiraan_selesai: g.perkiraan_selesai,
     };
-    match ops.create_gangguan_tx(&input, uid, Some(&p)).await {
-        Ok(id) => {
-            if let Some(ref r) = live.redis {
-                let _ = r.incr_epoch("apiv2:spasial:epoch").await;
-            }
-            (StatusCode::CREATED, Json(json!({ "code": "OK", "data": { "id": id } }))).into_response()
-        }
-        Err(e) => map_err(e),
-    }
-}
-
-async fn delete_gangguan(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-    Path(id): Path<Uuid>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let Some(ops) = live.ops_11_16 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    match ops.delete_gangguan_tx(id, uid, Some(&p)).await {
-        Ok(true) => {
-            if let Some(ref r) = live.redis {
-                let _ = r.incr_epoch("apiv2:spasial:epoch").await;
-            }
-            Json(json!({ "code": "OK", "message": "Gangguan jalan dihapus" })).into_response()
-        }
-        Ok(false) => ApiError::new(ProblemCode::NotFound, "gangguan jalan tidak ditemukan").into_response(),
-        Err(e) => map_err(e),
-    }
-}
-
-async fn list_optimasi(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    match ops.list_optimasi_rute().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct PatchGangguanReq {
-    judul: Option<String>,
-    tingkat: Option<String>,
-    radius_m: Option<i32>,
-    aktif: Option<bool>,
-    keterangan: Option<String>,
+    let (id, kode) = ops.create_gangguan_tx(&input, uid, Some(&p)).await.map_err(map_err)?;
+    lupakan_rute(&d).await;
+    Ok((StatusCode::CREATED, Json(json!({ "code": "OK", "data": { "id": id, "kode": kode } }))).into_response())
 }
 
 async fn patch_gangguan(
-    deps: Option<Extension<G1LiveDeps>>,
+    deps: Deps,
     principal: Option<Extension<Principal>>,
     Path(id): Path<Uuid>,
-    LimitedJson(body): LimitedJson<PatchGangguanReq>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let Some(med) = live.medallion else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let judul = match body.judul.as_deref() {
-        Some(j) if !j.trim().is_empty() => match normalize_single_line("judul gangguan", j, 1, 200) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    let tingkat = match body.tingkat.as_deref() {
-        Some(t) if !t.trim().is_empty() => match validate_code("tingkat gangguan", t, 2, 32) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    if let Some(rm) = body.radius_m
-        && let Err(e) = validate_bounded_int("radius_m", i64::from(rm), 1, 100_000)
-    {
-        return map_err(e);
+    LimitedJson(body): LimitedJson<GangguanReq>,
+) -> Hasil {
+    let (p, _) = pelaku(principal)?;
+    let (d, ops) = siap(deps)?;
+    let ubah = body.periksa().map_err(map_err)?;
+    if !ops.ubah_gangguan_tx(id, &ubah, Some(&p)).await.map_err(map_err)? {
+        return Err(tidak_ada("gangguan jalan tidak ditemukan"));
     }
-    let keterangan = match body.keterangan.as_deref() {
-        Some(k) if !k.trim().is_empty() => match normalize_multiline("keterangan", k, 1, 1000, false) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
-    };
-    let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match med
-        .update_gangguan_tx(
-            id,
-            judul.as_deref(),
-            tingkat.as_deref(),
-            body.radius_m,
-            body.aktif,
-            keterangan.as_deref(),
-            p_ref,
-        )
-        .await
-    {
-        Ok(true) => {
-            if let Some(ref r) = live.redis {
-                let _ = r.incr_epoch("apiv2:spasial:epoch").await;
-            }
-            Json(json!({ "code": "OK", "message": "Gangguan jalan diperbarui" })).into_response()
-        }
-        Ok(false) => ApiError::new(ProblemCode::NotFound, "gangguan jalan tidak ditemukan").into_response(),
-        Err(e) => map_err(e),
+    lupakan_rute(&d).await;
+    ok(json!({ "id": id, "updated": true }))
+}
+
+async fn delete_gangguan(deps: Deps, principal: Option<Extension<Principal>>, Path(id): Path<Uuid>) -> Hasil {
+    let (p, uid) = pelaku(principal)?;
+    let (d, ops) = siap(deps)?;
+    if !ops.delete_gangguan_tx(id, uid, Some(&p)).await.map_err(map_err)? {
+        return Err(tidak_ada("gangguan jalan tidak ditemukan"));
     }
+    lupakan_rute(&d).await;
+    ok(json!({ "id": id, "deleted": true }))
+}
+
+// ── Distribution optimiser ──────────────────────────────────────────────────
+
+async fn list_optimasi(deps: Deps) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    ok(ops.riwayat_optimasi().await.map_err(map_err)?)
+}
+
+#[derive(Debug, Deserialize)]
+struct Penyesuaian {
+    kabupaten_kode: String,
+    ton: f64,
 }
 
 #[derive(Debug, Deserialize)]
 struct OptimasiReq {
     komoditas_kode: String,
-    periode: Option<chrono::NaiveDate>,
-    biaya_per_ton_km: Option<i64>,
-    simpan: Option<bool>,
+    periode: Option<NaiveDate>,
+    #[serde(default)]
+    penyesuaian: Vec<Penyesuaian>,
+    #[serde(alias = "biaya_per_ton_km")]
+    tarif_per_ton_km: Option<f64>,
+    faktor_jalan: Option<f64>,
+    maks_jam_tempuh: Option<f64>,
+    #[serde(default)]
+    simpan: bool,
+}
+
+/// Add the scenario volumes to the balances. Every region may appear once and must have a balance.
+fn terapkan_penyesuaian(wilayah: &[SaldoWilayah], ubah: &[Penyesuaian]) -> Result<Vec<(String, f64)>, String> {
+    if ubah.len() > MAKS_PENYESUAIAN {
+        return Err(format!("penyesuaian paling banyak {MAKS_PENYESUAIAN} wilayah"));
+    }
+    let mut saldo: Vec<(String, f64)> = wilayah.iter().map(|w| (w.kode.clone(), w.ton)).collect();
+    let mut terpakai = HashSet::new();
+    for u in ubah {
+        let kode = u.kabupaten_kode.trim();
+        if !u.ton.is_finite() || u.ton.abs() > 1_000_000.0 {
+            return Err(format!("penyesuaian {kode} di luar rentang"));
+        }
+        if !terpakai.insert(kode) {
+            return Err(format!("penyesuaian {kode} diisi lebih dari sekali"));
+        }
+        let Some(s) = saldo.iter_mut().find(|(k, _)| k == kode) else {
+            return Err(format!("wilayah {kode} tidak punya neraca untuk komoditas ini"));
+        };
+        s.1 += u.ton;
+    }
+    Ok(saldo)
+}
+
+/// Real lines of the planned routes for the map. Routes that miss the time limit stay without a line.
+async fn gambar_rencana(
+    mesin: &ValhallaAdapter,
+    pasangan: &[(TitikBernama, TitikBernama)],
+    faktor: f64,
+    gangguan: &[spasial::rute::GangguanAktif],
+    laut: JaringanLaut<'_>,
+) -> Vec<Option<Value>> {
+    let mulai = Instant::now();
+    let mut hasil = Vec::with_capacity(pasangan.len());
+    for (asal, tujuan) in pasangan {
+        if mulai.elapsed() > TENGGAT_GAMBAR_RENCANA {
+            hasil.push(None);
+            continue;
+        }
+        let p = PermintaanRute { asal, tujuan, profil: Profil::Truk, faktor, gangguan, laut, alternatif: 0 };
+        let h = mesin.hitung(&p).await;
+        let segmen: Vec<Value> = h
+            .segmen
+            .iter()
+            .map(|s| {
+                let garis: Vec<Titik> = sederhanakan_garis(&s.geometry.coordinates, TOLERANSI_RENCANA);
+                json!({
+                    "moda": s.moda, "dari": s.dari, "ke": s.ke, "sumber": s.sumber, "dialihkan": s.dialihkan,
+                    "terblokir": s.terblokir, "geometry": { "type": "LineString", "coordinates": garis },
+                })
+            })
+            .collect();
+        hasil.push(Some(json!({ "segmen": segmen, "alasan_dampak": h.alasan_dampak })));
+    }
+    hasil
+}
+
+fn sumber_jarak(jarak: &HasilWilayah, asal: &str, tujuan: &str) -> &'static str {
+    match (jarak.sumber(asal, tujuan), jarak.lewat_laut(asal, tujuan)) {
+        (SumberRute::Estimasi, _) => "ESTIMASI",
+        (SumberRute::Valhalla, true) => "MULTIMODA",
+        (SumberRute::Valhalla, false) => "VALHALLA",
+    }
 }
 
 async fn run_optimasi(
-    deps: Option<Extension<G1LiveDeps>>,
+    deps: Deps,
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<OptimasiReq>,
-) -> Response {
-    let Some(med) = deps.and_then(|Extension(d)| d.medallion) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter spasial belum di-wire").into_response();
-    };
-    let periode = body
-        .periode
-        .unwrap_or_else(|| chrono::Utc::now().date_naive());
-    let simpan = body.simpan.unwrap_or(false);
-    let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match med
-        .run_optimasi_rute_tx(
-            &body.komoditas_kode,
-            periode,
-            body.biaya_per_ton_km.unwrap_or(1_500),
-            simpan,
-            p_ref,
-        )
-        .await
-    {
-        Ok(res) => {
-            let status = if simpan { StatusCode::CREATED } else { StatusCode::OK };
-            (status, Json(json!({ "code": status.as_u16().to_string(), "data": res }))).into_response()
-        }
-        Err(e) => map_err(e),
+) -> Hasil {
+    let (d, ops) = siap(deps)?;
+    let principal = principal.map(|Extension(p)| p);
+    if body.simpan && !principal.as_ref().is_some_and(|p| p.has_permission("logistik.kelola")) {
+        return Err(map_err(KernelError::Forbidden("menyimpan rencana memerlukan izin logistik.kelola".into())));
     }
+    if body.simpan && !body.penyesuaian.is_empty() {
+        return Err(salah("skenario dengan penyesuaian hanya simulasi dan tidak dapat disimpan"));
+    }
+    let komoditas = validate_code("komoditas", &body.komoditas_kode, 1, 40).map_err(map_err)?;
+    let faktor = faktor_valid(body.faktor_jalan, FAKTOR_JALAN_BAWAAN)?;
+    let tarif_ton_km = match body.tarif_per_ton_km.filter(|t| *t != 0.0) {
+        None => TARIF_BAWAAN_TON_KM,
+        Some(t) if (0.0..=1_000_000.0).contains(&t) => t,
+        Some(_) => return Err(salah("tarif_per_ton_km harus di antara 0 dan 1.000.000")),
+    };
+    let maks_jam = body.maks_jam_tempuh.unwrap_or(0.0);
+    if !(0.0..=240.0).contains(&maks_jam) {
+        return Err(salah("maks_jam_tempuh harus di antara 0 dan 240"));
+    }
+
+    let neraca = ops
+        .neraca_komoditas(&komoditas, body.periode)
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| tidak_ada("belum ada neraca untuk komoditas dan periode ini"))?;
+    let saldo = terapkan_penyesuaian(&neraca.wilayah, &body.penyesuaian).map_err(salah)?;
+    let (pasokan, kebutuhan) = pisah_posisi(&saldo);
+
+    let gangguan = ops.gangguan_aktif().await.map_err(map_err)?;
+    let (pelabuhan, lintas) = ops.jaringan_laut().await.map_err(map_err)?;
+    let laut = JaringanLaut { pelabuhan: &pelabuhan, lintas: &lintas };
+    let mesin = d.valhalla.clone().unwrap_or_else(|| Arc::new(ValhallaAdapter::new(None)));
+    let titik: Vec<(String, Koordinat)> = neraca.wilayah.iter().map(|w| (w.kode.clone(), w.titik)).collect();
+    let jarak = mesin.jarak_wilayah(&titik, faktor, &gangguan, laut).await;
+
+    let batas = Batas { tarif_ton_km, maks_jam };
+    let jalur = |a: &str, b: &str| jarak.jalur(a, b);
+    let rencana = optimalkan(&pasokan, &kebutuhan, jalur, batas);
+    let pembanding = bandingkan(&rencana, &serakah(&pasokan, &kebutuhan, jalur, batas));
+
+    let wilayah: HashMap<&str, &SaldoWilayah> = neraca.wilayah.iter().map(|w| (w.kode.as_str(), w)).collect();
+    let nama = |kode: &str| wilayah.get(kode).map_or_else(|| kode.to_string(), |w| w.nama.clone());
+    let sisa = |daftar: &[Posisi]| -> Vec<Value> {
+        daftar.iter().map(|p| json!({ "kode": p.kode, "nama": nama(&p.kode), "ton": p.ton })).collect()
+    };
+
+    let simpanan = if body.simpan {
+        let baru = RencanaBaru {
+            komoditas_kode: komoditas.clone(),
+            periode: neraca.periode,
+            parameter: json!({
+                "tarif_ton_km": tarif_ton_km, "faktor_jalan": faktor, "kecepatan_km": KECEPATAN_ESTIMASI_KMJ,
+                "maks_jam_tempuh": maks_jam, "status_mesin": jarak.status_mesin,
+            }),
+            total_volume_ton: rencana.total_volume_ton,
+            total_biaya: rencana.total_biaya,
+            belum_terpenuhi_ton: rencana.belum_terpenuhi.iter().map(|p| p.ton).sum(),
+            biaya_pembanding: pembanding.map(|p| p.0),
+            rute: rencana
+                .alokasi
+                .iter()
+                .map(|a| RuteRencana {
+                    asal_kode: a.asal_kode.clone(),
+                    tujuan_kode: a.tujuan_kode.clone(),
+                    volume_ton: a.volume_ton,
+                    jarak_km: a.jarak_km,
+                    jam_tempuh: a.jam_tempuh,
+                    biaya: a.biaya,
+                    sumber_jarak: sumber_jarak(&jarak, &a.asal_kode, &a.tujuan_kode),
+                })
+                .collect(),
+        };
+        Some(ops.simpan_optimasi_tx(&baru, principal.as_ref()).await.map_err(map_err)?)
+    } else {
+        None
+    };
+
+    let bernama = |kode: &str| TitikBernama { nama: nama(kode), titik: wilayah[kode].titik };
+    let pasangan: Vec<_> = rencana.alokasi.iter().map(|a| (bernama(&a.asal_kode), bernama(&a.tujuan_kode))).collect();
+    let gambar = gambar_rencana(&mesin, &pasangan, faktor, &gangguan, laut).await;
+    let rute: Vec<Value> = rencana
+        .alokasi
+        .iter()
+        .zip(gambar)
+        .map(|(a, g)| {
+            let mut r = json!(a);
+            r["asal"] = json!(nama(&a.asal_kode));
+            r["tujuan"] = json!(nama(&a.tujuan_kode));
+            r["sumber_jarak"] = json!(sumber_jarak(&jarak, &a.asal_kode, &a.tujuan_kode));
+            let g = g.unwrap_or_default();
+            r["segmen"] = if g["segmen"].is_array() { g["segmen"].clone() } else { json!([]) };
+            r["alasan_dampak"] = g["alasan_dampak"].clone();
+            r
+        })
+        .collect();
+
+    ok(json!({
+        "komoditas_kode": komoditas,
+        "komoditas_nama": neraca.komoditas_nama,
+        "periode": neraca.periode,
+        "rute": rute,
+        "total_volume_ton": rencana.total_volume_ton,
+        "total_biaya": rencana.total_biaya,
+        "belum_terpenuhi": sisa(&rencana.belum_terpenuhi),
+        "surplus_sisa": sisa(&rencana.surplus_sisa),
+        "biaya_pembanding": pembanding.map(|p| p.0),
+        "penghematan_persen": pembanding.map(|p| p.1),
+        "optimasi_id": simpanan.as_ref().map(|s| s.0.to_string()),
+        "optimasi_kode": simpanan.as_ref().map(|s| &s.1),
+        "status_mesin": jarak.status_mesin,
+        "keterangan_sumber": jarak.status_mesin.keterangan(),
+        "tarif_ton_km": tarif_ton_km,
+    }))
 }
 
 pub fn routes() -> Router {
@@ -476,4 +705,50 @@ pub fn routes() -> Router {
             "/v1/spasial/optimasi-rute",
             get(list_optimasi).post(run_optimasi),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saldo(kode: &str, ton: f64) -> SaldoWilayah {
+        SaldoWilayah { kode: kode.into(), nama: kode.into(), titik: Koordinat { lat: 5.0, lng: 96.0 }, ton }
+    }
+
+    #[test]
+    fn penyesuaian_menolak_wilayah_ganda_dan_yang_tanpa_neraca() {
+        let w = [saldo("1171", -20.0), saldo("1106", 50.0)];
+        let u = |kode: &str, ton| Penyesuaian { kabupaten_kode: kode.into(), ton };
+        let hasil = terapkan_penyesuaian(&w, &[u("1171", -5.5)]).unwrap();
+        assert_eq!(hasil, vec![("1171".to_string(), -25.5), ("1106".to_string(), 50.0)]);
+        assert!(terapkan_penyesuaian(&w, &[u("1171", 1.0), u(" 1171", 2.0)]).unwrap_err().contains("lebih dari sekali"));
+        assert!(terapkan_penyesuaian(&w, &[u("1199", 1.0)]).unwrap_err().contains("tidak punya neraca"));
+        assert!(terapkan_penyesuaian(&w, &[u("1171", f64::NAN)]).is_err());
+    }
+
+    #[test]
+    fn kotak_peta_harus_empat_angka_yang_urut() {
+        assert_eq!(baca_kotak("95, 2,98,6"), Ok([95.0, 2.0, 98.0, 6.0]));
+        for salah in ["95,2,98", "95,2,98,x", "98,2,95,6", "95,2,NaN,6", "95,2,98,6,7", "95,2,198,6"] {
+            assert!(baca_kotak(salah).is_err(), "{salah}");
+        }
+    }
+
+    #[test]
+    fn isian_gangguan_mengikuti_batas_tabel() {
+        let sah = GangguanReq { jenis: Some("BANJIR".into()), radius_m: Some(10_000), ..Default::default() };
+        assert_eq!(sah.periksa().unwrap().jenis.as_deref(), Some("BANJIR"));
+        let kosongkan = GangguanReq { ruas_jalan: Some(" ".into()), keterangan: Some(String::new()), ..Default::default() };
+        let u = kosongkan.periksa().unwrap();
+        assert_eq!((u.ruas_jalan.as_deref(), u.keterangan.as_deref()), (Some(""), Some("")));
+        for salah in [
+            GangguanReq { radius_m: Some(49), ..Default::default() },
+            GangguanReq { radius_m: Some(10_001), ..Default::default() },
+            GangguanReq { tingkat: Some("SEDANG".into()), ..Default::default() },
+            GangguanReq { lat: Some(5.0), ..Default::default() },
+            GangguanReq { lat: Some(-6.2), lng: Some(106.8), ..Default::default() },
+        ] {
+            assert!(salah.periksa().is_err());
+        }
+    }
 }

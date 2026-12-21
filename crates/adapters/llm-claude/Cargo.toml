@@ -7,12 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-chrono.workspace = true
 kernel = { path = "../../kernel" }
 policy-brief = { path = "../../contexts/policy-brief" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde_json.workspace = true
-tracing.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

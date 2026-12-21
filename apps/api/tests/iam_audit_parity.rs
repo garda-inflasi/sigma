@@ -201,16 +201,17 @@ async fn delete_user_rejections_leave_account_and_session_intact_pg() {
     let principal = Principal { user_id: admin.to_string(), ..admin_principal(&["pengguna.kelola"]) };
 
     // Still the recorded origin of data (`ON DELETE RESTRICT`) -> 409.
+    let kode_usulan = format!("TST-DEL-{}", author.to_string()[..8].to_uppercase());
+    let isi = serde_json::json!({ "nama": "Uji Hapus", "kategori": "Uji", "satuan": "kg", "harga_acuan": 1000, "shelf_life_hari": 7, "pilot": false });
+    let usulan = postgres_primary::UsulanBaru {
+        entitas: "komoditas",
+        entitas_id: &kode_usulan,
+        jenis: "TAMBAH",
+        perubahan: isi.as_object().unwrap(),
+        alasan: Some("uji hapus pengguna"),
+    };
     let proposal = PgSecondaryOps::new(pool.clone())
-        .create_perubahan_master_tx(
-            "komoditas",
-            &format!("TST-DEL-{}", &author.to_string()[..8]),
-            "UBAH",
-            &json!({ "nama": "Uji Hapus" }),
-            Some("uji hapus pengguna"),
-            author,
-            None,
-        )
+        .create_perubahan_master_tx(&usulan, author, None)
         .await
         .expect("create proposal");
     let err = ops.delete_user_tx(author, Some(&principal)).await.expect_err("referenced account");

@@ -1,5 +1,5 @@
 //! Live parity integration tests for External Adapters & Outbox (`05`, `10`, `11`, `12`, `15`, `17`, `18`):
-//! - `05` sumber-data: PG anti-double-run (`uq_eksekusi_sumber_berjalan`) + `BPS_API_KEY` redaction
+//! - `05` sumber-data: `BPS_API_KEY` redaction (runs are covered by `sumber_data_pg.rs`)
 //! - `11` prediksi: local Axum mock `mlv2` (`x-deadline-unix-ms` header + `202` + `500` circuit breaker)
 //! - `12` spasial: local Axum mock Valhalla (`exclude_polygons` payload) + Redis `apiv2:spasial:epoch` invalidation
 //! - `15` policy-brief: local Axum mock Anthropic Messages API + `ANTHROPIC_API_KEY` redaction + template fallback
@@ -17,8 +17,8 @@ use http_api::ml_client::MlServiceClient;
 use ingestion_connectors::{ConnectorConfig, ConnectorKind};
 use kernel::SecretString;
 use llm_claude::ClaudeBriefAdapter;
-use policy_brief::BriefFacts;
-use postgres_primary::{PgConfig, PgOps0510, PgWorkerOps, connect_pool};
+use policy_brief::{DataPeriode, Konteks, PENYUSUN_LLM, periode, render};
+use postgres_primary::{PgConfig, PgWorkerOps, connect_pool};
 use redis_adapter::RedisAdapter;
 use routing_valhalla::ValhallaAdapter;
 use serde_json::{Value, json};
@@ -45,49 +45,13 @@ async fn maybe_pg_pool() -> Option<PgPool> {
 /// The relay takes every pending event, so tests that run it must not overlap.
 static OUTBOX_QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[tokio::test]
-async fn sumber_data_anti_double_run_and_bps_key_redaction_pg() {
-    // 1. Secret redaction check on ConnectorConfig Debug output.
+#[test]
+fn connector_key_never_appears_in_debug_output() {
     let secret = "BPS_SUPER_SECRET_KEY_987654321";
     let mut cfg = ConnectorConfig::from_env(ConnectorKind::Bps);
     cfg.api_key = Some(SecretString::new(secret));
     let dbg = format!("{cfg:?}");
     assert!(!dbg.contains(secret), "BPS_API_KEY must never appear in Debug output");
-
-    let Some(pool) = maybe_pg_pool().await else {
-        eprintln!("SKIP: TEST_DATABASE_URL not set");
-        return;
-    };
-    let ops = PgOps0510::new(pool.clone());
-
-    // Find a source with no currently running execution.
-    let sumber_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT s.id FROM sumber_data s
-          WHERE NOT EXISTS (
-            SELECT 1 FROM eksekusi_sumber e WHERE e.sumber_id = s.id AND e.status = 'BERJALAN'
-          )
-          LIMIT 1",
-    )
-    .fetch_optional(&pool)
-    .await
-    .unwrap();
-    let Some(sid) = sumber_id else {
-        eprintln!("SKIP: no idle sumber_data row");
-        return;
-    };
-
-    // Trigger twice concurrently -> exactly ONE succeeds, second gets Conflict (`uq_eksekusi_sumber_berjalan`)!
-    let (r1, r2) = tokio::join!(
-        ops.trigger_sumber_run(sid, None, None),
-        ops.trigger_sumber_run(sid, None, None),
-    );
-    let oks: Vec<i64> = [r1, r2].into_iter().filter_map(Result::ok).collect();
-    assert_eq!(oks.len(), 1, "concurrent trigger must produce exactly one BERJALAN row");
-
-    // Cleanup synthetic execution row.
-    for eid in oks {
-        let _ = sqlx::query("DELETE FROM eksekusi_sumber WHERE id = $1").bind(eid).execute(&pool).await;
-    }
 }
 
 #[tokio::test]
@@ -187,42 +151,42 @@ async fn policy_brief_mock_anthropic_and_key_redaction() {
                     .get("x-api-key")
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string);
+                let butir = json!(["Pantau {{WILAYAH}}."]);
+                let narasi = json!({ "ringkasan": "Draf {{PERIODE}}.", "temuan": butir, "risiko": butir, "rekomendasi_pemda": butir, "rekomendasi_tpid": butir });
                 Json(json!({
-                    "content": [{ "type": "text", "text": "# Ringkasan Mock Claude\nStabilisasi pasokan beras." }]
+                    "model": "claude-opus-5-5",
+                    "stop_reason": "end_turn",
+                    "content": [{ "type": "thinking", "thinking": "" }, { "type": "text", "text": narasi.to_string() }]
                 }))
             }),
         )
         .with_state(sk_clone);
 
     let url = spawn_mock_server(app).await;
-    let adapter = ClaudeBriefAdapter::new(
-        Some(SecretString::new(api_key)),
-        "claude-sonnet-4-20250514".into(),
-        format!("{url}/v1/messages"),
-    );
-    let dbg = format!("{adapter:?}");
-    assert!(!dbg.contains(api_key), "ANTHROPIC_API_KEY must never leak in Debug output");
+    let adapter = |url: &str| ClaudeBriefAdapter::new(Some(SecretString::new(api_key)), "claude-opus-5-5".into(), url.into());
+    assert!(!format!("{:?}", adapter(&url)).contains(api_key), "ANTHROPIC_API_KEY must never leak in Debug output");
 
-    let facts = BriefFacts {
-        periode: "2026-12".into(),
-        wilayah: "Aceh".into(),
-        komoditas_utama: "Beras Medium".into(),
-        inflasi_mtm_pct: 0.42,
-        jumlah_alert_kritis: 2,
-    };
-    let (brief, model) = adapter.generate_async(&facts).await;
-    assert_eq!(model, "claude-sonnet-4-20250514");
-    assert!(brief.isi_markdown.contains("Ringkasan Mock Claude"));
+    let konteks = Konteks::bangun(periode("2026-12").unwrap(), &DataPeriode::default());
+    let hasil = adapter(&url).susun(&konteks).await.expect("a key is set").unwrap();
+    assert_eq!((hasil.model.as_str(), hasil.prompt_versi, hasil.prompt_hash.len()), ("claude-opus-5-5", "brief-v1", 64));
+    let konten = render(&hasil.narasi, &konteks, PENYUSUN_LLM, None).unwrap();
+    assert_eq!((konten.ringkasan().as_str(), konten.label), ("Draf Desember 2026.", "Draf AI — wajib ditelaah manusia"));
     assert_eq!(seen_key.lock().unwrap().as_deref(), Some(api_key));
 
-    // When endpoint is down, falls back cleanly to deterministic template.
-    let broken = ClaudeBriefAdapter::new(
-        Some(SecretString::new(api_key)),
-        "claude-sonnet-4-20250514".into(),
-        "http://127.0.0.1:1/v1/messages".into(),
-    );
-    let (_fb_brief, fb_model) = broken.generate_async(&facts).await;
-    assert_eq!(fb_model, "template_fallback");
+    let galat = adapter("http://127.0.0.1:1").susun(&konteks).await.unwrap().unwrap_err();
+    assert!(galat.starts_with("panggilan gagal") && !galat.contains(api_key), "{galat}");
+}
+
+async fn alert_siaga(pool: &PgPool, jenis: &str) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO ews_alert (severity, jenis, judul, pesan, komoditas_kode, kabupaten_kode, nilai, satuan_nilai, skor_dampak, sumber)
+         SELECT 'SIAGA', $1::jenis_ews, 'Uji alert', 'Uji pesan', kode, '1171', 20, '%', 60, 'Uji outbox' FROM komoditas ORDER BY kode LIMIT 1
+         RETURNING id",
+    )
+    .bind(jenis)
+    .fetch_one(pool)
+    .await
+    .expect("alert")
 }
 
 #[tokio::test]
@@ -235,14 +199,7 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
     let worker = PgWorkerOps::new(pool.clone());
     let event_id = Uuid::new_v4();
     let agg_id = format!("test-ews-{}", &event_id.to_string()[..8]);
-    let kom_kode: String = sqlx::query_scalar("SELECT kode FROM komoditas LIMIT 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    let kab_kode: String = sqlx::query_scalar("SELECT kode FROM wilayah LIMIT 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let alert_id = alert_siaga(&pool, "LONJAKAN_HARGA").await;
 
     sqlx::query(
         "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, status, next_retry_at)
@@ -250,13 +207,7 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
     )
     .bind(event_id)
     .bind(&agg_id)
-    .bind(json!({
-        "alert_id": 9999999i64,
-        "severity": "KRITIS",
-        "komoditas_kode": kom_kode,
-        "kabupaten_kode": kab_kode,
-        "judul": "Test Outbox Idempoten"
-    }))
+    .bind(json!({ "alert_id": alert_id, "severity": "SIAGA" }))
     .bind(Utc::now() - chrono::TimeDelta::seconds(1))
     .execute(&pool)
     .await
@@ -287,6 +238,22 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
         "each consumer must record exactly one dedup entry per event_id"
     );
 
+    // One card in the pressure cycle, with the deadline of its first stage.
+    let kartu: Vec<(String, String, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT i.siklus::text, i.tahap, i.prioritas::text, i.judul, i.tenggat < NOW() + interval '25 hours',
+                (SELECT COUNT(*) FROM intervensi_riwayat r WHERE r.intervensi_id = i.id AND r.aksi = 'BUAT' AND r.oleh IS NULL)
+           FROM intervensi i WHERE i.ews_alert_id = $1",
+    )
+    .bind(alert_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let judul = "Uji alert — Kota Banda Aceh";
+    assert_eq!(kartu, [("TEKANAN".into(), "t-ews".into(), "SEDANG".into(), judul.into(), true, 1)]);
+    for sql in ["DELETE FROM intervensi WHERE ews_alert_id = $1", "DELETE FROM ews_alert WHERE id = $1"] {
+        sqlx::query(sql).bind(alert_id).execute(&pool).await.unwrap();
+    }
+
     // Cleanup synthetic outbox & dedup rows.
     let _ = sqlx::query("DELETE FROM outbox_consumer_dedup WHERE event_id = $1").bind(event_id).execute(&pool).await;
     let _ = sqlx::query("DELETE FROM outbox WHERE event_id = $1").bind(event_id).execute(&pool).await;
@@ -301,18 +268,22 @@ async fn one_failing_outbox_event_does_not_block_the_others_pg() {
         return;
     };
     let _queue = OUTBOX_QUEUE.lock().await;
-    // The card title is the alert title plus a prefix, so a title of full length no longer fits.
-    let (alert_id, title): (i64, String) = sqlx::query_as(
-        "SELECT id, judul FROM ews_alert a WHERE komoditas_kode IS NOT NULL AND kabupaten_kode IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM intervensi i WHERE i.ews_alert_id = a.id) ORDER BY id LIMIT 1",
+    let alert_id = alert_siaga(&pool, "LONJAKAN_HARGA").await;
+    // Someone else is opening the card of this alert, and this relay does not wait long for them.
+    let mut lain = pool.begin().await.expect("begin");
+    sqlx::query(
+        "INSERT INTO intervensi (siklus, tahap, judul, komoditas_kode, kabupaten_kode, prioritas, tenggat, ews_alert_id)
+         SELECT 'TEKANAN', 't-ews', judul, komoditas_kode, kabupaten_kode, 'SEDANG', NOW(), id FROM ews_alert WHERE id = $1",
     )
-    .fetch_one(&pool)
+    .bind(alert_id)
+    .execute(&mut *lain)
     .await
-    .expect("alert");
-    let set_title = async |t: String| {
-        sqlx::query("UPDATE ews_alert SET judul = $2 WHERE id = $1").bind(alert_id).bind(t).execute(&pool).await.expect("judul");
-    };
-    set_title("x".repeat(255)).await;
+    .expect("other card");
+    let opsi: sqlx::postgres::PgConnectOptions = InfraConfig::from_env().postgres_url.unwrap().parse().expect("url");
+    let tak_sabar = sqlx::postgres::PgPoolOptions::new()
+        .connect_with(opsi.options([("lock_timeout", "300ms")]))
+        .await
+        .expect("impatient pool");
 
     let (bad, good) = (Uuid::new_v4(), Uuid::new_v4());
     for (event, alert) in [(bad, alert_id), (good, 9_999_999)] {
@@ -327,8 +298,8 @@ async fn one_failing_outbox_event_does_not_block_the_others_pg() {
         .await
         .expect("insert outbox event");
     }
-    let report = PgWorkerOps::new(pool.clone()).run_outbox_relay_once(998_877_665_545, 50).await;
-    set_title(title).await;
+    let report = PgWorkerOps::new(tak_sabar).run_outbox_relay_once(998_877_665_545, 50).await;
+    lain.rollback().await.expect("rollback");
 
     let state = async |event: Uuid| -> (String, i32, bool) {
         sqlx::query_as("SELECT status, attempts, last_error IS NOT NULL FROM outbox WHERE event_id = $1")
@@ -344,6 +315,7 @@ async fn one_failing_outbox_event_does_not_block_the_others_pg() {
     ] {
         sqlx::query(sql).bind(vec![bad, good]).execute(&pool).await.expect("cleanup");
     }
+    sqlx::query("DELETE FROM ews_alert WHERE id = $1").bind(alert_id).execute(&pool).await.expect("cleanup");
     report.expect("relay pass").expect("got lock");
     assert_eq!(bad_state, ("PENDING".into(), 1, true), "gagal dicatat dan dicoba lagi");
     assert_eq!(good_state, ("PROCESSED".into(), 0, false));

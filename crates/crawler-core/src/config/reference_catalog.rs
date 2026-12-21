@@ -47,6 +47,27 @@ pub fn commodity_by_code(code: &str) -> Option<&'static CommoditySpec> {
     COMMODITIES.iter().find(|c| c.code == code)
 }
 
+/// Code of the same product in the application master table (`public.komoditas`).
+///
+/// `None` when the master has no such product. `MYK` is one of those: the sources quote packaged cooking oil
+/// here, the master `MYK` is bulk oil, and the two prices must not be mixed.
+pub fn master_commodity_code(crawler_code: &str) -> Option<&'static str> {
+    Some(match crawler_code {
+        "BRS-PRE" => "BRS-PRM",
+        "BRS-MED" => "BRS-MED",
+        "CBM-KRT" => "CBM-KRT",
+        "CBR-MRH" => "CBR-RWT",
+        "BWM" => "BWM",
+        "BWP" => "BWP",
+        "DGG-AYM" => "DAG-AYM",
+        "DGG-SPI" => "DAG-SPI",
+        "TLR-AYM" => "TLR",
+        "GLA" => "GLA",
+        "TMT" => "TMT",
+        _ => return None,
+    })
+}
+
 pub const REGENCIES: &[RegencySpec] = &[
     RegencySpec { code: "1101", name: "Kab. Simeulue", lat: 2.48, lon: 96.36 },
     RegencySpec { code: "1102", name: "Kab. Aceh Singkil", lat: 2.28, lon: 97.79 },

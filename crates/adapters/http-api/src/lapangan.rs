@@ -9,10 +9,11 @@ use axum::extract::{Extension, Path};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use http::{HeaderValue, Method, StatusCode, header};
+use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
-use kernel::{KernelError, MAX_BULK_ITEMS, Principal, validate_code};
+use kernel::{KernelError, Principal, validate_code};
 use lapangan::{new_safe_photo_key, sniff_image_magic_bytes, validate_storage_key};
+use postgres_primary::CakupanPeran;
 use security::sha256_hex;
 use serde::Deserialize;
 use serde_json::json;
@@ -20,20 +21,25 @@ use uuid::Uuid;
 
 use crate::harga::kirim_lapangan;
 use crate::live::G1LiveDeps;
+use crate::umum::{BulkReq, galat, ok, pemanggil, tidak_siap};
 
 pub const PHOTO_UPLOAD_LIMIT_BYTES: usize = 5 * 1024 * 1024;
 
+const IZIN_TUGAS: &str = "tugas.lihat_sendiri|tugas.kelola";
+const IZIN_KODE_ETIK: &str = "harga.input|tugas.lihat_sendiri|tugas.kelola";
+const MAKS_BULK_TUGAS: usize = 500;
+
 pub const LAPANGAN_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
-    (Method::GET, "/v1/lapangan/tugas/saya", "tugas.lihat_sendiri", 64 * 1024, 10, "Daftar tugas petugas aktif"),
-    (Method::GET, "/v1/lapangan/tugas/{id}", "tugas.lihat_sendiri", 64 * 1024, 10, "Detail tugas lapangan"),
-    (Method::POST, "/v1/lapangan/tugas/bulk", "tugas.lihat_sendiri", 256 * 1024, 15, "Aksi massal penutupan tugas"),
+    (Method::GET, "/v1/lapangan/tugas/saya", IZIN_TUGAS, 64 * 1024, 10, "Daftar tugas petugas aktif"),
+    (Method::GET, "/v1/lapangan/tugas/{id}", IZIN_TUGAS, 64 * 1024, 10, "Detail tugas lapangan"),
+    (Method::POST, "/v1/lapangan/tugas/bulk", IZIN_TUGAS, 256 * 1024, 15, "Tandai selesai atau unduh acuan beberapa tugas"),
     (Method::POST, "/v1/lapangan/harga", "harga.input", 64 * 1024, 10, "Kiriman harga sync PWA (reuse harga)"),
     (Method::POST, "/v1/lapangan/harga/{id}/foto", "harga.input", PHOTO_UPLOAD_LIMIT_BYTES, 30, "Upload foto bukti lapangan (maks 5 MB)"),
-    (Method::GET, "/v1/lapangan/harga/{id}/foto", "harga.lihat", 64 * 1024, 15, "Download foto bukti (nosniff)"),
+    (Method::GET, "/v1/lapangan/harga/{id}/foto", "harga.input|harga.lihat|harga.validasi", 64 * 1024, 15, "Download foto bukti (nosniff)"),
     (Method::GET, "/v1/lapangan/acuan", "harga.input", 64 * 1024, 10, "Data acuan offline PWA"),
-    (Method::GET, "/v1/lapangan/kode-etik", "harga.input", 64 * 1024, 10, "Status & teks kode etik"),
-    (Method::POST, "/v1/lapangan/kode-etik/setuju", "harga.input", 64 * 1024, 10, "Persetujuan kode etik pencacah"),
-    (Method::GET, "/v1/lapangan/kinerja", "tugas.lihat_sendiri", 64 * 1024, 10, "Metrik kinerja petugas"),
+    (Method::GET, "/v1/lapangan/kode-etik", IZIN_KODE_ETIK, 64 * 1024, 10, "Status & teks kode etik"),
+    (Method::POST, "/v1/lapangan/kode-etik/setuju", IZIN_KODE_ETIK, 64 * 1024, 10, "Persetujuan kode etik pencacah"),
+    (Method::GET, "/v1/lapangan/kinerja", "tugas.lihat_sendiri|tugas.kelola|dashboard.operasional", 64 * 1024, 10, "Metrik kinerja petugas"),
 ];
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
@@ -100,35 +106,36 @@ async fn get_task_detail(
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct BulkTugasReq { ids: Vec<i64> }
+/// Rows the caller works with: their own tasks, or the scope of their role when they manage tasks.
+async fn cakupan(live: &G1LiveDeps, uid: Uuid, semua: bool) -> Result<CakupanPeran, Box<Response>> {
+    if !semua {
+        return Ok(CakupanPeran { pemilik_id: Some(uid), ..CakupanPeran::closed() });
+    }
+    let sec = live.secondary.as_ref().ok_or_else(|| Box::new(tidak_siap("lapangan")))?;
+    sec.load_cakupan_from_db(uid).await.map_err(|e| Box::new(map_err(e)))
+}
 
+/// `unduh_data_acuan` only reports how many tasks the caller can take offline; it changes nothing.
 async fn bulk_tugas(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
-    LimitedJson(body): LimitedJson<BulkTugasReq>,
+    LimitedJson(req): LimitedJson<BulkReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let hasil = async {
+        let (p, uid) = pemanggil(principal)?;
+        let ids = req.daftar_id(MAKS_BULK_TUGAS)?;
+        let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("lapangan"))) };
+        let ops = live.ops_05_10.clone().ok_or_else(|| Box::new(tidak_siap("lapangan")))?;
+        let c = cakupan(&live, uid, p.has_permission("tugas.kelola")).await?;
+        let berhasil = match req.action.as_str() {
+            "tandai_selesai" => ops.lapangan_tandai_selesai(&ids, &c, uid, &p).await,
+            "unduh_data_acuan" => ops.lapangan_tugas_terjangkau(&ids, &c).await,
+            _ => return Err(Box::new(galat(ProblemCode::ValidationFailed, "action harus tandai_selesai atau unduh_data_acuan"))),
+        };
+        let berhasil = berhasil.map_err(|e| Box::new(map_err(e)))?;
+        Ok(ok(json!({ "berhasil": berhasil, "gagal": ids.len() - berhasil })))
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
-    };
-    if body.ids.is_empty() || body.ids.len() > MAX_BULK_ITEMS {
-        return ApiError::new(
-            ProblemCode::ValidationFailed,
-            format!("jumlah ids bulk harus 1 hingga {MAX_BULK_ITEMS}"),
-        )
-        .into_response();
-    }
-    let can_manage = p.has_permission("tugas.kelola");
-    match ops.bulk_close_tugas(&body.ids, uid, can_manage, Some(&p)).await {
-        Ok(updated) => Json(json!({ "code": "OK", "data": { "updated": updated } })).into_response(),
-        Err(e) => map_err(e),
-    }
+    hasil.await.unwrap_or_else(|r| *r)
 }
 
 /// Pluggable photo storage backend: uses S3/R2 when `live.s3` is configured, else local disk.
@@ -298,31 +305,37 @@ async fn download_foto(
     resp
 }
 
-async fn get_acuan(deps: Option<Extension<G1LiveDeps>>) -> Response {
+/// Reference data with a version made from its content, so an unchanged copy is answered with `304`.
+async fn get_acuan(deps: Option<Extension<G1LiveDeps>>, headers: HeaderMap) -> Response {
     let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
+        return tidak_siap("lapangan");
     };
-    match ops.lapangan_acuan().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
+    let mut data = match ops.lapangan_acuan().await {
+        Ok(data) => data,
+        Err(e) => return map_err(e),
+    };
+    let versi = sha256_hex(data.to_string().as_bytes())[..16].to_string();
+    let etag = format!("\"{versi}\"");
+    let sama = headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes());
+    data["versi"] = json!(versi);
+    let mut resp = if sama { StatusCode::NOT_MODIFIED.into_response() } else { ok(data) };
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(header::ETAG, v);
     }
+    resp
 }
 
-async fn get_kode_etik(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+async fn get_kode_etik(deps: Option<Extension<G1LiveDeps>>, principal: Option<Extension<Principal>>) -> Response {
+    let uid = match pemanggil(principal) {
+        Ok((_, uid)) => uid,
+        Err(r) => return *r,
     };
     let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
+        return tidak_siap("lapangan");
     };
-    match ops.get_kode_etik(uid).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
+    match ops.lapangan_kode_etik(uid).await {
+        Ok(Some(data)) => ok(data),
+        Ok(None) => galat(ProblemCode::NotFound, "Kode etik belum tersedia"),
         Err(e) => map_err(e),
     }
 }
@@ -335,42 +348,33 @@ async fn setuju_kode_etik(
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<SetujuKodeEtikReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let (p, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
     let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
+        return tidak_siap("lapangan");
     };
     let versi = match validate_code("versi kode etik", &body.versi, 1, 32) {
         Ok(v) => v,
         Err(e) => return map_err(e),
     };
-    match ops.setujui_kode_etik(uid, &versi, Some(&p)).await {
-        Ok(()) => Json(json!({ "code": "OK", "message": "Persetujuan kode etik tercatat" })).into_response(),
+    match ops.lapangan_setujui_kode_etik(uid, &versi, &p).await {
+        Ok(data) => ok(data),
         Err(e) => map_err(e),
     }
 }
 
-async fn get_kinerja(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+/// Enumerators in the scope of the caller's role; without a managing permission only the caller themselves.
+async fn get_kinerja(deps: Option<Extension<G1LiveDeps>>, principal: Option<Extension<Principal>>) -> Response {
+    let hasil = async {
+        let (p, uid) = pemanggil(principal)?;
+        let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("lapangan"))) };
+        let ops = live.ops_05_10.clone().ok_or_else(|| Box::new(tidak_siap("lapangan")))?;
+        let c = cakupan(&live, uid, p.has_any_permission(&["tugas.kelola", "dashboard.operasional"])).await?;
+        Ok(ok(ops.lapangan_kinerja(&c).await.map_err(|e| Box::new(map_err(e)))?))
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
-    };
-    match ops.lapangan_kinerja(uid).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+    hasil.await.unwrap_or_else(|r| *r)
 }
 
 pub fn routes() -> Router {

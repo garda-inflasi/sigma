@@ -55,6 +55,20 @@ pub fn export_kpis_csv(items: &[KpiItem]) -> String {
     out
 }
 
+/// Achievement of a value against its target. A missing value or target is said as such, not counted as a failure.
+pub fn status_capaian(turun: bool, nilai: Option<f64>, target: Option<(f64, Option<f64>)>) -> &'static str {
+    let Some(nilai) = nilai else { return "MENUNGGU_DATA" };
+    let Some((target, waspada)) = target else { return "TANPA_TARGET" };
+    let mencapai = |batas: f64| if turun { nilai <= batas } else { nilai >= batas };
+    if mencapai(target) {
+        "TERCAPAI"
+    } else if waspada.is_some_and(mencapai) {
+        "WASPADA"
+    } else {
+        "TIDAK_TERCAPAI"
+    }
+}
+
 pub trait KpiRepo: Send + Sync {
     fn list(&self) -> Result<Vec<KpiItem>, KernelError>;
     fn history(&self, kode: &str) -> Result<Vec<KpiRiwayatPoint>, KernelError>;
@@ -63,6 +77,17 @@ pub trait KpiRepo: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn achievement_follows_the_direction_that_is_good() {
+        let target = Some((90.0, Some(75.0)));
+        let naik = |n| status_capaian(false, Some(n), target);
+        assert_eq!([naik(90.0), naik(80.0), naik(10.0)], ["TERCAPAI", "WASPADA", "TIDAK_TERCAPAI"]);
+        let turun = |n| status_capaian(true, Some(n), Some((10.0, Some(15.0))));
+        assert_eq!([turun(9.0), turun(12.0), turun(20.0)], ["TERCAPAI", "WASPADA", "TIDAK_TERCAPAI"]);
+        assert_eq!(status_capaian(false, None, target), "MENUNGGU_DATA");
+        assert_eq!(status_capaian(false, Some(1.0), None), "TANPA_TARGET");
+    }
 
     #[test]
     fn csv_export_neutralizes_formula_injection_and_quotes_commas() {

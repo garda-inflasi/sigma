@@ -21,7 +21,7 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::DEFAULT_ACTIVE_SOURCES;
+use crate::adapters::active_sources;
 use crate::config::CrawlerConfig;
 use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
 use crate::storage::Zone1ParquetWriter;
@@ -346,14 +346,14 @@ async fn run_handler(
             .collect(),
         _ if failed_only => {
             if let Some(pool) = &state.pool {
-                find_failed_sources(pool, DEFAULT_ACTIVE_SOURCES)
+                find_failed_sources(pool, &active_sources(Some(pool)).await.iter().map(String::as_str).collect::<Vec<_>>())
                     .await
                     .unwrap_or_default()
             } else {
                 Vec::new()
             }
         }
-        _ => DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect(),
+        _ => active_sources(state.pool.as_ref()).await,
     };
 
     let job_id = req

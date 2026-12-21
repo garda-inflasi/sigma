@@ -194,7 +194,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .as_ref()
                 .ok_or("DATABASE_URL wajib diisi untuk verify-audit")?;
             let pool = postgres_primary::connect_pool(&PgConfig::new(url.expose())).await?;
-            let report = verify_audit_chain_live(&pool, 100_000).await?;
+            let report = verify_audit_chain_live(&pool).await?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             if !report.valid {
                 return Err("integritas rantai hash garda-audit-v1 gagal!".into());
@@ -319,7 +319,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ml_client = http_api::ml_client::MlServiceClient::from_env().map(Arc::new);
             let valhalla = Arc::new(routing_valhalla::ValhallaAdapter::from_env());
             let claude = Arc::new(llm_claude::ClaudeBriefAdapter::from_env());
-            let brief_memory = Arc::new(http_api::brief_memory::BriefMemoryRetriever::seeded_default());
             let webpush = Arc::new(webpush::WebPushAdapter::from_env());
             tracing::info!(
                 smtp_enabled = email.is_smtp_enabled(),
@@ -329,10 +328,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ml_http_enabled = ml_client.is_some(),
                 valhalla_enabled = valhalla.is_live_enabled(),
                 claude_enabled = claude.is_live_enabled(),
-                brief_memory_docs = brief_memory.len(),
                 webpush_enabled = webpush.is_configured(),
                 pubsub_bridge_started = pubsub_handle.is_some(),
-                "initialized optional adapters (email/sso/geoip/s3/ml/valhalla/claude/rag/webpush)"
+                "initialized optional adapters (email/sso/geoip/s3/ml/valhalla/claude/webpush)"
             );
 
             let g1_deps = G1LiveDeps {
@@ -355,7 +353,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ml_client,
                 valhalla: Some(valhalla),
                 claude: Some(claude),
-                brief_memory: Some(brief_memory),
                 webpush: Some(webpush),
                 upload_dir: Some(upload_dir),
                 ews_tx: Some(ews_tx),

@@ -1,4 +1,7 @@
 //! Prediction, XAI, model registry, and simulation HTTP routes (all 11 `/v1/prediksi*` live).
+//!
+//! The ML service only computes: this side reads the real price series, sends them, and stores the answer. Reading
+//! works without it.
 
 use std::time::Duration;
 
@@ -6,15 +9,22 @@ use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::{NaiveDate, TimeDelta, Utc};
 use http::{HeaderValue, Method, StatusCode, header};
-use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
+use http_core::{ApiError, DataEnv, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{KernelError, Principal};
-use prediksi::{ProyeksiDasar, SimulasiInput, simulate_scenario};
+use postgres_primary::PgPrediksiOps;
+use postgres_primary::prediksi_ops::AksiModel;
+use prediksi::pelatihan::{
+    JawabanMl, RIWAYAT_LATIH_HARI, SUMBER_MODEL, permintaan_latih, permintaan_segarkan, pilih_sumber,
+};
+use prediksi::proyeksi::{HORIZON_BAWAAN, KABUPATEN_BAWAAN};
+use prediksi::{CATATAN_KOEFISIEN, CURAH_HUJAN_NORMAL, SimulasiInput, simulate_scenario};
 use serde::Deserialize;
-use serde_json::json;
-use uuid::Uuid;
+use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
+use crate::ml_client::{MlCallError, MlServiceClient, WorkerRunError};
 
 pub const PREDIKSI_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::GET, "/v1/prediksi", "prediksi.lihat", 64 * 1024, 10, "Daftar prediksi & metrik akurasi"),
@@ -24,11 +34,17 @@ pub const PREDIKSI_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::GET, "/v1/prediksi/{kode}", "prediksi.lihat", 64 * 1024, 10, "Detail prediksi + XAI"),
     (Method::GET, "/v1/prediksi/{kode}/export", "prediksi.lihat", 64 * 1024, 15, "Ekspor hasil prediksi"),
     (Method::POST, "/v1/prediksi/simulasi", "prediksi.lihat", 64 * 1024, 10, "Simulasi skenario inflasi"),
-    (Method::POST, "/v1/prediksi/latih", "model.kelola", 64 * 1024, 15, "Trigger pelatihan model (202)"),
-    (Method::POST, "/v1/prediksi/segarkan", "model.kelola", 64 * 1024, 15, "Segarkan prediksi"),
-    (Method::POST, "/v1/prediksi/evaluasi", "model.kelola", 64 * 1024, 15, "Trigger evaluasi model"),
+    (Method::POST, "/v1/prediksi/latih", "model.kelola", 64 * 1024, 15, "Latih model kandidat dari harga tervalidasi"),
+    (Method::POST, "/v1/prediksi/segarkan", "model.kelola", 64 * 1024, 15, "Segarkan proyeksi model produksi"),
+    (Method::POST, "/v1/prediksi/evaluasi", "model.kelola", 64 * 1024, 15, "Evaluasi proyeksi jatuh tempo"),
     (Method::POST, "/v1/prediksi/registri/bulk", "model.kelola", 256 * 1024, 15, "Aksi massal registri (promosi/arsip)"),
 ];
+
+/// Budget of one call to the ML service, below the 15 s route timeout so that the answer can still be stored.
+const ANGGARAN_ML: Duration = Duration::from_secs(11);
+const MAKS_MODEL_PER_AKSI: usize = 100;
+const ML_MATI: &str = "Layanan ML tidak tersedia. Proyeksi yang sudah ada tetap tampil; coba lagi nanti.";
+const BELUM_TERSAMBUNG: &str = "adapter prediksi belum di-wire";
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     for (method, path, perm, body_limit, timeout, _) in PREDIKSI_ROUTE_SPECS {
@@ -41,48 +57,77 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     Ok(())
 }
 
-fn map_err(e: KernelError) -> Response {
+type Deps = Option<Extension<G1LiveDeps>>;
+type Env = Option<Extension<DataEnv>>;
+type Aktor = Option<Extension<Principal>>;
+
+fn galat(e: KernelError) -> Response {
     http_core::map_kernel_error(e)
 }
 
-async fn list_prediksi(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk prediksi belum di-wire").into_response();
-    };
-    match repo.list_prediksi(100).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
+fn tolak(code: ProblemCode, detail: impl Into<String>) -> Response {
+    ApiError::new(code, detail).into_response()
+}
+
+/// Problem response for statuses that `ProblemCode` does not cover.
+fn masalah(status: StatusCode, code: &str, title: &str, detail: &str) -> Response {
+    let body = json!({
+        "type": format!("https://garda-inflasi.id/problems/{}", code.to_lowercase()),
+        "title": title,
+        "status": status.as_u16(),
+        "detail": detail,
+        "code": code,
+    });
+    let mut resp = (status, Json(body)).into_response();
+    resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
+    resp
+}
+
+fn data_belum_cukup(detail: &str) -> Response {
+    masalah(StatusCode::UNPROCESSABLE_ENTITY, "INSUFFICIENT_DATA", "Data Belum Cukup", detail)
+}
+
+fn galat_ml(e: MlCallError) -> Response {
+    tracing::warn!(error = %e, "panggilan layanan ML gagal");
+    match e {
+        MlCallError::Unavailable(_) => tolak(ProblemCode::ServiceUnavailable, ML_MATI),
+        MlCallError::Rejected(_) => ml_gagal(),
     }
 }
 
-async fn list_registri(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk registri belum di-wire").into_response();
-    };
-    match repo.list_model_registry().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+/// The service answered, but not with something that may be stored.
+fn ml_gagal() -> Response {
+    masalah(
+        StatusCode::BAD_GATEWAY,
+        "ML_REJECTED",
+        "Layanan ML Gagal",
+        "Layanan ML menolak atau gagal memproses permintaan.",
+    )
 }
 
-async fn list_promosi(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<i64>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter prediksi belum di-wire").into_response();
-    };
-    match ops.list_model_promosi(id).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+fn ok(data: impl serde::Serialize) -> Response {
+    Json(json!({ "code": "OK", "data": data })).into_response()
 }
 
-async fn get_ml_status(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter prediksi belum di-wire").into_response();
-    };
-    match ops.prediksi_ml_status().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+fn created(data: impl serde::Serialize) -> Response {
+    (StatusCode::CREATED, Json(json!({ "code": "CREATED", "data": data }))).into_response()
+}
+
+fn ops(deps: &Deps) -> Option<PgPrediksiOps> {
+    deps.as_ref()?.ops_11_16.as_ref().map(|o| o.prediksi())
+}
+
+/// In the production data environment seed rows are not shown, so the published ML cycle can take their place.
+fn tanpa_demo(env: &Env) -> bool {
+    env.as_ref().is_some_and(|Extension(e)| *e == DataEnv::Prod)
+}
+
+fn hari_ini_wib() -> NaiveDate {
+    (Utc::now() + TimeDelta::hours(7)).date_naive()
+}
+
+fn sejak_latih() -> NaiveDate {
+    hari_ini_wib() - TimeDelta::days(RIWAYAT_LATIH_HARI)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -91,307 +136,421 @@ struct ProyeksiQuery {
     horizon: Option<i32>,
 }
 
+impl ProyeksiQuery {
+    fn baca(&self) -> Result<(&str, i32), &'static str> {
+        lingkup(self.kabupaten.as_deref(), self.horizon)
+    }
+}
+
+/// Regency and horizon with their defaults (Banda Aceh, 14 days).
+fn lingkup(kabupaten: Option<&str>, horizon: Option<i32>) -> Result<(&str, i32), &'static str> {
+    let kab = kabupaten.map(str::trim).filter(|k| !k.is_empty()).unwrap_or(KABUPATEN_BAWAAN);
+    if kab.len() != 4 || !kab.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("kode kabupaten harus 4 digit");
+    }
+    let horizon = horizon.unwrap_or(HORIZON_BAWAAN);
+    if !(1..=365).contains(&horizon) {
+        return Err("horizon harus 1-365 hari");
+    }
+    Ok((kab, horizon))
+}
+
+async fn list_prediksi(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
+    };
+    let (kab, horizon) = match q.baca() {
+        Ok(v) => v,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    ops.daftar(kab, horizon, tanpa_demo(&env)).await.map_or_else(galat, ok)
+}
+
+async fn list_registri(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
+    };
+    let kab = match q.baca() {
+        Ok((kab, _)) => kab,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    ops.model(None, kab, tanpa_demo(&env)).await.map_or_else(galat, ok)
+}
+
+async fn list_promosi(deps: Deps, Path(id): Path<String>) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
+    };
+    match ops.riwayat_promosi(&id).await {
+        Ok(Some(data)) => ok(data),
+        Ok(None) => tolak(ProblemCode::NotFound, "Model prediksi tidak ditemukan"),
+        Err(e) => galat(e),
+    }
+}
+
+async fn get_ml_status(deps: Deps) -> Response {
+    let client = deps.as_ref().and_then(|Extension(d)| d.ml_client.as_ref());
+    let versi = match client {
+        Some(c) => c.health().await,
+        None => None,
+    };
+    ok(json!({
+        "dikonfigurasi": client.is_some(),
+        "tersedia": versi.is_some(),
+        "versi": versi.unwrap_or_default(),
+    }))
+}
+
 async fn get_prediksi_detail(
-    deps: Option<Extension<G1LiveDeps>>,
+    deps: Deps,
+    env: Env,
     Path(kode): Path<String>,
     Query(q): Query<ProyeksiQuery>,
 ) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter prediksi belum di-wire").into_response();
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    let kab = q
-        .kabupaten
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("1171");
-    let horizon = q.horizon.unwrap_or(14).clamp(1, 90);
-    match ops.get_prediksi_proyeksi(&kode, kab, horizon).await {
-        Ok(Some(data)) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Ok(None) => match ops.get_prediksi_by_kode(&kode).await {
-            Ok(Some(data)) => Json(json!({ "code": "OK", "data": data })).into_response(),
-            Ok(None) => ApiError::new(ProblemCode::NotFound, "prediksi tidak ditemukan").into_response(),
-            Err(e) => map_err(e),
-        },
-        Err(e) => map_err(e),
+    let (kab, horizon) = match q.baca() {
+        Ok(v) => v,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    let prod = tanpa_demo(&env);
+    match ops.detail(&kode, kab, horizon, prod).await {
+        Ok(Some(data)) => ok(data),
+        // The production view reads the attached `ml` block, which explains by itself why nothing is available.
+        Ok(None) if prod => ok(json!({})),
+        Ok(None) => tolak(ProblemCode::NotFound, "Proyeksi tidak ditemukan"),
+        Err(e) => galat(e),
     }
 }
 
-async fn export_prediksi(deps: Option<Extension<G1LiveDeps>>, Path(kode): Path<String>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter prediksi belum di-wire").into_response();
+async fn export_prediksi(
+    deps: Deps,
+    env: Env,
+    principal: Aktor,
+    Path(kode): Path<String>,
+    Query(q): Query<ProyeksiQuery>,
+) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    match ops.export_prediksi_csv(&kode).await {
+    let (kab, horizon) = match q.baca() {
+        Ok(v) => v,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    let aktor = principal.as_ref().map(|Extension(p)| p);
+    match ops.ekspor(&kode, kab, horizon, tanpa_demo(&env), aktor).await {
         Ok(Some(csv)) => {
-            let mut resp = Response::new(axum::body::Body::from(csv));
-            *resp.status_mut() = StatusCode::OK;
-            resp.headers_mut().insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/csv; charset=utf-8"),
-            );
-            resp.headers_mut().insert(
-                header::CONTENT_DISPOSITION,
-                HeaderValue::from_static("attachment; filename=\"prediksi.csv\""),
-            );
+            // Only a code that matched a stored projection reaches this point, but the header must stay valid.
+            let aman: String = kode.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
+            let mut resp = csv.into_response();
+            let headers = resp.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
+            if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"proyeksi_{aman}.csv\"")) {
+                headers.insert(header::CONTENT_DISPOSITION, v);
+            }
             resp
         }
-        Ok(None) => ApiError::new(ProblemCode::NotFound, "prediksi tidak ditemukan").into_response(),
-        Err(e) => map_err(e),
+        Ok(None) => tolak(ProblemCode::NotFound, "Proyeksi tidak ditemukan"),
+        Err(e) => galat(e),
     }
 }
 
+/// Scenario to simulate. The base price always comes from the stored projection, never from the caller.
 #[derive(Debug, Deserialize)]
 struct SimulasiReq {
     komoditas_kode: String,
-    komoditas_nama: Option<String>,
     kabupaten_kode: Option<String>,
     horizon_hari: Option<i32>,
-    harga_dasar: i64,
-    nilai_proyeksi: Option<i64>,
-    hujan_pct: f64,
-    pasokan_pct: f64,
-    subsidi_pct: f64,
+    hujan_pct: Option<f64>,
+    pasokan_pct: Option<f64>,
+    subsidi_pct: Option<f64>,
 }
 
-async fn simulasi_handler(LimitedJson(body): LimitedJson<SimulasiReq>) -> Response {
-    let nilai = body.nilai_proyeksi.unwrap_or(body.harga_dasar);
-    let dasar = ProyeksiDasar {
-        komoditas_kode: body.komoditas_kode.clone(),
-        komoditas_nama: body.komoditas_nama.unwrap_or(body.komoditas_kode),
-        kabupaten_kode: body.kabupaten_kode.unwrap_or_else(|| "1100".into()),
-        horizon_hari: body.horizon_hari.unwrap_or(14),
-        harga_dasar: body.harga_dasar,
-        nilai,
-        bawah: (nilai as f64 * 0.96).round() as i64,
-        atas: (nilai as f64 * 1.04).round() as i64,
-        model_versi: "v2-parity".into(),
-        sumber_model: "SIMULASI".into(),
+impl SimulasiReq {
+    fn input(&self) -> Result<SimulasiInput, &'static str> {
+        let input = SimulasiInput {
+            hujan_pct: self.hujan_pct.unwrap_or(CURAH_HUJAN_NORMAL),
+            pasokan_pct: self.pasokan_pct.unwrap_or(0.0),
+            subsidi_pct: self.subsidi_pct.unwrap_or(0.0),
+        };
+        if !(0.0..=300.0).contains(&input.hujan_pct) {
+            return Err("hujan_pct harus 0-300");
+        }
+        if !(-50.0..=100.0).contains(&input.pasokan_pct) {
+            return Err("pasokan_pct harus -50 sampai 100");
+        }
+        if !(0.0..=100.0).contains(&input.subsidi_pct) {
+            return Err("subsidi_pct harus 0-100");
+        }
+        Ok(input)
+    }
+}
+
+async fn simulasi_handler(
+    deps: Deps,
+    env: Env,
+    principal: Aktor,
+    LimitedJson(body): LimitedJson<SimulasiReq>,
+) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    let input = SimulasiInput {
-        hujan_pct: body.hujan_pct,
-        pasokan_pct: body.pasokan_pct,
-        subsidi_pct: body.subsidi_pct,
+    let kom = match kode_komoditas(&body.komoditas_kode) {
+        Ok(k) => k,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
     };
-    match simulate_scenario(&dasar, input) {
-        Ok(res) => Json(json!({ "code": "OK", "data": res })).into_response(),
-        Err(e) => map_err(e),
+    let (kab, horizon) = match lingkup(body.kabupaten_kode.as_deref(), body.horizon_hari) {
+        Ok(v) => v,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    let input = match body.input() {
+        Ok(i) => i,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    let dasar = match ops.dasar_simulasi(kom, kab, horizon, tanpa_demo(&env)).await {
+        Ok(Some(d)) => d,
+        Ok(None) => return tolak(ProblemCode::NotFound, "Proyeksi model produksi tidak ditemukan untuk skenario ini"),
+        Err(e) => return galat(e),
+    };
+    let hasil = match simulate_scenario(&dasar, input) {
+        Ok(h) => h,
+        Err(e) => return galat(e),
+    };
+    match ops.simpan_simulasi(input, &hasil, principal.as_ref().map(|Extension(p)| p)).await {
+        Ok(id) => {
+            let mut data = json!(hasil);
+            data["id"] = json!(id);
+            data["catatan"] = json!(CATATAN_KOEFISIEN);
+            created(data)
+        }
+        Err(e) => galat(e),
+    }
+}
+
+/// Model ids are BIGINT, sent as strings because JavaScript cannot hold them exactly; numbers are accepted too.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum IdModel {
+    Teks(String),
+    Angka(i64),
+}
+
+impl IdModel {
+    fn into_string(self) -> String {
+        match self {
+            Self::Teks(s) => s,
+            Self::Angka(n) => n.to_string(),
+        }
     }
 }
 
 #[derive(Debug, Deserialize)]
 struct BulkRegistriReq {
-    ids: Vec<i64>,
-    #[serde(alias = "action")]
-    status: String,
+    #[serde(alias = "aksi")]
+    action: String,
+    ids: Vec<IdModel>,
 }
 
 async fn bulk_registri(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
+    deps: Deps,
+    principal: Aktor,
     LimitedJson(body): LimitedJson<BulkRegistriReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let aksi = match body.action.trim().to_ascii_lowercase().as_str() {
+        "promosi" => AksiModel::Promosi,
+        "arsip" => AksiModel::Arsip,
+        _ => return tolak(ProblemCode::ValidationFailed, "Aksi tidak valid; gunakan promosi atau arsip"),
     };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter prediksi belum di-wire").into_response();
-    };
-    let raw_status = body.status.trim().to_ascii_uppercase();
-    let mapped_status = match raw_status.as_str() {
-        "PROMOSI" | "PRODUKSI" => "PRODUKSI",
-        "ARSIP" => "ARSIP",
-        "KANDIDAT" => "KANDIDAT",
-        other => other,
-    };
-    match ops.bulk_model_registry(&body.ids, mapped_status, uid, Some(&p)).await {
-        Ok(updated) => {
-            let gagal = (body.ids.len() as u64).saturating_sub(updated);
-            Json(json!({ "code": "200", "data": { "berhasil": updated, "gagal": gagal, "updated": updated } })).into_response()
+    if body.ids.is_empty() || body.ids.len() > MAKS_MODEL_PER_AKSI {
+        return tolak(ProblemCode::ValidationFailed, format!("ids harus berisi 1-{MAKS_MODEL_PER_AKSI} model"));
+    }
+    let ids: Vec<String> = body.ids.into_iter().map(IdModel::into_string).collect();
+    match ops.aksi_model(aksi, &ids, principal.as_ref().map(|Extension(p)| p)).await {
+        Ok(hasil) => {
+            let detail: Vec<Value> =
+                hasil.gagal.iter().map(|(id, alasan)| json!({ "id": id, "alasan": alasan })).collect();
+            ok(json!({ "berhasil": hasil.berhasil, "gagal": detail.len(), "detail": detail }))
         }
-        Err(e) => map_err(e),
+        Err(e) => galat(e),
     }
 }
 
-async fn trigger_ml_action(
-    deps: Option<Extension<G1LiveDeps>>,
-    path: &'static str,
-    body: serde_json::Value,
-    ok_status: StatusCode,
-) -> Response {
-    let Some(client) = deps.and_then(|Extension(d)| d.ml_client) else {
-        return ApiError::new(
-            ProblemCode::ServiceUnavailable,
-            "layanan ML HTTP (ML_SERVICE_URL) belum dikonfigurasi",
-        )
-        .into_response();
+#[derive(Debug, Default, Deserialize)]
+struct KomoditasReq {
+    #[serde(default)]
+    komoditas_kode: String,
+}
+
+fn kode_komoditas(raw: &str) -> Result<&str, &'static str> {
+    let kode = raw.trim();
+    if kode.is_empty() || kode.len() > 50 {
+        return Err("komoditas_kode wajib diisi (maksimal 50 karakter)");
+    }
+    Ok(kode)
+}
+
+/// Database and ML client, both needed to train or refresh.
+fn ops_dan_ml(deps: &Deps) -> Result<(PgPrediksiOps, &MlServiceClient), Response> {
+    let client = deps.as_ref().and_then(|Extension(d)| d.ml_client.as_deref());
+    match (ops(deps), client) {
+        (Some(ops), Some(client)) => Ok((ops, client)),
+        (_, None) => Err(tolak(ProblemCode::ServiceUnavailable, "Layanan ML (ML_SERVICE_URL) belum dikonfigurasi")),
+        (None, _) => Err(tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG)),
+    }
+}
+
+/// Train a candidate model on the real consumer prices of a commodity. No price is ever made up: with too little
+/// history the answer is a 422 that says so.
+async fn latih_handler(deps: Deps, principal: Aktor, LimitedJson(body): LimitedJson<KomoditasReq>) -> Response {
+    let (ops, client) = match ops_dan_ml(&deps) {
+        Ok(v) => v,
+        Err(resp) => return resp,
     };
-    match client
-        .trigger_post(false, path, &body, Duration::from_secs(10))
+    let kom = match kode_komoditas(&body.komoditas_kode) {
+        Ok(k) => k,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    };
+    latih(&ops, client, kom, principal.as_ref().map(|Extension(p)| p)).await.unwrap_or_else(|resp| resp)
+}
+
+async fn latih(
+    ops: &PgPrediksiOps,
+    client: &MlServiceClient,
+    kom: &str,
+    aktor: Option<&Principal>,
+) -> Result<Response, Response> {
+    if !ops.komoditas_ada(kom).await.map_err(galat)? {
+        return Err(tolak(ProblemCode::NotFound, "Komoditas tidak ditemukan di data master"));
+    }
+    let seri = pilih_sumber(ops.seri_harga(kom, sejak_latih()).await.map_err(galat)?);
+    if seri.is_empty() {
+        return Err(data_belum_cukup(&format!(
+            "Belum ada harga konsumen tervalidasi untuk komoditas ini dalam {RIWAYAT_LATIH_HARI} hari terakhir, jadi \
+             model tidak dapat dilatih. Proyeksi dari siklus ML tetap terbit otomatis tiap jam."
+        )));
+    }
+    // The call happens outside any database transaction: when it fails, nothing has been written.
+    let jawaban = client
+        .trigger_post(false, "/train", &permintaan_latih(kom, &seri), ANGGARAN_ML)
         .await
-    {
-        Ok(data) => (
-            ok_status,
-            Json(json!({ "code": ok_status.as_u16().to_string(), "data": data })),
-        )
-            .into_response(),
-        Err(e) => ApiError::new(ProblemCode::ServiceUnavailable, e.to_string()).into_response(),
-    }
+        .map_err(galat_ml)?;
+    let hasil = JawabanMl::baca(jawaban).and_then(|j| Ok((j.model(kom, Utc::now(), &seri)?, j)));
+    let (model, jawaban) = hasil.map_err(|e| {
+        tracing::error!(error = %e, komoditas = kom, "jawaban pelatihan ditolak");
+        ml_gagal()
+    })?;
+    let Some(model) = model else {
+        return Err(data_belum_cukup(&format!(
+            "Data harga tervalidasi belum cukup untuk komoditas ini: {}.",
+            jawaban.alasan_dilewati().unwrap_or("tidak ada seri yang dapat dilatih")
+        )));
+    };
+    let id = ops.simpan_model(&model, aktor).await.map_err(galat)?;
+    let tersimpan = ops.model(Some(id), KABUPATEN_BAWAAN, false).await.map_err(galat)?;
+    Ok(created(tersimpan.into_iter().next()))
 }
 
-async fn latih_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-    body: axum::body::Bytes,
+/// Recompute the projections of a production model from the newest prices, with the parameters found at training
+/// time. A commodity whose projection comes from the ML cycle gets a new cycle instead.
+async fn segarkan_handler(
+    deps: Deps,
+    env: Env,
+    principal: Aktor,
+    LimitedJson(body): LimitedJson<KomoditasReq>,
 ) -> Response {
-    let parsed: Option<serde_json::Value> = if body.is_empty() {
-        None
-    } else {
-        serde_json::from_slice(&body).ok()
+    let (ops, client) = match ops_dan_ml(&deps) {
+        Ok(v) => v,
+        Err(resp) => return resp,
     };
-    let komoditas_kode = parsed
-        .as_ref()
-        .and_then(|v| v.get("komoditas_kode"))
-        .and_then(|x| x.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("CBM-KRT")
-        .to_string();
-    let payload = match parsed {
-        Some(v) if v.get("seri").is_some() => v,
-        Some(v) => {
-            let horizon = v
-                .get("horizon")
-                .cloned()
-                .unwrap_or_else(|| json!([7, 14, 30]));
-            // Provide a valid minimal series matching `ml-http`'s `TrainRequest` schema
-            // when caller only supplies `{ komoditas_kode }`.
-            let today = chrono::Utc::now().date_naive();
-            let titik: Vec<serde_json::Value> = (0..35)
-                .rev()
-                .map(|d| {
-                    let tgl = (today - chrono::TimeDelta::days(d)).to_string();
-                    json!({ "tanggal": tgl, "nilai": 14000.0 + (d % 5) as f64 * 100.0 })
-                })
-                .collect();
-            json!({
-                "komoditas_kode": komoditas_kode,
-                "horizon": horizon,
-                "seri": [{ "id": "1171", "titik": titik }],
-            })
-        }
-        None => {
-            let today = chrono::Utc::now().date_naive();
-            let titik: Vec<serde_json::Value> = (0..35)
-                .rev()
-                .map(|d| {
-                    let tgl = (today - chrono::TimeDelta::days(d)).to_string();
-                    json!({ "tanggal": tgl, "nilai": 14000.0 + (d % 5) as f64 * 100.0 })
-                })
-                .collect();
-            json!({
-                "komoditas_kode": komoditas_kode,
-                "horizon": [7, 14, 30],
-                "seri": [{ "id": "1171", "titik": titik }],
-            })
-        }
+    let kom = match kode_komoditas(&body.komoditas_kode) {
+        Ok(k) => k,
+        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
     };
+    let aktor = principal.as_ref().map(|Extension(p)| p);
+    segarkan(&ops, client, kom, tanpa_demo(&env), aktor).await.unwrap_or_else(|resp| resp)
+}
 
-    // Call mlv2 strictly OUTSIDE any database transaction.
-    // On failure, return 503 immediately — zero orphan `KANDIDAT` rows are written.
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(
-            ProblemCode::ServiceUnavailable,
-            "layanan ML HTTP (ML_SERVICE_URL) belum dikonfigurasi",
-        )
-        .into_response();
-    };
-    let Some(client) = live.ml_client else {
-        return ApiError::new(
-            ProblemCode::ServiceUnavailable,
-            "layanan ML HTTP (ML_SERVICE_URL) belum dikonfigurasi",
-        )
-        .into_response();
-    };
-    let ml_data = match client
-        .trigger_post(false, "/train", &payload, Duration::from_secs(10))
-        .await
-    {
-        Ok(data) => data,
-        Err(e) => return ApiError::new(ProblemCode::ServiceUnavailable, e.to_string()).into_response(),
-    };
-
-    let mut out = ml_data.clone();
-    if let Some(ops) = live.ops_11_16 {
-        let p_ref = principal.as_ref().map(|Extension(p)| p);
-        let actor_uid = p_ref.and_then(|p| Uuid::parse_str(&p.user_id).ok());
-        let versi = ml_data
-            .get("versi")
-            .or_else(|| ml_data.get("version"))
-            .or_else(|| ml_data.get("run_id"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("v2-{}", chrono::Utc::now().timestamp_millis()));
-        let mape = ml_data
-            .get("mape")
-            .or_else(|| ml_data.pointer("/metrics/mape"))
-            .and_then(serde_json::Value::as_f64)
-            .filter(|m| m.is_finite() && *m >= 0.0)
-            .unwrap_or(0.0);
-        let drift = ml_data
-            .get("drift")
-            .or_else(|| ml_data.pointer("/metrics/drift"))
-            .and_then(serde_json::Value::as_f64)
-            .filter(|d| d.is_finite())
-            .unwrap_or(0.0);
-        let algorithm = ml_data
-            .get("algorithm")
-            .or_else(|| ml_data.get("model"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("mlv2-rust");
-        match ops
-            .insert_model_registry_candidate_tx(
-                &komoditas_kode,
-                &versi,
-                mape,
-                drift,
-                algorithm,
-                actor_uid,
-                p_ref,
-            )
-            .await
-        {
-            Ok((id, kode)) => {
-                if let Some(obj) = out.as_object_mut() {
-                    obj.insert("registry_id".into(), json!(id.to_string()));
-                    obj.insert("registry_kode".into(), json!(kode));
-                    obj.insert("status".into(), json!("KANDIDAT"));
-                }
-            }
-            Err(e) => {
-                tracing::error!(error = %e, komoditas = %komoditas_kode, "gagal menyimpan KANDIDAT model_registry");
-                return map_err(e);
-            }
+async fn segarkan(
+    ops: &PgPrediksiOps,
+    client: &MlServiceClient,
+    kom: &str,
+    tanpa_demo: bool,
+    aktor: Option<&Principal>,
+) -> Result<Response, Response> {
+    let model = ops.model_produksi(kom).await.map_err(galat)?;
+    let model = match model {
+        Some(m) if m.sumber == SUMBER_MODEL => m,
+        // Where seed data is hidden, the visible projection of this commodity is the published one.
+        Some(_) if !tanpa_demo => {
+            return Err(tolak(
+                ProblemCode::Conflict,
+                "Model produksi komoditas ini adalah data demo; latih model terlebih dahulu.",
+            ));
         }
-    } else {
-        tracing::warn!("ops_11_16 belum di-wire; hasil /train tidak dipersist ke model_registry");
+        _ => {
+            return if ops.terbit_untuk(kom).await.map_err(galat)? {
+                mulai_siklus(client).await
+            } else {
+                Err(tolak(ProblemCode::NotFound, "Komoditas ini tidak punya model produksi."))
+            };
+        }
+    };
+    let metrik = model.metrik().map_err(galat)?;
+    let seri = ops.seri_harga(kom, sejak_latih()).await.map_err(galat)?;
+    let Some(body) = permintaan_segarkan(kom, &metrik, &seri) else {
+        return Err(data_belum_cukup(
+            "Tidak ada harga tervalidasi baru untuk kabupaten yang dilatih, jadi proyeksi tidak dapat disegarkan.",
+        ));
+    };
+    let jawaban = client.trigger_post(false, "/refresh", &body, ANGGARAN_ML).await.map_err(galat_ml)?;
+    let hasil = JawabanMl::baca(jawaban).and_then(|j| Ok((j.proyeksi(&seri)?, j)));
+    let (proyeksi, jawaban) = hasil.map_err(|e| {
+        tracing::error!(error = %e, komoditas = kom, "jawaban penyegaran ditolak");
+        ml_gagal()
+    })?;
+    if proyeksi.is_empty() {
+        return Err(data_belum_cukup(&format!(
+            "Data harga tervalidasi belum cukup untuk komoditas ini: {}.",
+            jawaban.alasan_dilewati().unwrap_or("tidak ada seri yang dapat diproyeksikan")
+        )));
     }
-
-    (
-        StatusCode::CREATED,
-        Json(json!({ "code": "201", "data": out })),
-    )
-        .into_response()
+    let n = ops.segarkan(kom, &model, &proyeksi, aktor).await.map_err(galat)?;
+    Ok(ok(json!({ "proyeksi": n })))
 }
 
-async fn segarkan_handler(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    trigger_ml_action(deps, "/refresh", json!({ "source": "apiv2" }), StatusCode::ACCEPTED).await
+/// Ask the worker for a new training cycle; it publishes the projections by itself when it finishes.
+async fn mulai_siklus(client: &MlServiceClient) -> Result<Response, Response> {
+    let (dimulai, pesan) = match client.worker_run(&client.control_url, &json!({})).await {
+        Ok(_) => (true, "Siklus ML dimulai. Proyeksi baru terbit otomatis setelah siklus selesai."),
+        Err(WorkerRunError::Busy) => {
+            (false, "Siklus ML sedang berjalan. Proyeksi baru terbit otomatis setelah siklus selesai.")
+        }
+        Err(WorkerRunError::Unavailable(e)) => {
+            tracing::warn!(error = %e, "ml-worker gagal dihubungi");
+            return Err(tolak(ProblemCode::ServiceUnavailable, "Pipeline ML tidak terjangkau. Coba lagi beberapa saat."));
+        }
+    };
+    Ok(ok(json!({ "proyeksi": 0, "siklus_dimulai": dimulai, "pesan": pesan })))
 }
 
-async fn evaluasi_handler(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    trigger_ml_action(deps, "/evaluate", json!({ "source": "apiv2" }), StatusCode::ACCEPTED).await
+/// Compare due projections with the observed prices. Needs only the database, so it works while ML is down.
+async fn evaluasi_handler(deps: Deps, principal: Aktor) -> Response {
+    let Some(ops) = ops(&deps) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
+    };
+    match ops.evaluasi(hari_ini_wib(), principal.as_ref().map(|Extension(p)| p)).await {
+        Ok(0) => ok(json!({
+            "dievaluasi": 0,
+            "pesan": "Tidak ada proyeksi model registri yang baru jatuh tempo dan punya harga pembanding. Proyeksi \
+                      siklus ML dibandingkan otomatis dengan harga baru; lihat kolom MAPE realisasi.",
+        })),
+        Ok(n) => ok(json!({ "dievaluasi": n })),
+        Err(e) => galat(e),
+    }
 }
 
 pub fn routes() -> Router {
@@ -407,4 +566,31 @@ pub fn routes() -> Router {
         .route("/v1/prediksi/evaluasi", post(evaluasi_handler))
         .route("/v1/prediksi/{kode}", get(get_prediksi_detail))
         .route("/v1/prediksi/{kode}/export", get(export_prediksi))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_payloads_are_accepted_as_sent() {
+        let b: BulkRegistriReq = serde_json::from_value(json!({ "action": "promosi", "ids": ["12", 7] })).unwrap();
+        assert_eq!(b.action, "promosi");
+        assert_eq!(b.ids.into_iter().map(IdModel::into_string).collect::<Vec<_>>(), ["12", "7"]);
+
+        let s: SimulasiReq = serde_json::from_value(
+            json!({ "komoditas_kode": "CBM-KRT", "hujan_pct": 150, "pasokan_pct": -10, "subsidi_pct": 5 }),
+        )
+        .unwrap();
+        assert_eq!(s.input(), Ok(SimulasiInput { hujan_pct: 150.0, pasokan_pct: -10.0, subsidi_pct: 5.0 }));
+        assert!(SimulasiReq { hujan_pct: Some(301.0), ..s }.input().is_err());
+    }
+
+    #[test]
+    fn scope_defaults_to_banda_aceh_and_two_weeks() {
+        assert_eq!(lingkup(None, None), Ok(("1171", 14)));
+        assert_eq!(lingkup(Some("1174"), Some(7)), Ok(("1174", 7)));
+        assert!(lingkup(Some("11"), None).is_err() && lingkup(Some("11a1"), None).is_err());
+        assert!(lingkup(None, Some(0)).is_err());
+    }
 }

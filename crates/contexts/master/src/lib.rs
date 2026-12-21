@@ -1,6 +1,9 @@
 //! Pure master-data bounded context: reference entities, SoD proposal queue,
 //! optimistic-locking version checks, and safe FK deletion rules.
 
+pub mod langsung;
+pub mod usulan;
+
 use chrono::{DateTime, Utc};
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};

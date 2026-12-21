@@ -3,7 +3,6 @@
 #![allow(deprecated)]
 
 pub mod auth;
-pub mod brief_memory;
 pub mod cold_storage;
 pub mod core;
 pub mod dashboard;
@@ -19,6 +18,7 @@ pub mod master;
 pub mod ml;
 pub mod ml_client;
 pub mod ml_enrich;
+mod ml_lampiran;
 pub mod openapi;
 pub mod policy_brief;
 pub mod prediksi;
@@ -26,6 +26,7 @@ pub mod profile;
 pub mod siklus;
 pub mod spasial;
 pub mod sumber_data;
+pub mod umum;
 
 use axum::Router;
 use http_core::RouteTable;

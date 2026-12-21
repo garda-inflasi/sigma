@@ -2,28 +2,39 @@
 //! including real streaming SSE `/v1/ews/stream` with broadcast fan-out & keep-alive heartbeat).
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, Query};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use chrono::Utc;
+use ews::mesin::{AksiAlert, Ambang};
 use futures_core::Stream;
-use http::{HeaderValue, Method, StatusCode, header};
-use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
-use kernel::{
-    KernelError, MAX_BULK_ITEMS, Principal, normalize_multiline, validate_code, validate_safe_url,
-};
+use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use http_core::{LimitedJson, ProblemCode, RoutePolicy, RouteTable};
+use kernel::{KernelError, Principal, validate_safe_url};
+use postgres_primary::{AturanUpdate, EwsFilter, HasilAturan, PgOps0510};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use crate::live::G1LiveDeps;
+use crate::umum::{BulkReq, Halaman, catatan_bersih, galat, ok, pemanggil, rujukan, teks, tidak_siap};
 
 pub use redis_adapter::EWS_REDIS_CHANNEL;
+
+const MAKS_BULK_EWS: usize = 500;
+const TIDAK_DITEMUKAN: &str = "alert EWS tidak ditemukan";
+/// Channels a user can set, in display order; `DASHBOARD` always shows everything and WhatsApp has no sender.
+const KANAL_PENGGUNA: [&str; 2] = ["EMAIL", "PUSH"];
+const KANAL_ATURAN: [&str; 4] = ["DASHBOARD", "PUSH", "EMAIL", "WHATSAPP"];
+/// Changes replayed to a client that reconnects; older ones are in the list it reloads anyway.
+const MAKS_ULANG: i64 = 100;
 
 pub const EWS_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, bool, &str)] = &[
     (Method::GET, "/v1/ews", "ews.lihat", 64 * 1024, 10, false, "Daftar alert EWS"),
@@ -32,8 +43,8 @@ pub const EWS_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, bool, &str)] = &[
     (Method::GET, "/v1/ews/{id}/riwayat", "ews.lihat", 64 * 1024, 10, false, "Riwayat status alert"),
     (Method::GET, "/v1/ews/aturan", "ews.lihat", 64 * 1024, 10, false, "Daftar aturan & ambang batas"),
     (Method::PUT, "/v1/ews/aturan/{id}", "ews.atur_ambang", 64 * 1024, 10, false, "Ubah ambang aturan EWS"),
-    (Method::POST, "/v1/ews/evaluasi", "ews.atur_ambang", 64 * 1024, 15, false, "Evaluasi manual rule engine"),
-    (Method::POST, "/v1/ews/bulk", "ews.akui", 256 * 1024, 15, false, "Akui/eskalasi alert massal"),
+    (Method::POST, "/v1/ews/evaluasi", "ews.atur_ambang", 64 * 1024, 60, false, "Evaluasi manual rule engine"),
+    (Method::POST, "/v1/ews/bulk", "ews.akui|ews.eskalasi", 256 * 1024, 30, false, "Akui, eskalasi, selesaikan, atau abaikan alert"),
     (Method::GET, "/v1/ews/notifikasi/preferensi", "ews.akui", 64 * 1024, 10, false, "Ambil preferensi notifikasi"),
     (Method::PUT, "/v1/ews/notifikasi/preferensi", "ews.akui", 64 * 1024, 10, false, "Simpan preferensi notifikasi"),
     (Method::PUT, "/v1/ews/notifikasi/langganan-push", "ews.akui", 64 * 1024, 10, false, "Daftarkan langganan WebPush VAPID"),
@@ -66,72 +77,72 @@ fn map_err(e: KernelError) -> Response {
     http_core::map_kernel_error(e)
 }
 
-/// Real streaming SSE handler bypassing L3 short timeout. Cleanly drops its broadcast
-/// receiver and terminates its forwarding task as soon as the client disconnects.
-async fn ews_stream_handler(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(tx) = deps.and_then(|Extension(d)| d.ews_tx) else {
-        // Test/scaffold fallback: immediately emit valid SSE headers & heartbeat frame.
-        let mut resp = Response::new(axum::body::Body::from(
-            "event: heartbeat\ndata: {\"status\":\"scaffold\"}\n\n",
-        ));
-        *resp.status_mut() = StatusCode::OK;
-        resp.headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-        resp.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        resp.headers_mut()
-            .insert("x-accel-buffering", HeaderValue::from_static("no"));
-        return resp;
-    };
+/// SSE frame of one message on the channel. Alert changes become event `alert` with the alert itself as data, which is
+/// what the web listens for; their id lets a browser resume with `Last-Event-ID`. Anything else is an `ews` notice.
+fn bingkai_sse(pesan: &str) -> String {
+    let peristiwa: Option<(i64, Value)> = serde_json::from_str::<Value>(pesan).ok().and_then(|mut v| {
+        let alert = v.get_mut("alert").filter(|a| a.is_object())?.take();
+        Some((v["event_id"].as_i64()?, alert))
+    });
+    match peristiwa {
+        Some((id, alert)) => format!("id: {id}\nevent: alert\ndata: {alert}\n\n"),
+        None => format!("event: ews\ndata: {pesan}\n\n"),
+    }
+}
 
+fn respons_sse(body: axum::body::Body) -> Response {
+    let mut resp = Response::new(body);
+    *resp.status_mut() = StatusCode::OK;
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert("x-accel-buffering", HeaderValue::from_static("no"));
+    resp
+}
+
+/// Live alert changes. The stream has no request timeout; its task and broadcast receiver end with the client.
+async fn ews_stream_handler(deps: Option<Extension<G1LiveDeps>>, headers: HeaderMap) -> Response {
+    let live = deps.map(|Extension(d)| d).unwrap_or_default();
+    let Some(tx) = live.ews_tx else {
+        return respons_sse(axum::body::Body::from("event: heartbeat\ndata: {\"status\":\"scaffold\"}\n\n"));
+    };
+    // Subscribe before reading the missed changes, so none falls between the two.
     let mut rx = tx.subscribe();
+    let sejak = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<i64>().ok());
+    let terlewat = match (sejak, live.ops_05_10) {
+        (Some(id), Some(ops)) => ops.event_ews_sejak(id, MAKS_ULANG).await.unwrap_or_default(),
+        _ => Vec::new(),
+    };
     let (out_tx, out_rx) = mpsc::channel::<Result<Bytes, std::convert::Infallible>>(32);
 
     tokio::spawn(async move {
-        if out_tx
-            .send(Ok(Bytes::from_static(
-                b"event: heartbeat\ndata: {\"status\":\"connected\"}\n\n",
-            )))
-            .await
-            .is_err()
-        {
+        let kirim = async |bingkai: String| out_tx.send(Ok(Bytes::from(bingkai))).await.is_ok();
+        if !kirim("event: heartbeat\ndata: {\"status\":\"connected\"}\n\n".into()).await {
             return;
+        }
+        for p in terlewat {
+            if !kirim(bingkai_sse(&p.to_string())).await {
+                return;
+            }
         }
         let mut tick = tokio::time::interval(Duration::from_secs(15));
         tick.tick().await;
         loop {
-            tokio::select! {
+            let bingkai = tokio::select! {
                 _ = out_tx.closed() => break,
-                _ = tick.tick() => {
-                    if out_tx.send(Ok(Bytes::from_static(b"event: heartbeat\ndata: {\"status\":\"ok\"}\n\n"))).await.is_err() {
-                        break;
-                    }
-                }
-                msg = rx.recv() => {
-                    match msg {
-                        Ok(payload) => {
-                            let frame = format!("event: ews\ndata: {payload}\n\n");
-                            if out_tx.send(Ok(Bytes::from(frame))).await.is_err() {
-                                break;
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
+                _ = tick.tick() => "event: heartbeat\ndata: {\"status\":\"ok\"}\n\n".to_string(),
+                msg = rx.recv() => match msg {
+                    Ok(pesan) => bingkai_sse(&pesan),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+            };
+            if !kirim(bingkai).await {
+                break;
             }
         }
     });
-
-    let mut resp = Response::new(axum::body::Body::from_stream(MpscSseStream(out_rx)));
-    *resp.status_mut() = StatusCode::OK;
-    resp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-    resp.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    resp.headers_mut()
-        .insert("x-accel-buffering", HeaderValue::from_static("no"));
-    resp
+    respons_sse(axum::body::Body::from_stream(MpscSseStream(out_rx)))
 }
 
 /// Publish an EWS event across instances via Redis Pub/Sub when the subscriber bridge
@@ -154,205 +165,290 @@ async fn emit_ews_event(live: &G1LiveDeps, payload: &Value) {
 
 #[derive(Debug, Default, Deserialize)]
 struct EwsQuery {
+    page: Option<i64>,
     limit: Option<i64>,
+    status: Option<String>,
+    severity: Option<String>,
+    jenis: Option<String>,
+    wilayah: Option<String>,
+}
+
+fn ops(deps: Option<Extension<G1LiveDeps>>) -> Result<(G1LiveDeps, Arc<PgOps0510>), Box<Response>> {
+    let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("EWS"))) };
+    let Some(ops) = live.ops_05_10.clone() else { return Err(Box::new(tidak_siap("EWS"))) };
+    Ok((live, ops))
 }
 
 async fn list_ews(deps: Option<Extension<G1LiveDeps>>, Query(q): Query<EwsQuery>) -> Response {
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk EWS belum di-wire").into_response();
+    let (_, ops) = match ops(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let limit = q.limit.unwrap_or(200).clamp(1, 1000);
-    match repo.list_ews(limit).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
+    let hal = Halaman::baru(q.page, q.limit, 200, 1000);
+    let filter = EwsFilter {
+        status: teks(q.status),
+        severity: teks(q.severity),
+        jenis: teks(q.jenis),
+        kabupaten_kode: teks(q.wilayah),
+    };
+    match ops.list_ews(&filter, hal.limit, hal.offset()).await {
+        Ok((data, total)) => hal.jawab(data, total),
         Err(e) => map_err(e),
     }
 }
 
-async fn get_ews_detail(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<i64>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+async fn get_ews_detail(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<String>) -> Response {
+    let (ops, r) = match (ops(deps), rujukan(&id, TIDAK_DITEMUKAN)) {
+        (Ok((_, ops)), Ok(r)) => (ops, r),
+        (Err(r), _) | (_, Err(r)) => return *r,
     };
-    match ops.get_ews_detail(id).await {
-        Ok(Some(data)) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Ok(None) => ApiError::new(ProblemCode::NotFound, "alert EWS tidak ditemukan").into_response(),
+    match ops.get_ews_detail(&r).await {
+        Ok(Some(data)) => ok(data),
+        Ok(None) => galat(ProblemCode::NotFound, TIDAK_DITEMUKAN),
         Err(e) => map_err(e),
     }
 }
 
-async fn get_ews_riwayat(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<i64>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+async fn get_ews_riwayat(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<String>) -> Response {
+    let (ops, r) = match (ops(deps), rujukan(&id, TIDAK_DITEMUKAN)) {
+        (Ok((_, ops)), Ok(r)) => (ops, r),
+        (Err(r), _) | (_, Err(r)) => return *r,
     };
-    match ops.get_ews_riwayat(id).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
+    match ops.get_ews_riwayat(&r).await {
+        Ok(Some(data)) => ok(data),
+        Ok(None) => galat(ProblemCode::NotFound, TIDAK_DITEMUKAN),
         Err(e) => map_err(e),
     }
 }
 
 async fn list_aturan(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    match ops.list_ews_aturan().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
+    match ops(deps) {
+        Ok((_, ops)) => match ops.list_ews_aturan().await {
+            Ok(data) => ok(data),
+            Err(e) => map_err(e),
+        },
+        Err(r) => *r,
     }
 }
 
 #[derive(Debug, Deserialize)]
 struct UpdateAturanReq {
+    versi: i32,
     ambang_waspada: f64,
     ambang_siaga: f64,
     ambang_kritis: f64,
-    aktif: Option<bool>,
+    jendela_hari: i32,
+    cooldown_jam: i32,
+    kanal: Vec<String>,
+    aktif: bool,
+    #[serde(default)]
+    keterangan: String,
+}
+
+impl UpdateAturanReq {
+    fn periksa(self) -> Result<AturanUpdate, KernelError> {
+        let ambang = Ambang { waspada: self.ambang_waspada, siaga: self.ambang_siaga, kritis: self.ambang_kritis };
+        if let Some(pesan) = ambang.galat() {
+            return Err(KernelError::Validation(pesan.into()));
+        }
+        if !(1..=90).contains(&self.jendela_hari) {
+            return Err(KernelError::Validation("jendela_hari harus 1 hingga 90".into()));
+        }
+        if !(0..=720).contains(&self.cooldown_jam) {
+            return Err(KernelError::Validation("cooldown_jam harus 0 hingga 720".into()));
+        }
+        let mut kanal: Vec<String> = Vec::new();
+        for k in self.kanal {
+            if !KANAL_ATURAN.contains(&k.as_str()) {
+                return Err(KernelError::Validation(format!("kanal {k} tidak dikenal")));
+            }
+            if !kanal.contains(&k) {
+                kanal.push(k);
+            }
+        }
+        if kanal.is_empty() {
+            return Err(KernelError::Validation("minimal satu kanal harus dipilih".into()));
+        }
+        let keterangan = catatan_bersih("keterangan", Some(&self.keterangan), 1000)?.unwrap_or_default();
+        Ok(AturanUpdate {
+            versi: self.versi,
+            ambang,
+            jendela_hari: self.jendela_hari,
+            cooldown_jam: self.cooldown_jam,
+            kanal,
+            aktif: self.aktif,
+            keterangan,
+        })
+    }
 }
 
 async fn update_aturan(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
-    Path(id): Path<i64>,
+    Path(id): Path<String>,
     LimitedJson(body): LimitedJson<UpdateAturanReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    const TIDAK_ADA: &str = "aturan EWS tidak ditemukan";
+    let (p, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let (ops, r) = match (ops(deps), rujukan(&id, TIDAK_ADA)) {
+        (Ok((_, ops)), Ok(r)) => (ops, r),
+        (Err(r), _) | (_, Err(r)) => return *r,
     };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+    let ubah = match body.periksa() {
+        Ok(v) => v,
+        Err(e) => return map_err(e),
     };
-    for (f, v) in [
-        ("ambang_waspada", body.ambang_waspada),
-        ("ambang_siaga", body.ambang_siaga),
-        ("ambang_kritis", body.ambang_kritis),
-    ] {
-        if !v.is_finite() || !(-1_000_000.0..=1_000_000_000.0).contains(&v) {
-            return ApiError::new(ProblemCode::ValidationFailed, format!("{f} harus berupa angka valid")).into_response();
+    match ops.update_ews_aturan_tx(&r, &ubah, uid, Some(&p)).await {
+        Ok(HasilAturan::Tersimpan(data)) => ok(data),
+        Ok(HasilAturan::TidakAda) => galat(ProblemCode::NotFound, TIDAK_ADA),
+        Ok(HasilAturan::VersiUsang) => {
+            galat(ProblemCode::Conflict, "aturan sudah diubah pengguna lain; muat ulang lalu ulangi perubahan Anda")
         }
-    }
-    match ops
-        .update_ews_aturan_tx(id, body.ambang_waspada, body.ambang_siaga, body.ambang_kritis, body.aktif, uid, Some(&p))
-        .await
-    {
-        Ok(true) => Json(json!({ "code": "OK", "message": "Aturan EWS diperbarui" })).into_response(),
-        Ok(false) => ApiError::new(ProblemCode::NotFound, "aturan EWS tidak ditemukan").into_response(),
         Err(e) => map_err(e),
     }
 }
 
-async fn evaluasi_manual(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+/// Run the rule engine now, outside its schedule.
+async fn evaluasi_manual(deps: Option<Extension<G1LiveDeps>>, principal: Option<Extension<Principal>>) -> Response {
+    let (_, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Some(ref ops) = live.ops_05_10 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+    let (live, ops) = match ops(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let aturan = match ops.list_ews_aturan().await {
-        Ok(a) => a,
+    let hasil = match ops.evaluasi_ews(Utc::now()).await {
+        Ok(h) => h,
         Err(e) => return map_err(e),
     };
-    let active_rules = aturan.iter().filter(|a| a["aktif"].as_bool() == Some(true)).count();
-    let actor = principal.map(|Extension(p)| p.user_id).unwrap_or_default();
-    let evt = json!({
-        "tipe": "EVALUASI_MANUAL",
-        "aturan_aktif": active_rules,
-        "dipicu_oleh": actor,
-    });
-    emit_ews_event(&live, &evt).await;
-    Json(json!({ "code": "OK", "data": evt })).into_response()
-}
-
-#[derive(Debug, Deserialize)]
-struct BulkEwsReq {
-    ids: Vec<i64>,
-    aksi: String,
-    catatan: Option<String>,
+    for p in &hasil.peristiwa {
+        emit_ews_event(&live, p).await;
+    }
+    let ringkasan = hasil.ringkasan();
+    emit_ews_event(&live, &json!({ "tipe": "EVALUASI_MANUAL", "ringkasan": ringkasan, "dipicu_oleh": uid })).await;
+    ok(ringkasan)
 }
 
 async fn bulk_ews(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
-    LimitedJson(body): LimitedJson<BulkEwsReq>,
+    LimitedJson(body): LimitedJson<BulkReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let (p, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let Some(aksi) = AksiAlert::parse(&body.action) else {
+        return galat(ProblemCode::ValidationFailed, "action harus akui, eskalasi, selesai, atau abaikan");
     };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    let Some(ref ops) = live.ops_05_10 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    if body.ids.is_empty() || body.ids.len() > MAX_BULK_ITEMS {
-        return ApiError::new(
-            ProblemCode::ValidationFailed,
-            format!("jumlah ids bulk harus 1 hingga {MAX_BULK_ITEMS}"),
-        )
-        .into_response();
+    if !p.has_permission(aksi.izin()) {
+        return galat(ProblemCode::Forbidden, format!("Anda tidak memiliki izin {}", aksi.izin()));
     }
-    if let Err(e) = validate_code("aksi", &body.aksi, 2, 32) {
-        return map_err(e);
-    }
-    let catatan = match body.catatan.as_deref() {
-        Some(c) if !c.trim().is_empty() => match normalize_multiline("catatan", c, 1, 500, false) {
-            Ok(v) => Some(v),
-            Err(e) => return map_err(e),
-        },
-        _ => None,
+    let ids = match body.daftar_id(MAKS_BULK_EWS) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    match ops.bulk_ews_action(&body.ids, &body.aksi, uid, catatan.as_deref(), Some(&p)).await {
-        Ok(updated) => {
-            emit_ews_event(&live, &json!({ "tipe": body.aksi.to_ascii_uppercase(), "updated": updated })).await;
-            Json(json!({ "code": "OK", "data": { "updated": updated } })).into_response()
+    let alasan = match catatan_bersih("alasan", body.alasan.as_deref(), 1000) {
+        Ok(v) => v,
+        Err(e) => return map_err(e),
+    };
+    if aksi == AksiAlert::Abaikan && alasan.as_deref().is_none_or(|v| v.chars().count() < 3) {
+        return galat(ProblemCode::ValidationFailed, "alasan mengabaikan alert minimal 3 karakter");
+    }
+    let (live, ops) = match ops(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let Some(sec) = live.secondary.clone() else { return tidak_siap("EWS") };
+    let cakupan = match sec.load_cakupan_from_db(uid).await {
+        Ok(c) => c,
+        Err(e) => return map_err(e),
+    };
+    match ops.aksi_ews_tx(&ids, aksi, alasan.as_deref(), &cakupan, uid, Some(&p)).await {
+        Ok(h) => {
+            for p in &h.peristiwa {
+                emit_ews_event(&live, p).await;
+            }
+            let mut data = json!({ "berhasil": h.berhasil, "gagal": h.gagal });
+            if h.gagal > 0 {
+                data["pesan"] = json!("Sebagian alert sudah ditindaklanjuti atau di luar wilayah Anda");
+            }
+            ok(data)
         }
         Err(e) => map_err(e),
     }
 }
 
-async fn get_preferensi(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+/// Both channels with their stored or default setting, and whether the server can really deliver on them.
+async fn jawab_preferensi(live: &G1LiveDeps, ops: &PgOps0510, uid: Uuid) -> Response {
+    let simpan = match ops.get_ews_preferensi(uid).await {
+        Ok(v) => v,
+        Err(e) => return map_err(e),
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let push = live.webpush.as_ref().filter(|w| w.is_configured());
+    let daftar: Vec<Value> = KANAL_PENGGUNA
+        .iter()
+        .map(|kanal| {
+            let (severity_min, aktif) = simpan
+                .iter()
+                .find(|(k, _, _)| k == kanal)
+                .map_or(("SIAGA", true), |(_, s, a)| (s.as_str(), *a));
+            let tersedia = match *kanal {
+                "PUSH" => push.is_some(),
+                _ => live.email.as_ref().is_some_and(|e| e.is_smtp_enabled()),
+            };
+            json!({ "kanal": kanal, "severity_min": severity_min, "aktif": aktif, "tersedia": tersedia })
+        })
+        .collect();
+    let kunci = push.and_then(|w| w.public_key()).unwrap_or_default();
+    ok(json!({ "preferensi": daftar, "vapid_public_key": kunci }))
+}
+
+async fn get_preferensi(deps: Option<Extension<G1LiveDeps>>, principal: Option<Extension<Principal>>) -> Response {
+    let (_, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    let Some(ref ops) = live.ops_05_10 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    let vapid_pub = live
-        .webpush
-        .as_ref()
-        .and_then(|w| w.public_key())
-        .unwrap_or("");
-    match ops.get_ews_preferensi(uid).await {
-        Ok(data) => Json(json!({
-            "code": "OK",
-            "data": data,
-            "vapid_public_key": vapid_pub,
-        }))
-        .into_response(),
-        Err(e) => map_err(e),
+    match ops(deps) {
+        Ok((live, ops)) => jawab_preferensi(&live, &ops, uid).await,
+        Err(r) => *r,
     }
 }
 
 #[derive(Debug, Deserialize)]
-struct PrefReq {
+struct PrefItem {
     kanal: String,
     severity_min: String,
     aktif: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct PrefReq {
+    preferensi: Vec<PrefItem>,
+}
+
+impl PrefReq {
+    fn periksa(self) -> Result<Vec<(String, String, bool)>, KernelError> {
+        if self.preferensi.is_empty() || self.preferensi.len() > KANAL_PENGGUNA.len() {
+            return Err(KernelError::Validation("isi satu preferensi per kanal".into()));
+        }
+        self.preferensi
+            .into_iter()
+            .map(|p| {
+                if !KANAL_PENGGUNA.contains(&p.kanal.as_str()) {
+                    return Err(KernelError::Validation(format!("kanal {} tidak dapat diatur", p.kanal)));
+                }
+                if !["INFO", "WASPADA", "SIAGA", "KRITIS"].contains(&p.severity_min.as_str()) {
+                    return Err(KernelError::Validation("severity_min tidak dikenal".into()));
+                }
+                Ok((p.kanal, p.severity_min, p.aktif))
+            })
+            .collect()
+    }
 }
 
 async fn put_preferensi(
@@ -360,17 +456,20 @@ async fn put_preferensi(
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<PrefReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let (p, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
+    let prefs = match body.periksa() {
+        Ok(v) => v,
+        Err(e) => return map_err(e),
     };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+    let (live, ops) = match ops(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    match ops.upsert_ews_preferensi(uid, &body.kanal, &body.severity_min, body.aktif).await {
-        Ok(()) => Json(json!({ "code": "OK", "message": "Preferensi notifikasi disimpan" })).into_response(),
+    match ops.simpan_ews_preferensi_tx(uid, &prefs, Some(&p)).await {
+        Ok(()) => jawab_preferensi(&live, &ops, uid).await,
         Err(e) => map_err(e),
     }
 }
@@ -387,44 +486,49 @@ async fn put_push(
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<PushSubReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
+    let (_, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
     let endpoint = match validate_safe_url("endpoint push", &body.endpoint, true) {
         Ok(v) => v,
         Err(e) => return map_err(e),
     };
-    if body.p256dh.len() > 256 || body.auth.len() > 256 || body.p256dh.trim().is_empty() || body.auth.trim().is_empty() {
-        return ApiError::new(ProblemCode::ValidationFailed, "kunci p256dh/auth WebPush tidak valid").into_response();
+    let (p256dh, auth) = (body.p256dh.trim(), body.auth.trim());
+    if p256dh.is_empty() || auth.is_empty() || p256dh.len() > 256 || auth.len() > 256 {
+        return galat(ProblemCode::ValidationFailed, "kunci p256dh/auth WebPush tidak valid");
     }
-    match ops.upsert_push_subscription(uid, &endpoint, body.p256dh.trim(), body.auth.trim()).await {
-        Ok(()) => Json(json!({ "code": "OK", "message": "Langganan WebPush tersimpan" })).into_response(),
-        Err(e) => map_err(e),
+    match ops(deps) {
+        Ok((_, ops)) => match ops.upsert_push_subscription(uid, &endpoint, p256dh, auth).await {
+            Ok(()) => ok(json!({ "ok": true })),
+            Err(e) => map_err(e),
+        },
+        Err(r) => *r,
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct BatalPushReq {
+    endpoint: String,
+}
+
+/// Remove this browser's subscription only; other devices of the user keep theirs.
 async fn delete_push(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
+    LimitedJson(body): LimitedJson<BatalPushReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let (_, uid) = match pemanggil(principal) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter EWS belum di-wire").into_response();
-    };
-    match ops.delete_push_subscription(uid, None).await {
-        Ok(deleted) => Json(json!({ "code": "OK", "data": { "deleted": deleted } })).into_response(),
-        Err(e) => map_err(e),
+    match ops(deps) {
+        Ok((_, ops)) => match ops.delete_push_subscription(uid, body.endpoint.trim()).await {
+            Ok(true) => ok(json!({ "ok": true })),
+            Ok(false) => galat(ProblemCode::NotFound, "langganan push tidak ditemukan"),
+            Err(e) => map_err(e),
+        },
+        Err(r) => *r,
     }
 }
 
@@ -446,4 +550,47 @@ pub fn routes() -> Router {
         )
         .route("/v1/ews/{id}", get(get_ews_detail))
         .route("/v1/ews/{id}/riwayat", get(get_ews_riwayat))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aturan() -> UpdateAturanReq {
+        serde_json::from_value(json!({
+            "versi": 3, "ambang_waspada": 5, "ambang_siaga": 10, "ambang_kritis": 15, "jendela_hari": 7,
+            "cooldown_jam": 24, "kanal": ["DASHBOARD", "PUSH", "PUSH"], "aktif": true, "keterangan": " Ambang awal "
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn rule_body_of_the_web_is_checked() {
+        let u = aturan().periksa().unwrap();
+        assert_eq!((u.versi, u.keterangan.as_str(), u.kanal), (3, "Ambang awal", vec!["DASHBOARD".into(), "PUSH".into()]));
+        assert!(UpdateAturanReq { ambang_siaga: 20.0, ..aturan() }.periksa().is_err());
+        assert!(UpdateAturanReq { jendela_hari: 0, ..aturan() }.periksa().is_err());
+        assert!(UpdateAturanReq { kanal: vec!["SMS".into()], ..aturan() }.periksa().is_err());
+        assert!(UpdateAturanReq { kanal: vec![], ..aturan() }.periksa().is_err());
+    }
+
+    #[test]
+    fn alert_changes_become_alert_frames_with_an_id() {
+        let pesan = json!({ "event_id": 9, "alert": { "id": "12", "severity": "KRITIS" } }).to_string();
+        assert_eq!(bingkai_sse(&pesan), "id: 9\nevent: alert\ndata: {\"id\":\"12\",\"severity\":\"KRITIS\"}\n\n");
+        assert_eq!(bingkai_sse(r#"{"tipe":"X"}"#), "event: ews\ndata: {\"tipe\":\"X\"}\n\n");
+        assert!(bingkai_sse("bukan json").starts_with("event: ews\n"));
+    }
+
+    #[test]
+    fn preferences_accept_only_known_channels_and_levels() {
+        let req = |kanal: &str, min: &str| {
+            serde_json::from_value::<PrefReq>(json!({ "preferensi": [{ "kanal": kanal, "severity_min": min, "aktif": true }] }))
+                .unwrap()
+                .periksa()
+        };
+        assert!(req("PUSH", "WASPADA").is_ok());
+        assert!(req("WHATSAPP", "WASPADA").is_err());
+        assert!(req("PUSH", "DARURAT").is_err());
+    }
 }

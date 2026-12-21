@@ -118,6 +118,12 @@ fn openapi_covers_siklus_ml_profile_and_impersonation_routes() {
         assert!(api_paths.contains_key(p), "missing api OpenAPI path: {p}");
     }
     assert_eq!(api_paths["/v1/ml/jobs/stream"]["get"]["x-streaming"], true);
+    // The page offers both runs to whoever manages sources or models, so either permission must be enough.
+    for (path, izin) in
+        [("/v1/ml/crawler/run", "sumber.kelola|model.kelola"), ("/v1/ml/pipeline/run", "model.kelola|sumber.kelola")]
+    {
+        assert_eq!(api_paths[path]["post"]["x-permission"], izin);
+    }
 
     let admin_doc = http_admin::build_admin_openapi();
     let imp_op = &admin_doc["paths"]["/admin/v1/impersonation/policy"]["get"];

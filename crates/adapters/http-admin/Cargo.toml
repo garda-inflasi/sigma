@@ -15,6 +15,7 @@ email-adapter = { path = "../email" }
 http.workspace = true
 http-core = { path = "../http-core" }
 kernel = { path = "../../kernel" }
+master = { path = "../../contexts/master" }
 postgres-primary = { path = "../postgres-primary" }
 rand.workspace = true
 redis-adapter = { path = "../redis" }

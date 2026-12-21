@@ -2,57 +2,19 @@
 //! restricted strictly to role `ADMIN_SISTEM` (fail-closed `RouteSpec`) with `ETag`/`If-Match`
 //! optimistic locking and transactional `audit_log` (dual-actor impersonation metadata).
 
+use std::sync::Arc;
+
+use ::master::langsung::EntitasLangsung;
+use ::master::usulan::GalatMaster;
 use axum::extract::{Extension, Path, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{post, put};
 use axum::{Json, Router};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use http_core::{ApiError, LimitedJson, ProblemCode};
-use kernel::{
-    KernelError, Principal, reject_markup_or_script, reject_unsafe_chars, validate_code,
-    validate_enum,
-};
+use http_core::{ApiError, LimitedJson, ProblemCode, map_kernel_error};
+use kernel::Principal;
+use postgres_primary::PgSecondaryOps;
 use serde_json::{Value, json};
-
-const ALLOWED_MASTER_ENTITIES: &[&str] = &[
-    "komoditas",
-    "wilayah",
-    "kabupaten",
-    "pasar",
-    "kecamatan",
-    "satuan",
-    "pedagang",
-];
-
-fn validate_master_json(v: &Value, depth: usize) -> Result<(), KernelError> {
-    if depth > 8 {
-        return Err(KernelError::Validation("kedalaman objek master terlalu besar".into()));
-    }
-    match v {
-        Value::String(s) => {
-            reject_unsafe_chars("field master", s, true)?;
-            reject_markup_or_script("field master", s)?;
-            if s.chars().count() > 1000 {
-                return Err(KernelError::Validation("nilai teks master maksimal 1000 karakter".into()));
-            }
-            Ok(())
-        }
-        Value::Array(items) => {
-            for item in items {
-                validate_master_json(item, depth + 1)?;
-            }
-            Ok(())
-        }
-        Value::Object(map) => {
-            for (k, val) in map {
-                validate_code("nama kolom master", k, 1, 64)?;
-                validate_master_json(val, depth + 1)?;
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
-}
 
 use crate::access::{AdminAccessConfig, check_client_key};
 use crate::live::AdminLiveDeps;
@@ -89,18 +51,31 @@ pub fn route_specs() -> Vec<RouteSpec> {
     ]
 }
 
-fn map_err(e: KernelError) -> Response {
-    let (code, detail) = match e {
-        KernelError::Validation(m) => (ProblemCode::ValidationFailed, m),
-        KernelError::NotFound(m) => (ProblemCode::NotFound, m),
-        KernelError::Conflict(m) => (ProblemCode::Conflict, m),
-        KernelError::Forbidden(m) => (ProblemCode::Forbidden, m),
-        other => {
-            tracing::error!(error = %other, "internal error in admin master handler");
-            (ProblemCode::InternalError, "Terjadi kesalahan internal server.".into())
+fn map_err(e: GalatMaster) -> Response {
+    match e {
+        GalatMaster::Ditolak(p) => {
+            let (status, kode, pesan) = p.rincian();
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            (status, Json(json!({ "code": kode, "message": pesan, "detail": pesan }))).into_response()
         }
-    };
-    ApiError::new(code, detail).into_response()
+        GalatMaster::Lain(e) => map_kernel_error(e),
+    }
+}
+
+fn adapter(deps: Option<Extension<AdminLiveDeps>>) -> Result<Arc<PgSecondaryOps>, Box<Response>> {
+    deps.and_then(|Extension(d)| d.secondary).ok_or_else(|| {
+        let pesan = "adapter master langsung belum di-wire";
+        Box::new(ApiError::new(ProblemCode::ServiceUnavailable, pesan).into_response())
+    })
+}
+
+fn jawab(status: StatusCode, entitas: &str, kode: &str, versi: i32) -> Response {
+    let data = json!({ "entitas": entitas, "kode": kode, "versi": versi });
+    let mut resp = (status, Json(json!({ "code": "OK", "data": data }))).into_response();
+    if let Ok(etag) = HeaderValue::from_str(&format!("\"{versi}\"")) {
+        resp.headers_mut().insert(header::ETAG, etag);
+    }
+    resp
 }
 
 async fn direct_create(
@@ -111,29 +86,19 @@ async fn direct_create(
     Path(entitas): Path<String>,
     LimitedJson(body): LimitedJson<Value>,
 ) -> Response {
-    if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
-    if let Err(e) = validate_enum("entitas master", &entitas, ALLOWED_MASTER_ENTITIES) {
-        return map_err(e);
+    if let Err(e) = check_client_key(&cfg, &headers) {
+        return e.into_response();
     }
-    if let Err(e) = validate_master_json(&body, 0) {
-        return map_err(e);
-    }
-    let Some(sec) = deps.and_then(|Extension(d)| d.secondary) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter master langsung belum di-wire").into_response();
+    let e = match EntitasLangsung::cari(&entitas).and_then(|e| e.validasi(&body, true).map(|_| e)) {
+        Ok(v) => v,
+        Err(e) => return map_kernel_error(e),
     };
-    let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match sec.direct_master_create_tx(&entitas, &body, p_ref).await {
-        Ok((kode, versi)) => {
-            let mut resp = (
-                StatusCode::CREATED,
-                Json(json!({ "code": "OK", "data": { "entitas": entitas, "kode": kode, "versi": versi } })),
-            )
-                .into_response();
-            if let Ok(etag) = HeaderValue::from_str(&format!("\"{versi}\"")) {
-                resp.headers_mut().insert(header::ETAG, etag);
-            }
-            resp
-        }
+    let sec = match adapter(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    match sec.direct_master_create_tx(e, &body, principal.as_ref().map(|Extension(p)| p)).await {
+        Ok((kode, versi)) => jawab(StatusCode::CREATED, e.nama, &kode, versi),
         Err(e) => map_err(e),
     }
 }
@@ -146,29 +111,23 @@ async fn direct_update(
     Path((entitas, kode)): Path<(String, String)>,
     LimitedJson(body): LimitedJson<Value>,
 ) -> Response {
-    if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
-    if let Err(e) = validate_enum("entitas master", &entitas, ALLOWED_MASTER_ENTITIES)
-        .and_then(|_| validate_code("kode master", &kode, 1, 64))
-        .and_then(|_| validate_master_json(&body, 0))
-    {
-        return map_err(e);
+    if let Err(e) = check_client_key(&cfg, &headers) {
+        return e.into_response();
     }
-    let Some(sec) = deps.and_then(|Extension(d)| d.secondary) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter master langsung belum di-wire").into_response();
+    let sec = match adapter(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let expected_versi = headers
+    let e = match EntitasLangsung::cari(&entitas) {
+        Ok(v) => v,
+        Err(e) => return map_kernel_error(e),
+    };
+    let versi = headers
         .get(header::IF_MATCH)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim_matches('"').parse::<i32>().ok());
-    let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match sec.direct_master_update_tx(&entitas, &kode, &body, expected_versi, p_ref).await {
-        Ok(new_v) => {
-            let mut resp = Json(json!({ "code": "OK", "data": { "entitas": entitas, "kode": kode, "versi": new_v } })).into_response();
-            if let Ok(etag) = HeaderValue::from_str(&format!("\"{new_v}\"")) {
-                resp.headers_mut().insert(header::ETAG, etag);
-            }
-            resp
-        }
+    match sec.direct_master_update_tx(e, &kode, &body, versi, principal.as_ref().map(|Extension(p)| p)).await {
+        Ok(versi) => jawab(StatusCode::OK, e.nama, &kode, versi),
         Err(e) => map_err(e),
     }
 }
@@ -180,24 +139,19 @@ async fn direct_delete(
     headers: HeaderMap,
     Path((entitas, kode)): Path<(String, String)>,
 ) -> Response {
-    if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
-    if let Err(e) = validate_enum("entitas master", &entitas, ALLOWED_MASTER_ENTITIES)
-        .and_then(|_| validate_code("kode master", &kode, 1, 64))
-    {
-        return map_err(e);
+    if let Err(e) = check_client_key(&cfg, &headers) {
+        return e.into_response();
     }
-    let Some(sec) = deps.and_then(|Extension(d)| d.secondary) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter master langsung belum di-wire").into_response();
+    let sec = match adapter(deps) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match sec.direct_master_delete_tx(&entitas, &kode, p_ref).await {
-        Ok(true) => Json(json!({
-            "code": "OK",
-            "message": "Data master dihapus",
-            "data": { "entitas": entitas, "kode": kode, "deleted": true }
-        }))
-        .into_response(),
-        Ok(false) => ApiError::new(ProblemCode::NotFound, "data master tidak ditemukan").into_response(),
+    let e = match EntitasLangsung::cari(&entitas) {
+        Ok(v) => v,
+        Err(e) => return map_kernel_error(e),
+    };
+    match sec.direct_master_delete_tx(e, &kode, principal.as_ref().map(|Extension(p)| p)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => map_err(e),
     }
 }

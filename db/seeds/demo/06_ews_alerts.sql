@@ -92,6 +92,5 @@ SELECT 'RW-D-' || r.alert_kode || '-' || r.no, r.alert_id, CAST(r.dari AS status
           FROM alert a JOIN seed s ON s.kode = a.kode WHERE a.selesai_pada IS NOT NULL
        ) r
  ORDER BY r.urut, r.no
-ON CONFLICT (kode) DO UPDATE SET
-       alert_id = EXCLUDED.alert_id, dari = EXCLUDED.dari, ke = EXCLUDED.ke, oleh = EXCLUDED.oleh,
-       waktu = EXCLUDED.waktu, catatan = EXCLUDED.catatan;
+-- Riwayat bersifat append-only (000144): baris yang sudah ada tidak diubah saat seed dijalankan ulang.
+ON CONFLICT (kode) DO NOTHING;

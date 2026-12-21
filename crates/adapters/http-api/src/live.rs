@@ -16,7 +16,6 @@ use sso_oidc::SsoOidcAdapter;
 use tokio::sync::broadcast;
 use webpush::WebPushAdapter;
 
-use crate::brief_memory::BriefMemoryRetriever;
 use crate::ml_client::MlServiceClient;
 
 #[derive(Debug, Clone, Default)]
@@ -43,7 +42,6 @@ pub struct G1LiveDeps {
     pub ml_client: Option<Arc<MlServiceClient>>,
     pub valhalla: Option<Arc<ValhallaAdapter>>,
     pub claude: Option<Arc<ClaudeBriefAdapter>>,
-    pub brief_memory: Option<Arc<BriefMemoryRetriever>>,
     pub webpush: Option<Arc<WebPushAdapter>>,
     pub upload_dir: Option<PathBuf>,
     pub ews_tx: Option<broadcast::Sender<String>>,

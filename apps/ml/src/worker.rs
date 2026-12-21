@@ -33,7 +33,7 @@ use ml_data::raw_reader::filter_and_dedup_raw_prices;
 use ml_data::schemas::RawPriceRecord;
 use ml_data::serving_writer::{commit_cycle_3step, notify_redis};
 use ml_data::time_utils::{build_cycle_id, seconds_until_next_cycle, to_wib_date, wib_date_str};
-use ml_domain::constants::{DEFAULT_HORIZONS, INFERENCE_Z_80, MAX_LABEL_STALE_DAYS};
+use ml_domain::constants::{DEFAULT_HORIZONS, FORECAST_HISTORY_DAYS, INFERENCE_Z_80, MAX_LABEL_STALE_DAYS};
 use ml_domain::entities::{
     AlertSignal, CycleOutputs, CycleSummary, ForecastResult, QuantilePoint,
     RiskPrediction, XaiExplanation,
@@ -614,6 +614,8 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             let mut metrics = BTreeMap::new();
             metrics.insert("mape".into(), json!(evaluated.map(|sc| sc.mape)));
             metrics.insert("rmse".into(), json!(evaluated.map(|sc| sc.rmse)));
+            let baseline = fold_scores.get("naive").and_then(|m| m.values().next().copied());
+            metrics.insert("mape_baseline".into(), json!(baseline.map(|sc| sc.mape)));
             metrics.insert("psi".into(), json!(psi));
             let rain_7d = panel
                 .weather_features
@@ -643,6 +645,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                     .iter()
                     .find(|c| c.regency_code == s.regency_code)
                     .map(|c| c.cluster_id),
+                history: s.recent_observations(FORECAST_HISTORY_DAYS),
             });
 
             // XAI: how much each forecast component moves the 30-day price, relative to the latest price.

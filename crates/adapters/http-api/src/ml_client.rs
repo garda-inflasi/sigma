@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use kernel::KernelError;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -22,6 +21,17 @@ pub enum WorkerRunError {
     /// `409`: a run is already in progress.
     Busy,
     Unavailable(String),
+}
+
+/// Why a call to the ML service gave no result.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MlCallError {
+    /// Unreachable, too slow, failing, or paused by the circuit breaker.
+    #[error("layanan ML tidak terjangkau: {0}")]
+    Unavailable(String),
+    /// The service is healthy but refused this request (4xx).
+    #[error("layanan ML menolak permintaan: {0}")]
+    Rejected(String),
 }
 
 const DEFAULT_CRAWLER_URL: &str = "http://crawler:8091";
@@ -100,6 +110,21 @@ impl MlServiceClient {
         }
     }
 
+    /// Version reported by `GET /health` of the inference service; `None` when it does not answer.
+    pub async fn health(&self) -> Option<String> {
+        let resp = self
+            .http
+            .get(format!("{}/health", self.service_url))
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        let body = resp.json::<Value>().await.ok()?;
+        Some(body["versi"].as_str().unwrap_or_default().to_string())
+    }
+
     /// `GET {base}/status` of a worker control plane; `None` when it is unreachable.
     pub async fn worker_status(&self, base: &str) -> Option<Value> {
         let resp = self
@@ -133,37 +158,34 @@ impl MlServiceClient {
     }
 
     /// Forward POST request to `mlv2` with absolute `x-deadline-unix-ms` propagation
-    /// and isolated circuit-breaker protection.
+    /// and isolated circuit-breaker protection. A refused request does not trip the breaker.
     pub async fn trigger_post(
         &self,
         use_control: bool,
         path: &str,
         body: &Value,
         budget: Duration,
-    ) -> Result<Value, KernelError> {
+    ) -> Result<Value, MlCallError> {
         if self.is_open().await {
-            return Err(KernelError::Internal(
-                "circuit breaker layanan ML terbuka (degraded 503)".into(),
-            ));
+            return Err(MlCallError::Unavailable("circuit breaker terbuka (degraded 503)".into()));
         }
         let base = if use_control {
             &self.control_url
         } else {
             &self.service_url
         };
-        let url = format!("{base}{path}");
         let deadline_ms = Utc::now().timestamp_millis() + budget.as_millis() as i64;
         let timeout = budget.clamp(Duration::from_millis(500), Duration::from_secs(15));
-
-        match self
+        let sent = self
             .http
-            .post(&url)
+            .post(format!("{base}{path}"))
             .header("x-deadline-unix-ms", deadline_ms.to_string())
             .timeout(timeout)
             .json(body)
             .send()
-            .await
-        {
+            .await;
+
+        match sent {
             Ok(resp) if resp.status().is_success() => {
                 self.record_ok().await;
                 Ok(resp
@@ -171,18 +193,19 @@ impl MlServiceClient {
                     .await
                     .unwrap_or_else(|_| serde_json::json!({ "status": "accepted" })))
             }
+            Ok(resp) if resp.status().is_client_error() => {
+                self.record_ok().await;
+                let status = resp.status();
+                let reason = resp.json::<Value>().await.ok().and_then(|v| v["error"].as_str().map(str::to_string));
+                Err(MlCallError::Rejected(reason.unwrap_or_else(|| format!("HTTP {status}"))))
+            }
             Ok(resp) => {
                 self.record_err().await;
-                Err(KernelError::Internal(format!(
-                    "layanan ML mengembalikan HTTP {}",
-                    resp.status()
-                )))
+                Err(MlCallError::Unavailable(format!("HTTP {}", resp.status())))
             }
             Err(e) => {
                 self.record_err().await;
-                Err(KernelError::Internal(format!(
-                    "layanan ML tidak terjangkau: {e}"
-                )))
+                Err(MlCallError::Unavailable(e.to_string()))
             }
         }
     }

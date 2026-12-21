@@ -136,7 +136,7 @@ fn api_openapi_covers_spasial_cs_intervensi_brief_and_kpi_paths() {
 
     assert_eq!(
         paths["/v1/policy-brief/generate"]["post"]["x-timeout-secs"],
-        45
+        120
     );
     assert_eq!(
         paths["/v1/spasial/gangguan-jalan"]["post"]["x-permission"],

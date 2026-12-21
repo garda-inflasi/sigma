@@ -2,7 +2,8 @@
 //! `public.crawl_runs` contract against real PostgreSQL. Skipped unless `TEST_DATABASE_URL` is set.
 
 use chrono::{NaiveDate, Utc};
-use pg_shared::{CrawlRunUpsert, has_duplicate_source_sha, latest_successful_crawl_date, upsert_crawl_run};
+use crawler::adapters::{DEFAULT_ACTIVE_SOURCES, active_sources};
+use pg_shared::{CrawlDetails, CrawlRunUpsert, has_duplicate_source_sha, latest_successful_crawl_date, upsert_crawl_run};
 use sqlx::PgPool;
 
 const SOURCE: &str = "UJI_KONTRAK";
@@ -26,6 +27,7 @@ fn row(run_id: &str, status: &str, new_count: i32, source_sha: &str) -> CrawlRun
         source_sha256: source_sha.into(),
         message: String::new(),
         trigger: "MANUAL".into(),
+        details: CrawlDetails::default(),
     }
 }
 
@@ -57,4 +59,43 @@ async fn statuses_long_ids_and_duplicate_detection_pg() {
     upsert_crawl_run(&pool, &row("dilewati", "SKIPPED", 0, "")).await.expect("skipped");
     assert!(latest_successful_crawl_date(&pool, SOURCE).await.expect("tanggal").is_some());
     clear().await.expect("bersih");
+}
+
+#[tokio::test]
+async fn a_paused_source_is_left_out_and_row_counts_are_kept_pg() {
+    let Ok(dsn) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("lewati: TEST_DATABASE_URL belum diset");
+        return;
+    };
+    let pool = PgPool::connect(&dsn).await.expect("koneksi");
+    let clear = async || {
+        sqlx::query("DELETE FROM sumber_data WHERE kode = 'SRC-UJI-JEDA'").execute(&pool).await.expect("bersih");
+        sqlx::query("DELETE FROM public.crawl_runs WHERE sumber = 'UJI_RINCIAN'").execute(&pool).await.expect("bersih");
+    };
+    clear().await;
+    sqlx::query(
+        "INSERT INTO sumber_data (kode, nama, penyedia, jenis, cakupan, jadwal_cron, atribusi, status, sumber_crawl)
+         SELECT 'SRC-UJI-JEDA', 'Uji', 'Uji', jenis, 'Aceh', '0 6 * * *', 'Uji', 'DIJEDA', '{DJPK}' FROM sumber_data LIMIT 1",
+    )
+    .execute(&pool)
+    .await
+    .expect("sumber");
+    let active = active_sources(Some(&pool)).await;
+    assert!(!active.iter().any(|s| s == "DJPK") && active.iter().any(|s| s == "PIHPS"), "{active:?}");
+    assert_eq!(active_sources(None).await.len(), DEFAULT_ACTIVE_SOURCES.len());
+
+    let details = CrawlDetails {
+        silver: 7,
+        unmapped: [("com_99".to_string(), 2)].into(),
+        rejected: [("harga di luar batas".to_string(), 1)].into(),
+    };
+    let run = CrawlRunUpsert { source_code: "UJI_RINCIAN".into(), details, ..row("rincian", "FRESH", 7, "") };
+    upsert_crawl_run(&pool, &run).await.expect("simpan");
+    let stored: serde_json::Value =
+        sqlx::query_scalar("SELECT rincian FROM public.crawl_runs WHERE run_id = 'rincian'").fetch_one(&pool).await.expect("rincian");
+    assert_eq!(
+        stored,
+        serde_json::json!({ "silver": 7, "tak_terpetakan": { "com_99": 2 }, "tidak_valid": { "harga di luar batas": 1 } })
+    );
+    clear().await;
 }

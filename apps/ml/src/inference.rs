@@ -15,7 +15,7 @@ pub async fn run_inference_server(cfg: &MlConfig) -> Result<(), String> {
     tracing::info!(
         %addr,
         version = ml_domain::VERSION,
-        "mlv2 inference server aktif (/health, /train, /predict)"
+        "mlv2 inference server aktif (/health, /train, /predict, /refresh, /evaluate)"
     );
     axum::serve(listener, build_inference_router())
         .with_graceful_shutdown(wait_for_shutdown_signal())

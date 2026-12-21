@@ -223,6 +223,8 @@ pub async fn commit_to_postgres_with_origin(
         }
     }
 
+    write_forecast_series(&mut tx, outputs).await?;
+
     // 3. Clusters -> existing `region_clusters` table.
     for cl in &outputs.clusters {
         sqlx::query(
@@ -354,6 +356,82 @@ pub async fn commit_to_postgres_with_origin(
         .await
         .map_err(|e| DomainError::Storage(format!("gagal commit tx PG serving: {e}")))?;
 
+    Ok(())
+}
+
+/// Persist the last real price, model choice and errors of every series (`ml_forecast_series`).
+///
+/// An image rolled out before its migration must still publish the cycle, so a missing table is only reported.
+async fn write_forecast_series(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    outputs: &CycleOutputs,
+) -> Result<(), DomainError> {
+    let storage = |what: &str, e: sqlx::Error| DomainError::Storage(format!("gagal {what} ml_forecast_series: {e}"));
+    let ready: bool = sqlx::query_scalar("SELECT to_regclass('public.ml_forecast_series') IS NOT NULL")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| storage("memeriksa", e))?;
+    if !ready {
+        tracing::warn!("tabel ml_forecast_series belum ada; jalankan migrasi 000143");
+        return Ok(());
+    }
+
+    let cycle_id = &outputs.summary.cycle_id;
+    sqlx::query("DELETE FROM ml_forecast_series WHERE cycle_id = $1")
+        .bind(cycle_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| storage("mengganti", e))?;
+    for fc in &outputs.forecasts {
+        let metric = |key: &str| {
+            fc.metrics
+                .get(key)
+                .and_then(serde_json::Value::as_f64)
+                .filter(|v| v.is_finite())
+        };
+        sqlx::query(
+            r#"
+            INSERT INTO ml_forecast_series (
+                cycle_id, kode_bps, komoditas_kode, harga_terakhir, tanggal_terakhir, satuan, model_nama,
+                is_fallback, alasan, n_kandidat, mape, rmse, mape_baseline, psi, riwayat
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            "#,
+        )
+        .bind(cycle_id)
+        .bind(&fc.regency_code)
+        .bind(&fc.commodity_code)
+        .bind(fc.latest_price)
+        .bind(fc.latest_date)
+        .bind(&fc.unit)
+        .bind(fc.model_name.as_str())
+        .bind(fc.is_fallback)
+        .bind(&fc.reason)
+        .bind(fc.candidate_count.map(|n| n as i32))
+        .bind(metric("mape"))
+        .bind(metric("rmse"))
+        .bind(metric("mape_baseline"))
+        .bind(metric("psi"))
+        .bind(serde_json::to_value(&fc.history).unwrap_or_else(|_| serde_json::json!([])))
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| storage("insert", e))?;
+    }
+    // Cycles run hourly and repeat almost the same history; only the newest one of each origin is read.
+    sqlx::query(
+        r#"
+        UPDATE ml_forecast_series f SET riwayat = '[]'::jsonb
+        FROM ml_training_cycles lama, ml_training_cycles baru
+        WHERE baru.cycle_id = $1
+          AND lama.cycle_id = f.cycle_id
+          AND lama.run_origin = baru.run_origin
+          AND lama.cycle_timestamp < baru.cycle_timestamp
+          AND f.riwayat <> '[]'::jsonb
+        "#,
+    )
+        .bind(cycle_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| storage("merapikan riwayat", e))?;
     Ok(())
 }
 

@@ -4,7 +4,7 @@
 //! - `19` Profil & MFA (`update_profile_tx`, `change_password_tx`, `set_mfa_secret_tx`, `enable_mfa_tx`, `regenerate_backup_codes_tx`, `disable_mfa_tx`)
 //! - `20` Impersonasi (`is_impersonation_active`, `get/upsert policy`, `targets`, `history`, `start/end/force_end`)
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Utc};
 use kernel::{KernelError, mask_phone};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -70,36 +70,6 @@ impl PgOps1721 {
     }
 
     // ── 18: ML Integrasi (ZERO MongoDB) ─────────────────────────────────────
-
-    pub async fn get_ml_cycle_detail(&self, cycle_id: &str) -> Result<Option<Value>, KernelError> {
-        let row = sqlx::query(
-            "SELECT cycle_id, cycle_timestamp, data_cutoff, duration_ms, status, pesan,
-                    versi_kode, target_inflasi, jumlah, source_freshness, model_metrics,
-                    s3_serving_prefix, manifest_uri
-               FROM ml_training_cycles WHERE cycle_id = $1 LIMIT 1",
-        )
-        .bind(cycle_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db("get_ml_cycle_detail", e))?;
-        Ok(row.map(|r| {
-            json!({
-                "cycle_id": r.get::<String, _>("cycle_id"),
-                "cycle_timestamp": r.get::<DateTime<Utc>, _>("cycle_timestamp"),
-                "data_cutoff": r.get::<Option<NaiveDate>, _>("data_cutoff").map(|d| d.to_string()),
-                "duration_ms": r.get::<Option<i64>, _>("duration_ms"),
-                "status": r.get::<String, _>("status"),
-                "pesan": r.get::<Option<String>, _>("pesan"),
-                "versi_kode": r.get::<Option<String>, _>("versi_kode"),
-                "target_inflasi": r.get::<Option<String>, _>("target_inflasi"),
-                "jumlah": r.get::<Option<Value>, _>("jumlah"),
-                "source_freshness": r.get::<Option<Value>, _>("source_freshness"),
-                "model_metrics": r.get::<Option<Value>, _>("model_metrics"),
-                "s3_serving_prefix": r.get::<Option<String>, _>("s3_serving_prefix"),
-                "manifest_uri": r.get::<Option<String>, _>("manifest_uri"),
-            })
-        }))
-    }
 
     pub async fn list_ml_jobs(&self, limit: i64) -> Result<Vec<Value>, KernelError> {
         let rows = sqlx::query(

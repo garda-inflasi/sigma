@@ -1,5 +1,11 @@
-//! Pure spatial routing bounded context: haversine fallback distance (when Valhalla is down),
-//! route cache key generation/invalidation prefix on road disruptions, and domain ports.
+//! Pure spatial routing bounded context: road detours around disruptions ([`rute`]), trips with a ferry ([`feri`]),
+//! the distribution optimiser ([`optimasi`]), geometry helpers ([`geometri`]) and the haversine estimate used when
+//! the routing engine is down.
+
+pub mod feri;
+pub mod geometri;
+pub mod optimasi;
+pub mod rute;
 
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};

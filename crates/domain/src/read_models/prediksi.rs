@@ -11,34 +11,60 @@ pub enum DataEnvMode {
     Staging,
 }
 
-/// Remove rows flagged as demo (`is_demo == true`, `demo == true`, or `data_env` in `demo|staging`)
-/// when serving `prod` mode.
+/// Remove demo data when serving `prod` mode: rows flagged as demo (`is_demo`, `demo`, `data_env` in
+/// `demo|staging`) or produced by a `DEMO` source disappear from lists, and such blocks inside an object become
+/// `null`, which the web shows as "not available".
 pub fn filter_demo_data(value: &mut Value, mode: DataEnvMode) {
     if mode != DataEnvMode::Prod {
         return;
     }
     match value {
         Value::Array(items) => {
-            items.retain(|item| !is_demo_record(item));
+            items.retain(|item| !is_demo_record(item) && !is_demo_source(item));
             for item in items.iter_mut() {
                 filter_demo_data(item, mode);
             }
         }
         Value::Object(map) => {
+            if map.get("demo") == Some(&Value::Bool(true)) {
+                map.insert("demo".into(), Value::Bool(false));
+                // A pipeline summary keeps its shape, but its counts and quality scores were computed from demo rows.
+                if map.contains_key("bronze") {
+                    for tahap in ["bronze", "silver", "gold"] {
+                        map.insert(tahap.into(), 0.into());
+                    }
+                    if let Some(mutu) = map.get_mut("mutu").and_then(Value::as_object_mut) {
+                        mutu.values_mut().for_each(|v| *v = Value::Null);
+                    }
+                }
+            }
             for v in map.values_mut() {
-                filter_demo_data(v, mode);
+                if is_demo_source(v) {
+                    *v = Value::Null;
+                } else {
+                    filter_demo_data(v, mode);
+                }
             }
         }
         _ => {}
     }
 }
 
+/// Whether an object names a demo source, whatever the letter case.
+fn is_demo_source(v: &Value) -> bool {
+    ["sumber", "sumber_model", "sumber_narasi", "pemicu"]
+        .iter()
+        .any(|k| v.get(k).and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("DEMO")))
+}
+
 fn is_demo_record(v: &Value) -> bool {
     let Some(obj) = v.as_object() else {
         return false;
     };
+    // Summaries with real blocks beside the demo ones are cleaned block by block instead of dropped.
+    let ringkasan = obj.contains_key("inflasi") || obj.contains_key("bronze");
     if obj.get("is_demo").and_then(Value::as_bool) == Some(true)
-        || obj.get("demo").and_then(Value::as_bool) == Some(true)
+        || (obj.get("demo").and_then(Value::as_bool) == Some(true) && !ringkasan)
     {
         return true;
     }
@@ -131,5 +157,31 @@ mod tests {
         attach_ml_metadata(&mut payload, DataEnvMode::Prod, Some(json!({ "engine": "mlv2-rust" })));
         assert_eq!(payload["data_env"], "prod");
         assert_eq!(payload["ml"]["engine"], "mlv2-rust");
+    }
+
+    #[test]
+    fn prod_mode_blanks_demo_blocks_and_keeps_the_rest() {
+        let asli = json!({
+            "demo": true,
+            "inflasi": { "sumber": "demo ", "yoy": 3.1 },
+            "neraca": { "sumber": "BPS", "ketersediaan": 10 },
+            "model": [{ "id": "1", "sumber": "DEMO" }, { "id": "2", "sumber": "MODEL" }],
+            "pipeline": { "demo": true, "bronze": 5, "silver": 4, "gold": 3, "mutu": { "lengkap": 98 } },
+        });
+        let mut v = asli.clone();
+        filter_demo_data(&mut v, DataEnvMode::Prod);
+        assert_eq!(
+            v,
+            json!({
+                "demo": false,
+                "inflasi": null,
+                "neraca": { "sumber": "BPS", "ketersediaan": 10 },
+                "model": [{ "id": "2", "sumber": "MODEL" }],
+                "pipeline": { "demo": false, "bronze": 0, "silver": 0, "gold": 0, "mutu": { "lengkap": null } },
+            })
+        );
+        let mut staging = asli.clone();
+        filter_demo_data(&mut staging, DataEnvMode::Staging);
+        assert_eq!(staging, asli);
     }
 }

@@ -477,7 +477,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Daftar fasilitas, lot, dan ringkasan risiko",
+        "summary": "Fasilitas, halaman lot, dan ringkasan risiko",
         "x-body-limit-bytes": 65536,
         "x-permission": "coldstorage.lihat",
         "x-timeout-secs": 10
@@ -507,9 +507,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Aksi massal fasilitas/stok",
+        "summary": "Aksi massal lot stok (izin per aksi)",
         "x-body-limit-bytes": 262144,
-        "x-permission": "coldstorage.kelola",
+        "x-permission": "coldstorage.kelola|logistik.kelola",
         "x-timeout-secs": 15
       }
     },
@@ -537,7 +537,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Detail fasilitas + lot + telemetri",
+        "summary": "Detail fasilitas, lot, telemetri, dan transaksi",
         "x-body-limit-bytes": 65536,
         "x-permission": "coldstorage.lihat",
         "x-timeout-secs": 10
@@ -565,7 +565,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Ubah konfigurasi/ambang suhu",
+        "summary": "Ubah kapasitas, batas suhu, atau status",
         "x-body-limit-bytes": 65536,
         "x-permission": "coldstorage.kelola",
         "x-timeout-secs": 10
@@ -595,10 +595,10 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Ingest telemetri suhu tunggal",
-        "x-body-limit-bytes": 65536,
+        "summary": "Catat pembacaan suhu",
+        "x-body-limit-bytes": 262144,
         "x-permission": "coldstorage.kelola",
-        "x-timeout-secs": 10
+        "x-timeout-secs": 15
       }
     },
     "/v1/cold-storage/telemetri/batch": {
@@ -625,7 +625,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Ingest telemetri suhu batch (partisi 000127)",
+        "summary": "Catat pembacaan suhu dari gateway",
         "x-body-limit-bytes": 262144,
         "x-permission": "coldstorage.kelola",
         "x-timeout-secs": 15
@@ -655,9 +655,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Transaksi stok atomik (pindah_stok mengizinkan logistik.kelola)",
+        "summary": "Stok masuk, keluar, atau pindah (logistik hanya pindah)",
         "x-body-limit-bytes": 65536,
-        "x-permission": "coldstorage.kelola",
+        "x-permission": "coldstorage.kelola|logistik.kelola",
         "x-timeout-secs": 10
       }
     },
@@ -732,7 +732,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Heatmap harga (mv_heatmap_harga)",
+        "summary": "Heatmap perubahan harga per komoditas dan kabupaten",
         "x-permission": "dashboard.operasional"
       }
     },
@@ -743,7 +743,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "KPI operasional (mv_kpi_operasional pembilang/penyebut)",
+        "summary": "KPI operasional",
         "x-permission": "dashboard.operasional"
       }
     },
@@ -754,7 +754,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Rute logistik dua ujung wilayah (REPEATABLE READ READ ONLY)",
+        "summary": "Pergerakan stok dan rute aktif 7 hari",
         "x-permission": "dashboard.operasional"
       }
     },
@@ -776,7 +776,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Harga produsen",
+        "summary": "Harga, margin, dan produksi di tingkat produsen",
         "x-permission": "dashboard.operasional"
       }
     },
@@ -787,7 +787,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Stok cold storage (REPEATABLE READ READ ONLY)",
+        "summary": "Stok cold storage per komoditas",
         "x-permission": "dashboard.operasional"
       }
     },
@@ -831,8 +831,8 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Akui/eskalasi alert massal",
-        "x-permission": "ews.akui"
+        "summary": "Akui, eskalasi, selesaikan, atau abaikan alert",
+        "x-permission": "ews.akui|ews.eskalasi"
       }
     },
     "/v1/ews/evaluasi": {
@@ -1004,7 +1004,7 @@
         ],
         "summary": "Aksi massal validasi/publikasi/input",
         "x-body-limit-bytes": 262144,
-        "x-permission": "harga.validasi",
+        "x-permission": "harga.validasi|harga.publikasi|harga.input",
         "x-timeout-secs": 15
       }
     },
@@ -1154,7 +1154,7 @@
         ],
         "summary": "Lineage data harga",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.lihat",
+        "x-permission": "harga.lihat|harga.input",
         "x-timeout-secs": 10
       }
     },
@@ -1184,7 +1184,7 @@
         ],
         "summary": "Riwayat status entri harga",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.lihat",
+        "x-permission": "harga.lihat|harga.input",
         "x-timeout-secs": 10
       }
     },
@@ -1214,7 +1214,7 @@
         ],
         "summary": "Versi entri harga",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.lihat",
+        "x-permission": "harga.lihat|harga.input",
         "x-timeout-secs": 10
       }
     },
@@ -1300,7 +1300,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Daftar alur transisi tahap",
+        "summary": "Daftar alur persetujuan beserta langkahnya",
         "x-body-limit-bytes": 65536,
         "x-permission": "intervensi.lihat",
         "x-timeout-secs": 10
@@ -1330,7 +1330,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Aksi massal kartu intervensi",
+        "summary": "Tugaskan atau eskalasi beberapa kartu",
         "x-body-limit-bytes": 262144,
         "x-permission": "intervensi.kelola",
         "x-timeout-secs": 15
@@ -1360,7 +1360,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Antrean persetujuan",
+        "summary": "Permintaan persetujuan beserta langkahnya",
         "x-body-limit-bytes": 65536,
         "x-permission": "intervensi.lihat",
         "x-timeout-secs": 10
@@ -1390,9 +1390,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Keputusan setuju/tolak (SoD)",
+        "summary": "Setujui atau tolak langkah yang menunggu",
         "x-body-limit-bytes": 65536,
-        "x-permission": "intervensi.setujui",
+        "x-permission": "intervensi.setujui|intervensi.setujui_fiskal",
         "x-timeout-secs": 10
       }
     },
@@ -1480,7 +1480,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Riwayat kartu & keputusan",
+        "summary": "Riwayat kartu dan keputusan",
         "x-body-limit-bytes": 65536,
         "x-permission": "intervensi.lihat",
         "x-timeout-secs": 10
@@ -1510,9 +1510,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Pindah tahap (optimistic lock + izin tahap tujuan)",
+        "summary": "Pindah tahap (cek versi dan izin tiap tahap)",
         "x-body-limit-bytes": 65536,
-        "x-permission": "intervensi.kelola",
+        "x-permission": "intervensi.kelola|intervensi.setujui|intervensi.setujui_fiskal",
         "x-timeout-secs": 10
       }
     },
@@ -1692,7 +1692,7 @@
         ],
         "summary": "Download foto bukti (nosniff)",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.lihat",
+        "x-permission": "harga.input|harga.lihat|harga.validasi",
         "x-timeout-secs": 15
       },
       "post": {
@@ -1750,7 +1750,7 @@
         ],
         "summary": "Metrik kinerja petugas",
         "x-body-limit-bytes": 65536,
-        "x-permission": "tugas.lihat_sendiri",
+        "x-permission": "tugas.lihat_sendiri|tugas.kelola|dashboard.operasional",
         "x-timeout-secs": 10
       }
     },
@@ -1780,7 +1780,7 @@
         ],
         "summary": "Status & teks kode etik",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.input",
+        "x-permission": "harga.input|tugas.lihat_sendiri|tugas.kelola",
         "x-timeout-secs": 10
       }
     },
@@ -1810,7 +1810,7 @@
         ],
         "summary": "Persetujuan kode etik pencacah",
         "x-body-limit-bytes": 65536,
-        "x-permission": "harga.input",
+        "x-permission": "harga.input|tugas.lihat_sendiri|tugas.kelola",
         "x-timeout-secs": 10
       }
     },
@@ -1838,9 +1838,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Aksi massal penutupan tugas",
+        "summary": "Tandai selesai atau unduh acuan beberapa tugas",
         "x-body-limit-bytes": 262144,
-        "x-permission": "tugas.lihat_sendiri",
+        "x-permission": "tugas.lihat_sendiri|tugas.kelola",
         "x-timeout-secs": 15
       }
     },
@@ -1870,7 +1870,7 @@
         ],
         "summary": "Daftar tugas petugas aktif",
         "x-body-limit-bytes": 65536,
-        "x-permission": "tugas.lihat_sendiri",
+        "x-permission": "tugas.lihat_sendiri|tugas.kelola",
         "x-timeout-secs": 10
       }
     },
@@ -1900,7 +1900,7 @@
         ],
         "summary": "Detail tugas lapangan",
         "x-body-limit-bytes": 65536,
-        "x-permission": "tugas.lihat_sendiri",
+        "x-permission": "tugas.lihat_sendiri|tugas.kelola",
         "x-timeout-secs": 10
       }
     },
@@ -2020,7 +2020,7 @@
         ],
         "summary": "Usulan bulk komoditas",
         "x-body-limit-bytes": 262144,
-        "x-permission": "",
+        "x-permission": "master.ajukan|master.setujui",
         "x-timeout-secs": 15
       }
     },
@@ -2536,7 +2536,7 @@
           }
         ],
         "summary": "Trigger crawler eksternal (202)",
-        "x-permission": "sumber.kelola"
+        "x-permission": "sumber.kelola|model.kelola"
       }
     },
     "/v1/ml/cycles": {
@@ -2614,7 +2614,7 @@
           }
         ],
         "summary": "Trigger pipeline mlv2:8092/run (202)",
-        "x-permission": "model.kelola"
+        "x-permission": "model.kelola|sumber.kelola"
       }
     },
     "/v1/policy-brief": {
@@ -2671,9 +2671,9 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Aksi massal policy brief (cek izin per aksi)",
+        "summary": "Ajukan telaah atau setujui (izin per aksi)",
         "x-body-limit-bytes": 262144,
-        "x-permission": "brief.susun",
+        "x-permission": "brief.susun|brief.setujui",
         "x-timeout-secs": 15
       }
     },
@@ -2701,10 +2701,10 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Generate brief via Claude API / template fallback",
+        "summary": "Susun draf brief sebulan dari data",
         "x-body-limit-bytes": 65536,
         "x-permission": "brief.susun",
-        "x-timeout-secs": 45
+        "x-timeout-secs": 120
       }
     },
     "/v1/policy-brief/{id}": {
@@ -2731,7 +2731,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Detail policy brief",
+        "summary": "Isi, sitasi, dan versi satu brief",
         "x-body-limit-bytes": 65536,
         "x-permission": "brief.lihat",
         "x-timeout-secs": 10
@@ -2791,7 +2791,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Trigger evaluasi model",
+        "summary": "Evaluasi proyeksi jatuh tempo",
         "x-body-limit-bytes": 65536,
         "x-permission": "model.kelola",
         "x-timeout-secs": 15
@@ -2821,7 +2821,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Trigger pelatihan model (202)",
+        "summary": "Latih model kandidat dari harga tervalidasi",
         "x-body-limit-bytes": 65536,
         "x-permission": "model.kelola",
         "x-timeout-secs": 15
@@ -2971,7 +2971,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Segarkan prediksi",
+        "summary": "Segarkan proyeksi model produksi",
         "x-body-limit-bytes": 65536,
         "x-permission": "model.kelola",
         "x-timeout-secs": 15
@@ -3297,7 +3297,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Geometri GeoJSON wilayah",
+        "summary": "Batas wilayah (GeoJSON FeatureCollection)",
         "x-body-limit-bytes": 65536,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 15
@@ -3327,7 +3327,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Jarak/durasi via Valhalla + haversine fallback",
+        "summary": "Rute jalan truk (Valhalla) atau darat + kapal, dengan pengalihan gangguan jalan; estimasi garis lurus bila mesin mati",
         "x-body-limit-bytes": 65536,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 15
@@ -3387,7 +3387,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Titik lokasi fasilitas/pasar",
+        "summary": "Kabupaten/kota dari satu koordinat",
         "x-body-limit-bytes": 65536,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 10
@@ -3475,7 +3475,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Jalankan optimasi rute distribusi",
+        "summary": "Rencana distribusi surplus ke defisit berbiaya terendah; `simpan` butuh izin logistik.kelola",
         "x-body-limit-bytes": 262144,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 20
@@ -3535,7 +3535,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Titik desa",
+        "summary": "Sentra pertanian dan perkampungan",
         "x-body-limit-bytes": 65536,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 10

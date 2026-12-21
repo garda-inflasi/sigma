@@ -49,6 +49,23 @@ impl PriceSeries {
         let last = self.last_original_idx()?;
         self.dates.get(last).copied()
     }
+
+    /// Observed prices within the last `days` days up to the latest observation, oldest first.
+    /// Forward-filled days are left out: they were never measured.
+    pub fn recent_observations(&self, days: usize) -> Vec<ObservedPrice> {
+        let Some(last) = self.last_original_idx() else {
+            return Vec::new();
+        };
+        (last.saturating_sub(days)..=last)
+            .filter(|&i| self.is_original[i])
+            .filter_map(|i| {
+                Some(ObservedPrice {
+                    tanggal: *self.dates.get(i)?,
+                    harga: self.log_prices.get(i)?.exp(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// One horizon quantile triplet (P10 <= P50 <= P90) expressed in IDR.
@@ -73,6 +90,13 @@ impl QuantilePoint {
     }
 }
 
+/// One observed (never forward-filled) daily price.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObservedPrice {
+    pub tanggal: NaiveDate,
+    pub harga: f64,
+}
+
 /// Multi-horizon quantile forecast output for one commodity x regency pair.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForecastResult {
@@ -88,6 +112,9 @@ pub struct ForecastResult {
     pub quantiles: Vec<QuantilePoint>,
     pub candidate_count: Option<usize>,
     pub cluster_id: Option<u32>,
+    /// Most recent observations, oldest first; absent in archives written before this field existed.
+    #[serde(default)]
+    pub history: Vec<ObservedPrice>,
 }
 
 /// K-Means vulnerability cluster profile per regency.

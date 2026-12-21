@@ -11,7 +11,7 @@ use crawler_core::domain::{
     TriggerType,
 };
 use crawler_core::schema::compute_captures_sha256;
-use pg_shared::{CrawlRunUpsert, has_duplicate_source_sha, try_lock_crawler_job, upsert_crawl_run};
+use pg_shared::{CrawlDetails, CrawlRunUpsert, has_duplicate_source_sha, try_lock_crawler_job, upsert_crawl_run};
 use serde::Serialize;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::adapters::{DEFAULT_ACTIVE_SOURCES, create_adapter};
 use crate::config::CrawlerConfig;
 use crate::polite_http::{PoliteHttpClient, PoliteHttpConfig};
+use crate::publish::{publish_points, unmapped_of};
 use crate::storage::Zone1ParquetWriter;
 
 pub type ProgressFn<'a> = dyn Fn(&str, &str, usize, usize, Option<&RunSummary>) + Send + Sync + 'a;
@@ -307,7 +308,7 @@ impl CrawlOrchestrator {
                     message: msg.clone(),
                     parquet_key: None,
                 };
-                self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
+                self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
                 return summary;
             }
         };
@@ -330,9 +331,16 @@ impl CrawlOrchestrator {
                 message: client.redact_secrets(&reason),
                 parquet_key: None,
             };
-            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
+            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
             return summary;
         }
+
+        // Also for a duplicate crawl: the upsert is idempotent, and a new database has to be filled from it.
+        let details = CrawlDetails {
+            silver: self.publish(src, &run_id, &merged).await,
+            unmapped: unmapped_of(src, &merged.points),
+            rejected: merged.rejected_counts.iter().map(|(k, v)| (k.clone(), *v as u64)).collect(),
+        };
 
         let source_sha = if merged.raw_captures.is_empty() {
             String::new()
@@ -359,7 +367,7 @@ impl CrawlOrchestrator {
                 message: "data sumber identik dengan yang sudah tersimpan".into(),
                 parquet_key: None,
             };
-            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), &source_sha)
+            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), &source_sha, details)
                 .await;
             return summary;
         }
@@ -403,7 +411,7 @@ impl CrawlOrchestrator {
                         message: msg,
                         parquet_key: None,
                     };
-                    self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
+                    self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
                     return summary;
                 }
             }
@@ -428,11 +436,31 @@ impl CrawlOrchestrator {
             message: client.redact_secrets(&build_run_message(&merged)),
             parquet_key,
         };
-        self.record_pg(&summary, crawl_day, started_at, trigger, stored, &source_sha)
+        self.record_pg(&summary, crawl_day, started_at, trigger, stored, &source_sha, details)
             .await;
         summary
     }
 
+    /// Rows stored. Best effort: a failed publish is reported in the log and never loses the crawl itself.
+    async fn publish(&self, src: &str, run_id: &str, merged: &FetchOutcome) -> u64 {
+        let Some(pool) = &self.pool else {
+            return 0;
+        };
+        match publish_points(pool, src, &merged.points).await {
+            Ok(Some(rows)) => {
+                metrics::counter!("crawler_published_rows_total", "source" => src.to_string()).increment(rows);
+                tracing::info!(source = src, run_id, rows, "data resmi diterbitkan ke tabel aplikasi");
+                rows
+            }
+            Ok(None) => 0,
+            Err(e) => {
+                tracing::error!(source = src, run_id, error = %e, "gagal menerbitkan data resmi");
+                0
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn record_pg(
         &self,
         summary: &RunSummary,
@@ -441,6 +469,7 @@ impl CrawlOrchestrator {
         trigger: TriggerType,
         stored: StoredObject,
         source_sha: &str,
+        details: CrawlDetails,
     ) {
         let Some(pool) = &self.pool else {
             return;
@@ -463,6 +492,7 @@ impl CrawlOrchestrator {
             source_sha256: source_sha.into(),
             message: summary.message.clone(),
             trigger: trigger.as_str().into(),
+            details,
         };
         if let Err(e) = upsert_crawl_run(pool, &rec).await {
             tracing::warn!(error = %e, run_id = %summary.run_id, "gagal upsert public.crawl_runs");

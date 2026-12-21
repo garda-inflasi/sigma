@@ -45,10 +45,14 @@ uuid.workspace = true
 webpush = { path = "../../crates/adapters/webpush" }
 
 [dev-dependencies]
+ews = { path = "../../crates/contexts/ews" }
+harga = { path = "../../crates/contexts/harga" }
 ingestion = { path = "../../crates/contexts/ingestion" }
 ingestion-connectors = { path = "../../crates/adapters/ingestion-connectors" }
 intervensi = { path = "../../crates/contexts/intervensi" }
 jsonwebtoken.workspace = true
+master = { path = "../../crates/contexts/master" }
+pg-shared = { path = "../../crates/pg-shared" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sqlx.workspace = true
 testkit = { path = "../../crates/testkit" }

@@ -3,8 +3,11 @@
 //! - `ml.v_raw_harga` read-only field price reader (respects `pg-app`/`pg-ml` isolation)
 //! - Transaction-scoped advisory lock helper using canonical `garda.job.<name>` keys
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel::{KernelError, canonical_job_lock_string};
+use serde::Serialize;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 /// Strongly-typed metadata row matching `public.crawl_runs` CHECK constraints.
@@ -29,6 +32,20 @@ pub struct CrawlRunUpsert {
     pub source_sha256: String,
     pub message: String,
     pub trigger: String,
+    pub details: CrawlDetails,
+}
+
+/// Row counts of `crawl_runs.rincian`, read by the data quality page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CrawlDetails {
+    /// Rows stored in the application tables.
+    pub silver: u64,
+    /// Rows whose commodity is not in the master, per source code.
+    #[serde(rename = "tak_terpetakan")]
+    pub unmapped: BTreeMap<String, u64>,
+    /// Rows the source sent that could not be used, per reason.
+    #[serde(rename = "tidak_valid")]
+    pub rejected: BTreeMap<String, u64>,
 }
 
 /// Sanitized field entry row read from PostgreSQL view `ml.v_raw_harga`.
@@ -60,15 +77,17 @@ pub async fn try_lock_crawler_job(
 
 /// Idempotently upsert one run metadata row into `public.crawl_runs`.
 pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(), KernelError> {
+    let details = serde_json::to_value(&row.details)
+        .map_err(|e| KernelError::Internal(format!("rincian crawl_runs gagal: {e}")))?;
     let padded_sha = format!("{:<64}", &row.payload_sha256[..row.payload_sha256.len().min(64)]);
     sqlx::query(
         r#"
         INSERT INTO public.crawl_runs (
             run_id, crawler, sumber, dataset, crawl_date, mulai, selesai, status,
             jumlah_baru, jumlah_diteruskan, last_available_date, s3_prefix,
-            schema_version, payload_sha256, pesan, pemicu, sumber_sha256
+            schema_version, payload_sha256, pesan, pemicu, sumber_sha256, rincian
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         ON CONFLICT (run_id) DO UPDATE SET
             crawler = EXCLUDED.crawler,
             selesai = EXCLUDED.selesai,
@@ -79,7 +98,8 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
             s3_prefix = EXCLUDED.s3_prefix,
             payload_sha256 = EXCLUDED.payload_sha256,
             sumber_sha256 = EXCLUDED.sumber_sha256,
-            pesan = EXCLUDED.pesan
+            pesan = EXCLUDED.pesan,
+            rincian = EXCLUDED.rincian
         "#,
     )
     .bind(&row.run_id)
@@ -99,6 +119,7 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
     .bind(&row.message)
     .bind(&row.trigger)
     .bind(&row.source_sha256)
+    .bind(details)
     .execute(pool)
     .await
     .map_err(|e| KernelError::Internal(format!("upsert public.crawl_runs gagal: {e}")))?;
@@ -136,6 +157,14 @@ pub async fn find_failed_sources(
         .filter(|src| failed_set.contains(**src))
         .map(|src| (*src).to_string())
         .collect())
+}
+
+/// Crawler sources whose catalogue entry is paused; they are neither scheduled nor part of a run of every source.
+pub async fn paused_sources(pool: &PgPool) -> Result<Vec<String>, KernelError> {
+    sqlx::query_scalar("SELECT DISTINCT unnest(sumber_crawl) FROM sumber_data WHERE status = 'DIJEDA'")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| KernelError::Internal(format!("baca sumber dijeda gagal: {e}")))
 }
 
 /// Read the latest non-error WIB crawl date for `source_code` (restores daily scheduler slot).

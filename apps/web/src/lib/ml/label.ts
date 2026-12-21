@@ -171,7 +171,7 @@ export type KeadaanBlok<B> =
 
 /**
  * Keputusan tampil satu blok. Hanya `tampil` yang boleh berisi angka (aturan 1 §5.3). `sembunyi` bila hasil
- * training tidak bisa dibaca (tanpa Mongo, mode staging, tanpa izin), `siklus` bila `cycle_id` pilihan tidak
+ * training tidak bisa dibaca (penyimpanan mati, mode staging, tanpa izin), `siklus` bila `cycle_id` pilihan tidak
  * dapat dipakai, dan `kosong` bila siklus tidak punya data untuk blok atau wilayah ini.
  */
 export function keadaanBlok<B extends MetaBlokMl>(

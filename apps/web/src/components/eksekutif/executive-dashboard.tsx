@@ -252,7 +252,7 @@ export function ExecutiveDashboard() {
     kMakro.jenis !== "tampil" &&
     kWilayah.jenis !== "tampil" &&
     (!data?.inflasi || mlInfo?.tersedia === false)
-      ? "Mode Prod (Real) aktif — belum ada hasil training MongoDB (ml_predictions) untuk ditampilkan pada blok yang kosong."
+      ? "Mode Prod (Real) aktif. Belum ada hasil training ML untuk ditampilkan pada blok yang kosong."
       : null;
 
   return (
@@ -380,7 +380,7 @@ export function ExecutiveDashboard() {
         <IsiPas>
           <Kosong
             judul="Proyeksi harga"
-            pesan="Belum ada hasil forecast harga harian di MongoDB ml_predictions untuk siklus ini."
+            pesan="Belum ada hasil forecast harga harian untuk siklus ini."
           />
         </IsiPas>
       )}

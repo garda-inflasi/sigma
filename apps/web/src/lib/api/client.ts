@@ -85,7 +85,7 @@ export async function apiFetch<T>(path: string, init: RequestInit & { idempotenc
   return (await kirimApi<T>(path, init)).data;
 }
 
-/** Memuat respons lengkap termasuk lampiran `ml` (MongoDB datasafe/dataunseen) bila dikirim backend. */
+/** Memuat respons lengkap termasuk lampiran `ml` (hasil training) bila dikirim backend. */
 export async function apiFetchEnvelope<T>(
   path: string,
   init: RequestInit & { idempotencyKey?: string } = {},

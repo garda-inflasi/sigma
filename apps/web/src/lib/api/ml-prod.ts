@@ -1,5 +1,5 @@
 /**
- * Pemetaan payload `ml` (MongoDB ml_predictions & Medallion pipeline) ke model UI ketika pengguna memilih mode `Prod (Real)`.
+ * Pemetaan payload `ml` (hasil training di PostgreSQL & Medallion pipeline) ke model UI ketika pengguna memilih mode `Prod (Real)`.
  * Menjamin tidak pernah melakukan fallback diam-diam ke data bertanda DEMO dari PostgreSQL.
  */
 
@@ -447,7 +447,7 @@ export function toProyeksiXaiProd(
   if (!ml?.tersedia || !ml.forecast?.tersedia || !ml.forecast.item) {
     throw new ApiError(
       404,
-      `Belum ada hasil training MongoDB (ml_predictions) untuk ${namaKomoditas(komoditasKode)}.`,
+      `Belum ada hasil training ML untuk ${namaKomoditas(komoditasKode)}.`,
     );
   }
   const f = ml.forecast.item;

@@ -684,7 +684,7 @@ export function PrediksiPage() {
             <EmptyState
               icon={LineChart}
               title="Proyeksi harga belum tersedia di Mode Prod"
-              description="Siklus training terbaru di MongoDB ml_predictions belum memiliki seri forecast harga harian untuk wilayah/komoditas ini."
+              description="Siklus training terbaru belum memiliki seri forecast harga harian untuk wilayah atau komoditas ini."
             />
           )}
         </IsiPas>

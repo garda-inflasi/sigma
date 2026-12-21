@@ -57,7 +57,7 @@ import { AksiTindakLanjut } from "./panel-proyeksi";
 export const KABUPATEN_ML_BAWAAN = "1171";
 
 export interface PrediksiMl {
-  /** true bila halaman memakai hasil training (mode Prod, izin, dan Mongo tersedia). */
+  /** true bila halaman memakai hasil training (mode Prod, izin, dan penyimpanan tersedia). */
   aktif: boolean;
   cycleId: string | undefined;
   forecast: KeadaanBlok<BlokForecastMl>;

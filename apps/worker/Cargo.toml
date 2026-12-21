@@ -1,0 +1,27 @@
+[package]
+name = "worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+backoffice = { path = "../../crates/contexts/backoffice" }
+chrono.workspace = true
+clap.workspace = true
+infra-clients = { path = "../../crates/infra-clients", features = ["ingestion"] }
+kernel = { path = "../../crates/kernel" }
+postgres-primary = { path = "../../crates/adapters/postgres-primary" }
+redis-adapter = { path = "../../crates/adapters/redis" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { userApi } from "@/lib/bff/api-client";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { errorResponse, jsonResponse } from "@/lib/bff/security-headers";
+import { hasMarkupOrScript, hasUnsafeChars, safeCode, safeEmail } from "@/lib/validation/owasp";
 import type { Role } from "@/lib/rbac/roles";
 
 const teks = (v: unknown): v is string =>
@@ -22,7 +23,21 @@ export async function POST(request: NextRequest) {
     if (!teks(nama) || !teks(email) || !teks(peran) || !teks(lembaga)) {
       return errorResponse("Nama, email, peran, dan lembaga wajib diisi.", 400);
     }
-    if (kabupaten_kode !== undefined && typeof kabupaten_kode !== "string") {
+    if (
+      hasUnsafeChars(nama) ||
+      hasMarkupOrScript(nama) ||
+      hasUnsafeChars(lembaga) ||
+      hasMarkupOrScript(lembaga) ||
+      hasUnsafeChars(peran) ||
+      !safeEmail.safeParse(email).success
+    ) {
+      return errorResponse("Isian undangan mengandung format atau karakter tidak diizinkan.", 400);
+    }
+    if (
+      kabupaten_kode !== undefined &&
+      (typeof kabupaten_kode !== "string" ||
+        (kabupaten_kode.trim() !== "" && !safeCode(16, 2).safeParse(kabupaten_kode).success))
+    ) {
       return errorResponse("Kode kabupaten tidak valid.", 400);
     }
 

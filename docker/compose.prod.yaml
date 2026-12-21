@@ -1,0 +1,144 @@
+# ==============================================================================
+#  Garda Inflasi — compose.prod.yaml (100% Rust stack + PostgreSQL + Redis + S3/R2)
+#  Production override for the VM (pre-built tagged images, `build: !reset null`).
+# ==============================================================================
+
+services:
+  # ── Application stack (compose.yaml) ────────────────────────────────────
+  api:
+    image: garda-api:${API_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      APP_ENV: production
+      APP_ADDR: "0.0.0.0:8080"
+      OPS_ADDR: "0.0.0.0:9090"
+      APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:?APP_ALLOWED_ORIGINS wajib diisi (origin publik)}"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8}"
+      COOKIE_SECURE: "true"
+      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi}"
+      AES_KEY: "${AES_KEY:?AES_KEY wajib diisi}"
+      ADMIN_CLIENT_KEY: "${ADMIN_CLIENT_KEY:-}"
+      STRICT_PROD_CHECK: "true"
+      ML_SERVICE_URL: "http://ml:8000"
+      ML_CONTROL_URL: "http://ml-worker:8092"
+    restart: unless-stopped
+
+  worker:
+    image: garda-worker:${WORKER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    environment:
+      APP_ENV: production
+      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+    restart: unless-stopped
+
+  ml:
+    image: garda-ml:${ML_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    command: ["inference"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    restart: unless-stopped
+
+  ml-worker:
+    image: garda-ml:${ML_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    command: ["worker"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      APP_ENV: production
+      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      S3_ENDPOINT: "${S3_ENDPOINT:?S3_ENDPOINT wajib diisi}"
+      S3_REGION: "${S3_REGION:-auto}"
+      S3_BUCKET: "${S3_BUCKET:?S3_BUCKET wajib diisi}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID wajib diisi}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY wajib diisi}"
+    restart: unless-stopped
+
+  crawler:
+    image: garda-crawler:${CRAWLER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 192m
+    environment:
+      APP_ENV: production
+      CRAWLER_CONTROL_ADDR: "0.0.0.0:8091"
+      CRAWLER_OPS_ADDR: "0.0.0.0:9094"
+      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      S3_ENDPOINT: "${S3_ENDPOINT:?S3_ENDPOINT wajib diisi}"
+      S3_REGION: "${S3_REGION:-auto}"
+      S3_BUCKET: "${S3_BUCKET:?S3_BUCKET wajib diisi}"
+      S3_RAW_PREFIX: "${S3_RAW_PREFIX:-raw}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID wajib diisi}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY wajib diisi}"
+      ML_PIPELINE_SERVICE_URL: "http://ml-worker:8092"
+    restart: unless-stopped
+
+  web:
+    image: garda-web:${WEB_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+      GARDA_JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi}"
+      APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:?APP_ALLOWED_ORIGINS wajib diisi (origin publik)}"
+    restart: unless-stopped
+
+  caddy:
+    image: garda-caddy:${CADDY_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    restart: unless-stopped
+
+  # ── Infrastructure stack (compose.infra.yaml) ───────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    build: !reset null
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}"
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    image: redis:7-alpine
+    build: !reset null
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+volumes:
+  lapangan_uploads:
+    name: garda_lapangan_uploads
+
+networks:
+  garda_inflasi_net:
+    name: garda_inflasi_net
+    external: true

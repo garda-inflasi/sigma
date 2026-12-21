@@ -167,8 +167,8 @@ vm_rsync "$TARBALL" "${REMOTE_DIR}/dist/"
 # 2. Compose files
 log_info "[2/5] Compose files ..."
 for f in compose.infra.yaml compose.yaml compose.prod.yaml compose.gateway.yaml; do
-  require_file "${GARDA_ROOT}/${f}" "File compose '$f' wajib ada di root repo."
-  vm_rsync "${GARDA_ROOT}/${f}" "${REMOTE_DIR}/compose/"
+  require_file "${GARDA_ROOT}/docker/${f}" "File compose 'docker/$f' wajib ada di repo."
+  vm_rsync "${GARDA_ROOT}/docker/${f}" "${REMOTE_DIR}/compose/"
 done
 
 # 3. Postgres init SQL

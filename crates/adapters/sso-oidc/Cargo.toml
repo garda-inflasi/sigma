@@ -1,0 +1,23 @@
+[package]
+name = "sso-oidc"
+description = "Google OIDC + PKCE (S256) client adapter with redacted Debug and pluggable token endpoint."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+jsonwebtoken.workspace = true
+kernel = { path = "../../kernel" }
+rand.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

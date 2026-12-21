@@ -1,0 +1,21 @@
+[package]
+name = "ml-models"
+description = "Model registry, backend resolver, forecasting, classification, and clustering models for mlv2 (M3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Optional native/FFI backends enabled when liblightgbm / libtorch are installed.
+lightgbm = []
+deep = []
+
+[dependencies]
+ml-domain = { path = "../ml-domain" }
+serde.workspace = true

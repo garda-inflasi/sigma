@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { PARAM_DAFTAR_PENGGUNA, userApi, type ListUsersParams } from "@/lib/bff/api-client";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { jsonResponse, errorResponse } from "@/lib/bff/security-headers";
+import { hasMarkupOrScript, hasUnsafeChars, safeEmail } from "@/lib/validation/owasp";
 
 export async function GET(request: NextRequest) {
   const session = await requireSession(request);
@@ -43,6 +44,22 @@ export async function POST(request: NextRequest) {
         "Nama, email, kata sandi, peran, lapis, dan lembaga wajib diisi.",
         400
       );
+    }
+    if (
+      typeof nama !== "string" ||
+      typeof email !== "string" ||
+      typeof peran !== "string" ||
+      typeof lapis !== "string" ||
+      typeof lembaga !== "string" ||
+      hasUnsafeChars(nama) ||
+      hasMarkupOrScript(nama) ||
+      hasUnsafeChars(lembaga) ||
+      hasMarkupOrScript(lembaga) ||
+      hasUnsafeChars(peran) ||
+      hasUnsafeChars(lapis) ||
+      !safeEmail.safeParse(email).success
+    ) {
+      return errorResponse("Data pengguna mengandung format atau karakter tidak diizinkan.", 400);
     }
 
     // `id` opsional: kosong berarti API membuat UUID acak. Bila diisi, API yang memvalidasi (UUID sah, 400/409).

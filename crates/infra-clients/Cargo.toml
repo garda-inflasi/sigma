@@ -1,0 +1,57 @@
+[package]
+name = "infra-clients"
+description = "Feature-gated external client adapters (default = []; optional domain only on ml-client & ingestion)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+mod_module_files = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[features]
+default = []
+valkey = ["dep:redis-adapter"]
+object-storage = ["dep:object-store-adapter"]
+email = ["dep:email-adapter"]
+geoip = ["dep:geoip"]
+valhalla = ["dep:routing-valhalla"]
+claude = ["dep:llm-claude"]
+webpush = ["dep:webpush"]
+sso = ["dep:sso-oidc"]
+security = ["dep:security"]
+ml-client = ["dep:domain"]
+ingestion = [
+    "dep:async-trait",
+    "dep:domain",
+    "dep:ingestion-connectors",
+    "dep:kernel",
+    "dep:serde_json",
+    "dep:tokio-util",
+]
+
+[dependencies]
+async-trait = { workspace = true, optional = true }
+domain = { path = "../domain", optional = true }
+email-adapter = { path = "../adapters/email", optional = true }
+geoip = { path = "../adapters/geoip", optional = true }
+ingestion-connectors = { path = "../adapters/ingestion-connectors", optional = true }
+kernel = { path = "../kernel", optional = true }
+llm-claude = { path = "../adapters/llm-claude", optional = true }
+object-store-adapter = { path = "../adapters/object-store", optional = true }
+redis-adapter = { path = "../adapters/redis", optional = true }
+routing-valhalla = { path = "../adapters/routing-valhalla", optional = true }
+security = { path = "../adapters/security", optional = true }
+serde_json = { workspace = true, optional = true }
+sso-oidc = { path = "../adapters/sso-oidc", optional = true }
+tokio-util = { version = "0.7", optional = true }
+webpush = { path = "../adapters/webpush", optional = true }

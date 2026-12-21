@@ -132,10 +132,10 @@ main() {
   fi
 
   # ── Step 3: pre-flight Compose config (local) + SSH + Docker on VM ─────
-  local compose_check_files=(-f compose.yaml -f compose.prod.yaml)
-  [[ "${GATEWAY_MODE:-external}" == "external" ]] && compose_check_files+=(-f compose.gateway.yaml)
+  local compose_check_files=(-f docker/compose.yaml -f docker/compose.prod.yaml)
+  [[ "${GATEWAY_MODE:-external}" == "external" ]] && compose_check_files+=(-f docker/compose.gateway.yaml)
   if [[ "$DRY_RUN" == "1" ]]; then
-    echo_cmd "docker compose ${compose_check_files[*]} --profile pipeline config --quiet"
+    echo_cmd "docker compose --project-directory . ${compose_check_files[*]} --profile pipeline config --quiet"
   elif command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
     log_info "Pre-flight lokal: validasi konfigurasi compose produksi (--profile pipeline) ..."
     POSTGRES_DB="${POSTGRES_DB:-garda_inflasi}" \
@@ -147,7 +147,7 @@ main() {
     JWT_SECRET="${JWT_SECRET:-preflight_dummy_jwt_secret_32chars_00}" \
     AES_KEY="${AES_KEY:-preflight_dummy_aes_key_32chars__}" \
     APP_ALLOWED_ORIGINS="${APP_ALLOWED_ORIGINS:-https://${PUBLIC_HOST}}" \
-      docker compose -f compose.infra.yaml -f compose.prod.yaml config --quiet \
+      docker compose --project-directory . -f docker/compose.infra.yaml -f docker/compose.prod.yaml config --quiet \
       && POSTGRES_DB="${POSTGRES_DB:-garda_inflasi}" \
       POSTGRES_USER="${POSTGRES_USER:-garda}" \
       POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-preflight_dummy_secret_16chars}" \
@@ -157,7 +157,7 @@ main() {
       JWT_SECRET="${JWT_SECRET:-preflight_dummy_jwt_secret_32chars_00}" \
       AES_KEY="${AES_KEY:-preflight_dummy_aes_key_32chars__}" \
       APP_ALLOWED_ORIGINS="${APP_ALLOWED_ORIGINS:-https://${PUBLIC_HOST}}" \
-      docker compose "${compose_check_files[@]}" --profile pipeline config --quiet \
+      docker compose --project-directory . "${compose_check_files[@]}" --profile pipeline config --quiet \
       || die "Konfigurasi Docker Compose produksi tidak valid."
     log_success "Konfigurasi Docker Compose produksi valid."
   fi

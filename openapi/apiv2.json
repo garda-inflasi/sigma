@@ -1,0 +1,3785 @@
+{
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Garda Inflasi Public API v2 (http-api)",
+    "version": "0.2.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/.well-known/jwks.json": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "JWKS document"
+          }
+        },
+        "summary": "Public JWKS (user signing keys only)"
+      }
+    },
+    "/v1/auth/aktivasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Aktivasi undangan akun"
+      }
+    },
+    "/v1/auth/change-password": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah kata sandi (cek batas byte bcrypt)"
+      }
+    },
+    "/v1/auth/forgot-password": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Permintaan reset kata sandi"
+      }
+    },
+    "/v1/auth/impersonation/start": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Mulai impersonasi ber-klaim imp",
+        "x-permission": "impersonasi.kelola"
+      }
+    },
+    "/v1/auth/impersonation/stop": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Akhiri impersonasi & pulihkan sesi pelaku asli"
+      }
+    },
+    "/v1/auth/impersonation/targets": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar akun sasaran yang boleh di-impersonasi"
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Login email & kata sandi"
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cabut sesi saat ini"
+      }
+    },
+    "/v1/auth/logout-all": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cabut seluruh sesi pengguna"
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Profil & izin efektif akun pemanggil"
+      },
+      "patch": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah nama & nomor telepon E.164"
+      }
+    },
+    "/v1/auth/me/aktivitas": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat aktivitas akun sendiri"
+      }
+    },
+    "/v1/auth/me/riwayat-sesi": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat sesi login akun sendiri"
+      }
+    },
+    "/v1/auth/mfa/backup-codes": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Regenerasi backup codes (konfirmasi sandi)"
+      }
+    },
+    "/v1/auth/mfa/disable": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Nonaktifkan MFA (konfirmasi sandi)"
+      }
+    },
+    "/v1/auth/mfa/setup": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Generate secret TOTP tersegel v1: + URI QR"
+      }
+    },
+    "/v1/auth/mfa/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Validasi TOTP / kode cadangan"
+      }
+    },
+    "/v1/auth/mfa/verify": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Verifikasi OTP pertama & terbitkan kode cadangan"
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Rotasi refresh token"
+      }
+    },
+    "/v1/auth/reset-password": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Reset kata sandi dengan token"
+      }
+    },
+    "/v1/auth/sessions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar sesi aktif"
+      }
+    },
+    "/v1/auth/sessions/revoke-others": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cabut sesi lain selain saat ini"
+      }
+    },
+    "/v1/auth/sessions/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cabut satu sesi milik sendiri"
+      }
+    },
+    "/v1/auth/sso/google/authorize": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Mulai alur OIDC PKCE Google"
+      }
+    },
+    "/v1/auth/sso/google/callback": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Callback OIDC Google"
+      }
+    },
+    "/v1/auth/sso/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Status SSO Google"
+      }
+    },
+    "/v1/cold-storage": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar fasilitas, lot, dan ringkasan risiko",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "coldstorage.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/cold-storage/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal fasilitas/stok",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "coldstorage.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/cold-storage/fasilitas/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail fasilitas + lot + telemetri",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "coldstorage.lihat",
+        "x-timeout-secs": 10
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah konfigurasi/ambang suhu",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "coldstorage.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/cold-storage/telemetri": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ingest telemetri suhu tunggal",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "coldstorage.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/cold-storage/telemetri/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ingest telemetri suhu batch (partisi 000127)",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "coldstorage.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/cold-storage/transaksi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Transaksi stok atomik (pindah_stok mengizinkan logistik.kelola)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "coldstorage.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/dashboard/eksekutif": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ringkasan eksekutif (inflasi, strategis, fiskal, neraca wilayah)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "dashboard.eksekutif",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/dashboard/operasional/aktivitas-lapangan": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Agregat aktivitas lapangan",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/aktivitas-petugas": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aktivitas petugas 7 hari WIB (wajib harga.lihat)",
+        "x-permission": "dashboard.operasional",
+        "x-secondary-permission": "harga.lihat"
+      }
+    },
+    "/v1/dashboard/operasional/cuaca": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cuaca harian wilayah",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/heatmap": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Heatmap harga (mv_heatmap_harga)",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/kpi": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "KPI operasional (mv_kpi_operasional pembilang/penyebut)",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/logistik": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Rute logistik dua ujung wilayah (REPEATABLE READ READ ONLY)",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/pembanding-harga": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Pembanding harga vs sumber eksternal",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/produsen": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Harga produsen",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/dashboard/operasional/stok": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Stok cold storage (REPEATABLE READ READ ONLY)",
+        "x-permission": "dashboard.operasional"
+      }
+    },
+    "/v1/ews": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar alert EWS",
+        "x-permission": "ews.lihat"
+      }
+    },
+    "/v1/ews/aturan": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar aturan & ambang batas",
+        "x-permission": "ews.lihat"
+      }
+    },
+    "/v1/ews/aturan/{id}": {
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah ambang aturan EWS",
+        "x-permission": "ews.atur_ambang"
+      }
+    },
+    "/v1/ews/bulk": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Akui/eskalasi alert massal",
+        "x-permission": "ews.akui"
+      }
+    },
+    "/v1/ews/evaluasi": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Evaluasi manual rule engine",
+        "x-permission": "ews.atur_ambang"
+      }
+    },
+    "/v1/ews/notifikasi/langganan-push": {
+      "delete": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus langganan WebPush",
+        "x-permission": "ews.akui"
+      },
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftarkan langganan WebPush VAPID",
+        "x-permission": "ews.akui"
+      }
+    },
+    "/v1/ews/notifikasi/preferensi": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ambil preferensi notifikasi",
+        "x-permission": "ews.akui"
+      },
+      "put": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Simpan preferensi notifikasi",
+        "x-permission": "ews.akui"
+      }
+    },
+    "/v1/ews/stream": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "SSE stream EWS real-time (tanpa timeout L3)",
+        "x-permission": "ews.lihat",
+        "x-streaming": true
+      }
+    },
+    "/v1/ews/{id}": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail alert EWS",
+        "x-permission": "ews.lihat"
+      }
+    },
+    "/v1/ews/{id}/riwayat": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat status alert",
+        "x-permission": "ews.lihat"
+      }
+    },
+    "/v1/harga": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar entri harga terfilter cakupan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Input entri harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal validasi/publikasi/input",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "harga.validasi",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/harga/ringkasan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ringkasan statistik harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/saya": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Entri harga milik pemanggil",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/tren": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tren harga harian/periodik",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail entri harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/{id}/lineage": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Lineage data harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/{id}/riwayat": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat status entri harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/harga/{id}/versi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Versi entri harga",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar kartu kanban intervensi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Buat kartu intervensi baru",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/alur": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar alur transisi tahap",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal kartu intervensi",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "intervensi.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/intervensi/persetujuan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Antrean persetujuan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/persetujuan/{pid}/keputusan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Keputusan setuju/tolak (SoD)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.setujui",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/tahap": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Definisi 16 tahap (intervensi-tahap.json)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/{id}/persetujuan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ajukan persetujuan berjenjang",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/{id}/riwayat": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat kartu & keputusan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/intervensi/{id}/tahap": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Pindah tahap (optimistic lock + izin tahap tujuan)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "intervensi.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kpi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar indikator KPI",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kpi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kpi/export": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ekspor KPI CSV/JSON (aman formula injection)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kpi.lihat",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/kpi/{kode}/riwayat": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat nilai KPI per kode",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kpi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/acuan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Data acuan offline PWA",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/harga": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Kiriman harga sync PWA (reuse harga)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/harga/{id}/foto": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Download foto bukti (nosniff)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 15
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Upload foto bukti lapangan (maks 5 MB)",
+        "x-body-limit-bytes": 5242880,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 30
+      }
+    },
+    "/v1/lapangan/kinerja": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Metrik kinerja petugas",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "tugas.lihat_sendiri",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/kode-etik": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Status & teks kode etik",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/kode-etik/setuju": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Persetujuan kode etik pencacah",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.input",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/tugas/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal penutupan tugas",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "tugas.lihat_sendiri",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/lapangan/tugas/saya": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar tugas petugas aktif",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "tugas.lihat_sendiri",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/lapangan/tugas/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail tugas lapangan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "tugas.lihat_sendiri",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/kecamatan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar 290 kecamatan BPS",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/kecamatan/{kode}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail kecamatan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/komoditas": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar komoditas",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/komoditas/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Usulan bulk komoditas",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/master/komoditas/{kode}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus komoditas aman (409 bila dirujuk)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.setujui",
+        "x-timeout-secs": 10
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail komoditas",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/komoditas/{kode}/versi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat versi komoditas",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/lokasi-spasial": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Data lokasi spasial master",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/pasar": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar pasar",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/pasar/{kode}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus pasar aman (409 bila dirujuk)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.setujui",
+        "x-timeout-secs": 10
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail pasar",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/pedagang": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar pedagang per pasar",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/perubahan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Antrean usulan perubahan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ajukan usulan perubahan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.ajukan",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/perubahan/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail usulan perubahan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/perubahan/{id}/batalkan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Batalkan usulan milik sendiri",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.ajukan",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/perubahan/{id}/setujui": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Setujui usulan (SoD)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.setujui",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/perubahan/{id}/tolak": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tolak usulan (SoD)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.setujui",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/satuan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar satuan",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/wilayah": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar kabupaten/kota",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/master/wilayah/{kode}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail wilayah",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "master.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/ml/crawler/run": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger crawler eksternal (202)",
+        "x-permission": "sumber.kelola"
+      }
+    },
+    "/v1/ml/cycles": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar siklus ML (Redis -> PG hot serving)",
+        "x-permission": "prediksi.lihat"
+      }
+    },
+    "/v1/ml/cycles/{cycle_id}": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail siklus pipeline ML",
+        "x-permission": "prediksi.lihat"
+      }
+    },
+    "/v1/ml/freshness": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Kesegaran crawler & pipeline",
+        "x-permission": "sumber.lihat"
+      }
+    },
+    "/v1/ml/jobs": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar job crawler/pipeline",
+        "x-permission": "sumber.lihat"
+      }
+    },
+    "/v1/ml/jobs/stream": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "SSE stream progres job ML (tanpa timeout L3)",
+        "x-permission": "sumber.lihat",
+        "x-streaming": true
+      }
+    },
+    "/v1/ml/jobs/{id}": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail status job ML",
+        "x-permission": "sumber.lihat"
+      }
+    },
+    "/v1/ml/pipeline/run": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger pipeline mlv2:8092/run (202)",
+        "x-permission": "model.kelola"
+      }
+    },
+    "/v1/policy-brief": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar policy brief",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "brief.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/policy-brief/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal policy brief (cek izin per aksi)",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "brief.susun",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/policy-brief/generate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Generate brief via Claude API / template fallback",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "brief.susun",
+        "x-timeout-secs": 45
+      }
+    },
+    "/v1/policy-brief/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail policy brief",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "brief.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar prediksi & metrik akurasi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/evaluasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger evaluasi model",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "model.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/prediksi/latih": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger pelatihan model (202)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "model.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/prediksi/ml": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Status layanan ML",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/registri": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Registri model ML",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/registri/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal registri (promosi/arsip)",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "model.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/prediksi/registri/{id}/promosi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat promosi model",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/segarkan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Segarkan prediksi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "model.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/prediksi/simulasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Simulasi skenario inflasi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/{kode}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail prediksi + XAI",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/prediksi/{kode}/export": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ekspor hasil prediksi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/siklus/aktif": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Status siklus ekonomi aktif",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "dashboard.operasional",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/siklus/aturan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar aturan siklus ekonomi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "ews.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/siklus/evaluasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Evaluasi manual penentuan siklus",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "ews.atur_ambang",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/gangguan-jalan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar gangguan jalan aktif",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tambah gangguan jalan (+ invalidasi cache)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "logistik.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/gangguan-jalan/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus gangguan jalan (+ invalidasi cache)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "logistik.kelola",
+        "x-timeout-secs": 10
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah gangguan jalan (+ invalidasi cache)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "logistik.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/geometri": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Geometri GeoJSON wilayah",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/spasial/jarak": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Jarak/durasi via Valhalla + haversine fallback",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/spasial/kandidat-cold-storage": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Kandidat lokasi cold storage",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/lokasi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Titik lokasi fasilitas/pasar",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/neraca": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Neraca surplus-defisit antar wilayah",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/optimasi-rute": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat optimasi rute",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Jalankan optimasi rute distribusi",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 20
+      }
+    },
+    "/v1/spasial/rute": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar rute distribusi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/titik-desa": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Titik desa",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/spasial/wilayah": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Data wilayah spasial",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/sumber-data": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar katalog sumber data",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/sumber-data/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Aksi massal sumber data",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "sumber.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/sumber-data/pipeline": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Status pipeline medallion",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/sumber-data/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail konfigurasi sumber (tanpa secret)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/sumber-data/{id}/eksekusi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat eksekusi sumber",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/sumber-data/{id}/jalankan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Picu run ingestion asinkron (202)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.kelola",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/sumber-data/{id}/sampel": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Sampel data mentah (bronze)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    }
+  }
+}

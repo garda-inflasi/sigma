@@ -81,3 +81,6 @@ coverage.out
 # Temp
 /tmp
 /temp
+
+# Rust build artifacts (built inside Linux container)
+**/target

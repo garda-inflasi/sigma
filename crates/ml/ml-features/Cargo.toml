@@ -1,0 +1,16 @@
+[package]
+name = "ml-features"
+description = "Medallion Bronze->Silver->Gold transformers, schema validators, and zero-leakage feature builders (M2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+ml-domain = { path = "../ml-domain" }
+serde.workspace = true

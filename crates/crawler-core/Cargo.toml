@@ -1,0 +1,33 @@
+[package]
+name = "crawler-core"
+description = "Pure crawler domain, 70 BPS catalog, validation rules, carry-forward, and ZSTD Parquet Zone 1 schema (0 axum/sqlx/redis/reqwest)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+mod_module_files = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+hex.workspace = true
+parquet.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

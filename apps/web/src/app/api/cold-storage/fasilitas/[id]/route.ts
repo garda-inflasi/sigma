@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { coldStorageApi } from "@/lib/bff/api-client";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { errorResponse, privateJsonResponse } from "@/lib/bff/security-headers";
+import { safeCode } from "@/lib/validation/owasp";
 
 /** UUID fasilitas atau kodenya (CS-01); sama dengan batas di backend (kolom kode varchar(64)). */
 const MAX_ID = 64;
@@ -18,7 +19,7 @@ export async function GET(
   if (session.error) return session.error;
 
   const { id } = await params;
-  if (!id || id.length > MAX_ID)
+  if (!id || !safeCode(MAX_ID, 1).safeParse(id).success)
     return errorResponse("ID fasilitas tidak valid.", 400);
 
   try {
@@ -51,7 +52,7 @@ export async function PATCH(
   if (session.error) return session.error;
 
   const { id } = await params;
-  if (!id || id.length > MAX_ID)
+  if (!id || !safeCode(MAX_ID, 1).safeParse(id).success)
     return errorResponse("ID fasilitas tidak valid.", 400);
 
   let body: Record<string, unknown>;

@@ -88,19 +88,24 @@ export function validateOrigin(request: Request): boolean {
   }
 
   const allowed = new Set<string>();
+  const isProd = process.env.NODE_ENV === "production";
+  const secureOnly = cookieSecure();
 
-  // Same-origin check against the host the browser actually addressed.
-  const forwardedHost =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (forwardedHost) {
-    const proto =
-      request.headers.get("x-forwarded-proto") ??
-      new URL(request.url).protocol.replace(":", "");
-    // The proxy terminates TLS, so the browser may be on either scheme for the
-    // same host; both are same-origin and therefore safe to accept.
-    allowed.add(`${proto}://${forwardedHost}`);
-    allowed.add(`http://${forwardedHost}`);
-    allowed.add(`https://${forwardedHost}`);
+  // Same-origin check against forwarded host ONLY in non-production environments
+  // (in production rely strictly on explicit APP_ALLOWED_ORIGINS — SEC-11).
+  if (!isProd) {
+    const forwardedHost =
+      request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    if (forwardedHost) {
+      const proto =
+        request.headers.get("x-forwarded-proto") ??
+        new URL(request.url).protocol.replace(":", "");
+      allowed.add(`${proto}://${forwardedHost}`);
+      if (!secureOnly) {
+        allowed.add(`http://${forwardedHost}`);
+      }
+      allowed.add(`https://${forwardedHost}`);
+    }
   }
 
   // Explicit allowlist from configuration.

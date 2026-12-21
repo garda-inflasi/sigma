@@ -14,6 +14,7 @@ import {
   privateJsonResponse,
 } from "@/lib/bff/security-headers";
 import { csrfSudahAda, pasangSesiBaru } from "@/lib/bff/session-cookies";
+import { hasMarkupOrScript, hasUnsafeChars } from "@/lib/validation/owasp";
 
 export async function GET(request: NextRequest) {
   try {
@@ -48,10 +49,16 @@ function bacaPerubahan(badan: unknown): UpdateProfilRequest | string {
   const perubahan: UpdateProfilRequest = {};
   if (nama !== undefined && nama !== null) {
     if (typeof nama !== "string") return "Nama harus berupa teks.";
+    if (hasUnsafeChars(nama) || hasMarkupOrScript(nama)) {
+      return "Nama mengandung karakter yang tidak diizinkan.";
+    }
     perubahan.nama = nama;
   }
   if (telepon !== undefined && telepon !== null) {
     if (typeof telepon !== "string") return "Nomor telepon harus berupa teks.";
+    if (hasUnsafeChars(telepon) || hasMarkupOrScript(telepon)) {
+      return "Nomor telepon mengandung karakter yang tidak diizinkan.";
+    }
     perubahan.telepon = telepon;
   }
   return perubahan;

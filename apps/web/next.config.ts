@@ -13,6 +13,11 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(self), geolocation=(self), microphone=()",
   },
+  {
+    key: "Content-Security-Policy-Report-Only",
+    value:
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  },
   // NOTE: Strict-Transport-Security is intentionally NOT set here.
   // Next.js cannot tell whether the request arrived over TLS (Caddy
   // terminates it), so emitting HSTS here would also send it over plain

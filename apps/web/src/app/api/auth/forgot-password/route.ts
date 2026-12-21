@@ -3,6 +3,7 @@ import { authApi } from "@/lib/bff/api-client";
 import { responsBatasLaju } from "@/lib/bff/galat-auth";
 import { getRateLimitKey, ukurBatasLaju } from "@/lib/bff/rate-limit";
 import { jsonResponse, errorResponse } from "@/lib/bff/security-headers";
+import { safeEmail } from "@/lib/validation/owasp";
 
 export async function POST(request: NextRequest) {
   // Rate limiting
@@ -17,8 +18,12 @@ export async function POST(request: NextRequest) {
       return errorResponse("Email wajib diisi.", 400);
     }
 
-    // Always return success to prevent email enumeration
-    await authApi.forgotPassword({ email }).catch(() => {});
+    const parsedEmail = typeof email === "string" ? safeEmail.safeParse(email) : null;
+    // Always return success for syntactically valid or unknown emails to prevent enumeration;
+    // skip upstream call if email fails OWASP syntax/character validation.
+    if (parsedEmail?.success) {
+      await authApi.forgotPassword({ email: parsedEmail.data }).catch(() => {});
+    }
 
     return jsonResponse({
       message:

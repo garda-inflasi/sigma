@@ -1,0 +1,435 @@
+//! Internal HTTP control server (`:8091`) matching Python `control_server.py` 1:1:
+//! - `GET /health` -> `200 {"ok": true}`
+//! - `GET /status` -> `200 {berjalan, job_id, sumber, gagal_saja, tahap, progress_pct, ...}`
+//! - `POST /run`   -> `202 {"accepted": true, "state": ...}` | `409 {"error": "SEDANG_BERJALAN", "state": ...}`
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use crawler_core::domain::{RunSummary, TriggerType};
+use pg_shared::find_failed_sources;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgPool;
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+use crate::adapters::DEFAULT_ACTIVE_SOURCES;
+use crate::config::CrawlerConfig;
+use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
+use crate::storage::Zone1ParquetWriter;
+
+const MAX_LOG_ENTRIES: usize = 120;
+
+pub type ControlRunExecutor = Arc<
+    dyn Fn(CrawlerControlState, Vec<String>, bool, String) + Send + Sync + 'static,
+>;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ControlResultItem {
+    pub sumber: String,
+    pub dataset: String,
+    pub status: String,
+    pub jumlah_baru: usize,
+    pub jumlah_diteruskan: usize,
+    pub pesan: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ControlSnapshot {
+    pub berjalan: bool,
+    pub job_id: Option<String>,
+    pub sumber: Vec<String>,
+    pub gagal_saja: bool,
+    pub tahap: String,
+    pub progress_pct: u8,
+    pub dataset_aktif: Option<String>,
+    pub selesai_dataset: usize,
+    pub total_dataset: usize,
+    pub mulai: Option<String>,
+    pub selesai: Option<String>,
+    pub durasi_ms: u64,
+    pub logs: Vec<String>,
+    pub hasil: Vec<ControlResultItem>,
+    pub error: Option<String>,
+    pub jadwal: BTreeMap<String, String>,
+    pub slot_terakhir: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Debug)]
+struct InnerState {
+    running: bool,
+    job_id: Option<String>,
+    sources: Vec<String>,
+    failed_only: bool,
+    stage: String,
+    progress_pct: u8,
+    active_dataset: Option<String>,
+    completed_datasets: usize,
+    total_datasets: usize,
+    started_at: Option<DateTime<Utc>>,
+    finished_at: Option<DateTime<Utc>>,
+    duration_ms: u64,
+    logs: Vec<String>,
+    results: Vec<ControlResultItem>,
+    error: Option<String>,
+    slots: BTreeMap<String, Option<String>>,
+}
+
+impl Default for InnerState {
+    fn default() -> Self {
+        let mut slots = BTreeMap::new();
+        slots.insert("harian".into(), None);
+        slots.insert("lapangan".into(), None);
+        Self {
+            running: false,
+            job_id: None,
+            sources: Vec::new(),
+            failed_only: false,
+            stage: "idle".into(),
+            progress_pct: 0,
+            active_dataset: None,
+            completed_datasets: 0,
+            total_datasets: 0,
+            started_at: None,
+            finished_at: None,
+            duration_ms: 0,
+            logs: Vec::new(),
+            results: Vec::new(),
+            error: None,
+            slots,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CrawlerControlState {
+    inner: Arc<Mutex<InnerState>>,
+}
+
+impl Default for CrawlerControlState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CrawlerControlState {
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(InnerState::default())),
+        }
+    }
+
+    pub fn set_slot(&self, slot: &str, value: String) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.slots.insert(slot.to_string(), Some(value));
+        }
+    }
+
+    pub fn snapshot(&self) -> ControlSnapshot {
+        let mut jadwal = BTreeMap::new();
+        jadwal.insert("harian".into(), "Setiap hari 06:00 WIB".into());
+        jadwal.insert("lapangan".into(), "Tiap 1 jam (xx:00 WIB)".into());
+
+        let Ok(guard) = self.inner.lock() else {
+            return ControlSnapshot {
+                berjalan: false,
+                job_id: None,
+                sumber: Vec::new(),
+                gagal_saja: false,
+                tahap: "idle".into(),
+                progress_pct: 0,
+                dataset_aktif: None,
+                selesai_dataset: 0,
+                total_dataset: 0,
+                mulai: None,
+                selesai: None,
+                durasi_ms: 0,
+                logs: Vec::new(),
+                hasil: Vec::new(),
+                error: Some("control state mutex poisoned".into()),
+                jadwal,
+                slot_terakhir: BTreeMap::new(),
+            };
+        };
+        ControlSnapshot {
+            berjalan: guard.running,
+            job_id: guard.job_id.clone(),
+            sumber: guard.sources.clone(),
+            gagal_saja: guard.failed_only,
+            tahap: guard.stage.clone(),
+            progress_pct: guard.progress_pct,
+            dataset_aktif: guard.active_dataset.clone(),
+            selesai_dataset: guard.completed_datasets,
+            total_dataset: guard.total_datasets,
+            mulai: guard.started_at.map(|d| d.to_rfc3339()),
+            selesai: guard.finished_at.map(|d| d.to_rfc3339()),
+            durasi_ms: guard.duration_ms,
+            logs: guard.logs.clone(),
+            hasil: guard.results.clone(),
+            error: guard.error.clone(),
+            jadwal,
+            slot_terakhir: guard.slots.clone(),
+        }
+    }
+
+    pub fn try_start(&self, job_id: String, sources: Vec<String>, failed_only: bool) -> bool {
+        let Ok(mut guard) = self.inner.lock() else {
+            return false;
+        };
+        if guard.running {
+            return false;
+        }
+        guard.running = true;
+        guard.job_id = Some(job_id.clone());
+        guard.sources = sources.clone();
+        guard.failed_only = failed_only;
+        guard.stage = "menyiapkan".into();
+        guard.progress_pct = 0;
+        guard.active_dataset = None;
+        guard.completed_datasets = 0;
+        guard.total_datasets = 0;
+        guard.started_at = Some(Utc::now());
+        guard.finished_at = None;
+        guard.duration_ms = 0;
+        guard.logs = vec![format!(
+            "Memulai crawl manual job_id={job_id} sumber={}",
+            sources.join(",")
+        )];
+        guard.results.clear();
+        guard.error = None;
+        true
+    }
+
+    pub fn record_progress(
+        &self,
+        source_code: &str,
+        dataset_name: &str,
+        completed: usize,
+        total: usize,
+        summary: Option<&RunSummary>,
+    ) {
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        guard.total_datasets = total;
+        guard.completed_datasets = completed;
+        guard.stage = "mengambil".into();
+        guard.active_dataset = if summary.is_some() {
+            None
+        } else {
+            Some(format!("{source_code}:{dataset_name}"))
+        };
+        if total > 0 {
+            guard.progress_pct = ((completed as f64 / total as f64) * 100.0).round() as u8;
+        }
+        if let Some(s) = summary {
+            guard.results.push(ControlResultItem {
+                sumber: s.source_code.clone(),
+                dataset: s.dataset_name.clone(),
+                status: s.status.as_str().into(),
+                jumlah_baru: s.new_count,
+                jumlah_diteruskan: s.carried_forward_count,
+                pesan: s.message.clone(),
+            });
+            guard.logs.push(format!(
+                "[{}] {}/{}: {}",
+                s.status.as_str(),
+                s.source_code,
+                s.dataset_name,
+                s.message
+            ));
+            if guard.logs.len() > MAX_LOG_ENTRIES {
+                let drop_n = guard.logs.len() - MAX_LOG_ENTRIES;
+                guard.logs.drain(..drop_n);
+            }
+        }
+    }
+
+    pub fn finish(&self, error: Option<String>) {
+        let Ok(mut guard) = self.inner.lock() else {
+            return;
+        };
+        let now = Utc::now();
+        guard.finished_at = Some(now);
+        if let Some(started) = guard.started_at {
+            guard.duration_ms = now
+                .signed_duration_since(started)
+                .num_milliseconds()
+                .max(0) as u64;
+        }
+        guard.active_dataset = None;
+        if let Some(err) = &error {
+            guard.stage = "gagal".into();
+            guard.logs.push(format!("[ERROR] {err}"));
+        } else {
+            guard.stage = "selesai".into();
+            guard.progress_pct = 100;
+        }
+        guard.error = error;
+        guard.running = false;
+    }
+}
+
+#[derive(Clone)]
+struct ControlAppState {
+    control: CrawlerControlState,
+    pool: Option<PgPool>,
+    executor: ControlRunExecutor,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RunRequestBody {
+    #[serde(default)]
+    sumber: Option<Vec<String>>,
+    #[serde(default)]
+    gagal_saja: Option<bool>,
+    #[serde(default)]
+    job_id: Option<String>,
+}
+
+pub fn build_control_router(
+    control: CrawlerControlState,
+    pool: Option<PgPool>,
+    executor: ControlRunExecutor,
+) -> Router {
+    let state = ControlAppState {
+        control,
+        pool,
+        executor,
+    };
+    Router::new()
+        .route("/health", get(health_handler))
+        .route("/status", get(status_handler))
+        .route("/run", post(run_handler))
+        .with_state(state)
+}
+
+async fn health_handler() -> impl IntoResponse {
+    Json(json!({ "ok": true }))
+}
+
+async fn status_handler(State(state): State<ControlAppState>) -> impl IntoResponse {
+    Json(state.control.snapshot())
+}
+
+async fn run_handler(
+    State(state): State<ControlAppState>,
+    body: Option<Json<RunRequestBody>>,
+) -> impl IntoResponse {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let failed_only = req.gagal_saja.unwrap_or(false);
+
+    let sources: Vec<String> = match req.sumber {
+        Some(list) if !list.is_empty() => list
+            .into_iter()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        _ if failed_only => {
+            if let Some(pool) = &state.pool {
+                find_failed_sources(pool, DEFAULT_ACTIVE_SOURCES)
+                    .await
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        }
+        _ => DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect(),
+    };
+
+    let job_id = req
+        .job_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("manual-{}", Utc::now().timestamp()));
+
+    if !state.control.try_start(job_id.clone(), sources.clone(), failed_only) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "SEDANG_BERJALAN",
+                "state": state.control.snapshot(),
+            })),
+        )
+            .into_response();
+    }
+
+    if sources.is_empty() {
+        state.control.finish(None);
+        return (
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "accepted": true,
+                "state": state.control.snapshot(),
+            })),
+        )
+            .into_response();
+    }
+
+    (state.executor)(state.control.clone(), sources, failed_only, job_id);
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "accepted": true,
+            "state": state.control.snapshot(),
+        })),
+    )
+        .into_response()
+}
+
+pub fn default_control_executor(
+    cfg: CrawlerConfig,
+    writer: Zone1ParquetWriter,
+    pool: Option<PgPool>,
+    cancel: CancellationToken,
+) -> ControlRunExecutor {
+    Arc::new(move |state, sources, _failed_only, _job_id| {
+        let cfg = cfg.clone();
+        let writer = writer.clone();
+        let pool = pool.clone();
+        let cancel = cancel.clone();
+        tokio::spawn(async move {
+            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool);
+            let cb_state = state.clone();
+            let cb = move |src: &str, ds: &str, done: usize, total: usize, summary: Option<&RunSummary>| {
+                cb_state.record_progress(src, ds, done, total, summary);
+            };
+            let result = orch
+                .run_sources(&sources, TriggerType::Manual, None, None, None, cancel, Some(&cb))
+                .await;
+            match result {
+                Ok(_) => {
+                    notify_ml_pipeline(&cfg.ml_pipeline_url).await;
+                    state.finish(None);
+                }
+                Err(e) => {
+                    state.finish(Some(e.to_string()));
+                }
+            }
+        });
+    })
+}
+
+pub async fn serve_control(
+    addr: SocketAddr,
+    router: Router,
+    cancel: CancellationToken,
+) -> Result<(), String> {
+    let listener = TcpListener::bind(addr)
+        .await
+        .map_err(|e| format!("gagal bind control port {addr}: {e}"))?;
+    tracing::info!(%addr, "crawler control plane aktif (/health, /status, /run)");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            cancel.cancelled().await;
+        })
+        .await
+        .map_err(|e| format!("control server berhenti dengan galat: {e}"))
+}

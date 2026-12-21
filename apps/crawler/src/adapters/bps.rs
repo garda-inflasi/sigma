@@ -1,0 +1,439 @@
+//! BPS WebAPI v1 adapter plugin for macro, inflation, labor, and primary-sector datasets.
+
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use base64::Engine;
+use chrono::{Datelike, NaiveDate};
+use crawler_core::config::reference_catalog::{
+    BPS_ACEH_PROVINCE_CODE, REGENCIES, bps_region_code, normalize_alias, parse_indonesian_month,
+};
+use crawler_core::config::source_specs::{BpsIndicatorSpec, bps_datasets, bps_indicator_specs};
+use crawler_core::domain::{
+    CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport,
+    RawCapture, SourceAdapter, TimeSeriesSpec,
+};
+use kernel::SecretString;
+use serde_json::{Value, json};
+
+pub const BPS_WEBAPI_BASE_URL: &str = "https://webapi.bps.go.id/v1/api";
+pub const BPS_ACEH_DOMAIN: &str = "1100";
+pub const BPS_BASE_YEAR: i32 = 1900;
+
+/// Decode a base64 BPS table path token like `MjI0NSMy` into `(var_id, table_type)`.
+pub fn decode_bps_table_token(token: &str) -> Result<(String, String), CrawlerError> {
+    let bytes = base64::engine::general_purpose::STANDARD_NO_PAD
+        .decode(token.trim().trim_end_matches('='))
+        .map_err(|e| CrawlerError::SchemaValidation(format!("token BPS tidak valid: {e}")))?;
+    let decoded = String::from_utf8(bytes)
+        .map_err(|e| CrawlerError::SchemaValidation(format!("token BPS bukan UTF-8: {e}")))?;
+    let Some((var_id, table_type)) = decoded.split_once('#') else {
+        return Err(CrawlerError::SchemaValidation(format!(
+            "token tabel BPS tidak memuat '#': {token}"
+        )));
+    };
+    Ok((var_id.to_string(), table_type.to_string()))
+}
+
+pub fn build_bps_data_url(domain: &str, var_id: &str, th_id: i32, api_key: &str) -> String {
+    format!("{BPS_WEBAPI_BASE_URL}/list/model/data/lang/ind/domain/{domain}/var/{var_id}/th/{th_id}/key/{api_key}")
+}
+
+/// Remove `/key/<secret>` segment from a BPS URL prior to metadata storage.
+pub fn strip_bps_key(url: &str) -> String {
+    if let Some(pos) = url.find("/key/") {
+        let after = &url[pos + 5..];
+        let rest = after.find('/').map(|i| &after[i..]).unwrap_or("");
+        format!("{}{rest}", &url[..pos])
+    } else {
+        url.to_string()
+    }
+}
+
+fn parse_frequency(raw: &str) -> Frequency {
+    match raw {
+        "BULANAN" => Frequency::Monthly,
+        "TRIWULAN" | "TRIWULANAN" => Frequency::Quarterly,
+        "TAHUNAN" => Frequency::Annual,
+        _ => Frequency::Daily,
+    }
+}
+
+fn build_series(dataset: &DatasetDefinition, spec: &BpsIndicatorSpec, region_code: &str) -> TimeSeriesSpec {
+    TimeSeriesSpec {
+        source_code: "BPS".into(),
+        dataset_name: dataset.name.clone(),
+        collection: dataset.collection.clone(),
+        series_key: format!("{}:{region_code}", spec.key),
+        indicator: spec.indicator.into(),
+        unit: spec.unit.into(),
+        frequency: parse_frequency(spec.frequency),
+        commodity_code: None,
+        regency_code: Some(region_code.into()),
+        source_url: BPS_WEBAPI_BASE_URL.into(),
+        validation_status: "BELUM_DIVERIFIKASI".into(),
+    }
+}
+
+pub fn resolve_bps_period(year: i32, label: &str, raw_val: &Value, frequency: &str) -> Option<NaiveDate> {
+    let text = normalize_alias(label);
+    if frequency == "BULANAN" {
+        if let Some(m) = parse_indonesian_month(&text) {
+            return NaiveDate::from_ymd_opt(year, m, 1);
+        }
+        if text.contains("tahun") {
+            return None;
+        }
+        let m = raw_val
+            .as_u64()
+            .or_else(|| raw_val.as_str().and_then(|s| s.parse().ok()))?;
+        return (1..=12).contains(&m).then(|| NaiveDate::from_ymd_opt(year, m as u32, 1)).flatten();
+    }
+    if frequency == "TRIWULANAN" || frequency == "TRIWULAN" {
+        let month = if text.contains("iv") || text.contains(" 4") {
+            10
+        } else if text.contains("iii") || text.contains(" 3") {
+            7
+        } else if text.contains("ii") || text.contains(" 2") {
+            4
+        } else if text.contains(" i") || text.contains(" 1") {
+            1
+        } else {
+            return None;
+        };
+        return NaiveDate::from_ymd_opt(year, month, 1);
+    }
+    if parse_indonesian_month(&text).is_some() || text.contains("triwulan") || text.contains("semester") {
+        return None;
+    }
+    NaiveDate::from_ymd_opt(year, 1, 1)
+}
+
+fn select_total_turvar(turvar: &[Value]) -> Option<(String, String)> {
+    if turvar.is_empty() {
+        return Some(("0".into(), "Tidak Ada".into()));
+    }
+    if turvar.len() == 1 {
+        let v = &turvar[0];
+        let val = val_to_key(v.get("val")?);
+        let label = v.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+        return Some((val, label));
+    }
+    for item in turvar {
+        let label = item.get("label").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        if label.contains("jumlah") || label.contains("total") || label.contains("tidak ada") {
+            let val = val_to_key(item.get("val")?);
+            return Some((val, label));
+        }
+    }
+    None
+}
+
+fn val_to_key(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn within_indicator_bounds(spec: &BpsIndicatorSpec, value: f64) -> bool {
+    if !value.is_finite() {
+        return false;
+    }
+    if spec.unit == "persen" {
+        value.abs() <= 100.0
+    } else if spec.unit == "indeks" {
+        value > 0.0 && value < 1000.0
+    } else {
+        value >= 0.0
+    }
+}
+
+/// Pure parser translating one BPS WebAPI variable JSON payload into `DataPoint`s.
+pub fn parse_bps_payload(
+    payload: &Value,
+    dataset: &DatasetDefinition,
+    spec: &BpsIndicatorSpec,
+    safe_url: &str,
+) -> Result<FetchOutcome, CrawlerError> {
+    let Some(obj) = payload.as_object() else {
+        return Err(CrawlerError::SchemaValidation("respons BPS tidak terbaca".into()));
+    };
+    let status = obj.get("status").and_then(Value::as_str).unwrap_or("OK");
+    if !status.eq_ignore_ascii_case("OK") {
+        return Err(CrawlerError::HttpFetch(format!("BPS menjawab status '{status}'")));
+    }
+
+    let mut outcome = FetchOutcome::default();
+    if obj
+        .get("data-availability")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.contains("not-available"))
+    {
+        return Ok(outcome);
+    }
+
+    let vars = obj.get("var").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    if vars.len() != 1 {
+        return Err(CrawlerError::SchemaValidation(format!(
+            "respons BPS harus memuat tepat satu variabel, ada {}",
+            vars.len()
+        )));
+    }
+    let turvars = obj.get("turvar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let Some((turvar_val, _)) = select_total_turvar(turvars) else {
+        outcome.reject("turvar_ambigu");
+        return Ok(outcome);
+    };
+    let Some(datacontent) = obj.get("datacontent").and_then(Value::as_object) else {
+        return Ok(outcome);
+    };
+    let var_val = val_to_key(vars[0].get("val").unwrap_or(&json!(0)));
+    let tahuns = obj.get("tahun").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let turtahuns = obj.get("turtahun").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let vervars = obj.get("vervar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+
+    for th in tahuns {
+        let year_str = th.get("label").map(val_to_key).unwrap_or_default();
+        let Ok(year) = year_str.trim().parse::<i32>() else {
+            outcome.reject("tahun_rusak");
+            continue;
+        };
+        let th_val = val_to_key(th.get("val").unwrap_or(&json!(0)));
+        for tt in turtahuns {
+            let tt_label = tt.get("label").and_then(Value::as_str).unwrap_or("");
+            let default_zero = json!(0);
+            let tt_raw = tt.get("val").unwrap_or(&default_zero);
+            let Some(period) = resolve_bps_period(year, tt_label, tt_raw, spec.frequency) else {
+                continue;
+            };
+            let tt_val = val_to_key(tt_raw);
+            for vv in vervars {
+                let vv_val = val_to_key(vv.get("val").unwrap_or(&json!(0)));
+                let cell_key = format!("{vv_val}{var_val}{turvar_val}{th_val}{tt_val}");
+                let Some(raw_cell) = datacontent.get(&cell_key) else {
+                    continue;
+                };
+                let vv_label = vv.get("label").and_then(Value::as_str).unwrap_or("");
+                let Some(region_code) = bps_region_code(vv_label) else {
+                    outcome.reject("wilayah_tak_terpetakan");
+                    continue;
+                };
+                let parsed_val = match raw_cell {
+                    Value::Number(n) => n.as_f64(),
+                    Value::String(s) => s.trim().parse::<f64>().ok(),
+                    _ => None,
+                };
+                let Some(value) = parsed_val else {
+                    outcome.reject("nilai_bukan_angka");
+                    continue;
+                };
+                if !within_indicator_bounds(spec, value) {
+                    outcome.reject("nilai_di_luar_batas");
+                    continue;
+                }
+                let mut attrs = BTreeMap::new();
+                attrs.insert("var_id".into(), json!(var_val));
+                attrs.insert("label_vervar".into(), json!(vv_label));
+                attrs.insert("turtahun".into(), json!(tt_label));
+                outcome.points.push(DataPoint::fresh(
+                    build_series(dataset, spec, region_code),
+                    period,
+                    value,
+                    safe_url,
+                    attrs,
+                ));
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+#[derive(Clone)]
+pub struct BpsWebApiAdapter {
+    api_key: Option<SecretString>,
+    variables: BTreeMap<String, String>,
+    regions: Vec<String>,
+}
+
+impl std::fmt::Debug for BpsWebApiAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BpsWebApiAdapter")
+            .field("has_api_key", &self.api_key.is_some())
+            .field("variables_count", &self.variables.len())
+            .field("regions_count", &self.regions.len())
+            .finish()
+    }
+}
+
+impl BpsWebApiAdapter {
+    pub fn new(
+        api_key: Option<SecretString>,
+        variables: BTreeMap<String, String>,
+        regions: Option<Vec<String>>,
+    ) -> Self {
+        let regions = regions.unwrap_or_else(|| {
+            let mut v = Vec::with_capacity(2 + REGENCIES.len());
+            v.push("0000".into());
+            v.push(BPS_ACEH_PROVINCE_CODE.into());
+            v.extend(REGENCIES.iter().map(|r| r.code.to_string()));
+            v
+        });
+        Self { api_key, variables, regions }
+    }
+
+    async fn fetch_year_range(
+        &self,
+        dataset: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        start_year: i32,
+        end_year: i32,
+        capture_date: Option<NaiveDate>,
+    ) -> Result<FetchOutcome, CrawlerError> {
+        let mut combined = FetchOutcome::default();
+        let Some(api_key) = &self.api_key else {
+            combined.skipped_reason = Some(
+                "DILEWATI: BPS_API_KEY belum diisi, halaman tabel BPS tidak di-scrape sebagai gantinya; tindakan: isi BPS_API_KEY (daftar di webapi.bps.go.id)"
+                    .into(),
+            );
+            combined.failed_series = self.expected_series(dataset);
+            return Ok(combined);
+        };
+
+        for spec in bps_indicator_specs(&dataset.name) {
+            let domain = if spec.domain_override.is_empty() {
+                BPS_ACEH_DOMAIN
+            } else {
+                spec.domain_override
+            };
+            let var_id = match self
+                .variables
+                .get(spec.key)
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+                .or_else(|| (!spec.fallback_var_id.is_empty()).then_some(spec.fallback_var_id))
+            {
+                Some(v) => v.to_string(),
+                None => {
+                    combined.failed_count += 1;
+                    combined.warnings.push(format!(
+                        "{}: variabel belum dikonfigurasi pada BPS_VARIABEL_JSON",
+                        spec.key
+                    ));
+                    continue;
+                }
+            };
+
+            for year in start_year..=end_year {
+                combined.request_count += 1;
+                let th_id = year - BPS_BASE_YEAR;
+                let url = build_bps_data_url(domain, &var_id, th_id, api_key.expose());
+                let safe_url = strip_bps_key(&url);
+                match client.get_json(&url, &[]).await {
+                    Ok(payload) => match parse_bps_payload(&payload, dataset, spec, &safe_url) {
+                        Ok(parsed) => {
+                            let mut cap_params = BTreeMap::new();
+                            cap_params.insert("domain".into(), json!(domain));
+                            cap_params.insert("var_id".into(), json!(var_id));
+                            cap_params.insert("th".into(), json!(th_id));
+                            cap_params.insert("tahun".into(), json!(year));
+                            combined.raw_captures.push(RawCapture {
+                                source_code: "BPS".into(),
+                                dataset_name: dataset.name.clone(),
+                                endpoint: safe_url,
+                                params: cap_params,
+                                payload,
+                                partition_year: Some(year),
+                                capture_date,
+                            });
+                            for pt in parsed.points {
+                                if pt
+                                    .series
+                                    .regency_code
+                                    .as_deref()
+                                    .is_some_and(|c| self.regions.iter().any(|r| r == c))
+                                {
+                                    combined.points.push(pt);
+                                }
+                            }
+                            for (k, v) in parsed.rejected_counts {
+                                *combined.rejected_counts.entry(k).or_insert(0) += v;
+                            }
+                        }
+                        Err(e) => {
+                            combined.failed_count += 1;
+                            combined.warnings.push(client.redact_secrets(&format!("{} {year}: {e}", spec.key)));
+                        }
+                    },
+                    Err(CrawlerError::RobotsDisallowed(msg)) => {
+                        combined.request_count = combined.request_count.saturating_sub(1);
+                        combined.skipped_reason = Some(format!(
+                            "DILEWATI: robots.txt melarang {}; tindakan: minta izin akses WebAPI ke BPS",
+                            client.redact_secrets(&msg)
+                        ));
+                        return Ok(combined);
+                    }
+                    Err(e @ CrawlerError::Cancelled) => return Err(e),
+                    Err(e) => {
+                        combined.failed_count += 1;
+                        combined.warnings.push(client.redact_secrets(&format!("{} {year}: {e}", spec.key)));
+                    }
+                }
+            }
+        }
+        Ok(combined)
+    }
+}
+
+#[async_trait]
+impl SourceAdapter for BpsWebApiAdapter {
+    fn source_code(&self) -> &'static str {
+        "BPS"
+    }
+
+    fn supports_backfill(&self) -> bool {
+        true
+    }
+
+    fn list_datasets(&self) -> Vec<DatasetDefinition> {
+        bps_datasets()
+    }
+
+    fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
+        let mut out = Vec::new();
+        for spec in bps_indicator_specs(&dataset.name) {
+            for r in spec.regions() {
+                if self.regions.iter().any(|sel| sel == r) {
+                    out.push(build_series(dataset, spec, r));
+                }
+            }
+        }
+        out
+    }
+
+    async fn fetch_daily(
+        &self,
+        dataset: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        target_date: NaiveDate,
+    ) -> Result<Vec<FetchOutcome>, CrawlerError> {
+        Ok(vec![
+            self.fetch_year_range(dataset, client, target_date.year() - 1, target_date.year(), Some(target_date))
+                .await?,
+        ])
+    }
+
+    async fn fetch_backfill(
+        &self,
+        dataset: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        start_date: NaiveDate,
+        end_date: NaiveDate,
+    ) -> Result<Vec<FetchOutcome>, CrawlerError> {
+        Ok(vec![
+            self.fetch_year_range(dataset, client, start_date.year(), end_date.year(), Some(end_date))
+                .await?,
+        ])
+    }
+}

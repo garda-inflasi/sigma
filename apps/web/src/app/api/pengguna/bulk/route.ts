@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { userApi } from "@/lib/bff/api-client";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { jsonResponse, errorResponse } from "@/lib/bff/security-headers";
+import { safeUuid } from "@/lib/validation/owasp";
 
 const ALLOWED_ACTIONS = [
   "aktifkan",
@@ -26,6 +27,9 @@ export async function POST(request: NextRequest) {
     }
     if (!Array.isArray(ids) || ids.length === 0) {
       return errorResponse("Tidak ada pengguna yang dipilih.", 400);
+    }
+    if (ids.length > 200 || !ids.every((id) => typeof id === "string" && safeUuid.safeParse(id).success)) {
+      return errorResponse("Daftar ID pengguna tidak valid (maksimal 200 UUID).", 400);
     }
 
     const result = await userApi.bulk(session.accessToken, {

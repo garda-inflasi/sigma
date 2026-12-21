@@ -1,0 +1,15 @@
+[package]
+name = "ml-post"
+description = "Anomaly detection (robust Z + IsolationForest), XAI (TreeSHAP/decomposition), and EWS signal builder (M4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ml-domain = { path = "../ml-domain" }
+serde.workspace = true

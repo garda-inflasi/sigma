@@ -1,0 +1,73 @@
+{
+  "end_ts": "2026-06-30",
+  "folds": [
+    [
+      "2026-01-31",
+      "2026-02-07",
+      "2026-02-14",
+      "2026-02-21"
+    ],
+    [
+      "2026-03-02",
+      "2026-03-09",
+      "2026-03-16",
+      "2026-03-23"
+    ],
+    [
+      "2026-04-01",
+      "2026-04-08",
+      "2026-04-15",
+      "2026-04-22"
+    ],
+    [
+      "2026-05-01",
+      "2026-05-08",
+      "2026-05-15",
+      "2026-05-22"
+    ],
+    [
+      "2026-05-31",
+      "2026-06-07",
+      "2026-06-14",
+      "2026-06-21"
+    ]
+  ],
+  "severity_cases": [
+    {
+      "z": 3.6,
+      "dev_pct": 26.0,
+      "is_if_outlier": false,
+      "expected": "KRITIS"
+    },
+    {
+      "z": 6.1,
+      "dev_pct": 16.0,
+      "is_if_outlier": false,
+      "expected": "KRITIS"
+    },
+    {
+      "z": 3.6,
+      "dev_pct": 12.0,
+      "is_if_outlier": false,
+      "expected": "SIAGA"
+    },
+    {
+      "z": 2.6,
+      "dev_pct": 6.0,
+      "is_if_outlier": false,
+      "expected": "WASPADA"
+    },
+    {
+      "z": 2.1,
+      "dev_pct": 5.5,
+      "is_if_outlier": true,
+      "expected": "WASPADA"
+    },
+    {
+      "z": 1.5,
+      "dev_pct": 2.0,
+      "is_if_outlier": false,
+      "expected": null
+    }
+  ]
+}

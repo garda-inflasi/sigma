@@ -1,0 +1,154 @@
+{
+  "version": "0.2.0",
+  "horizons": [
+    7,
+    14,
+    30
+  ],
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "lags": [
+    1,
+    3,
+    7,
+    14,
+    30
+  ],
+  "field_status_weights": {
+    "DIPUBLIKASI": 1.0,
+    "DIVALIDASI": 0.8,
+    "DIAJUKAN": 0.3
+  },
+  "official_price_sources": [
+    "PIHPS",
+    "SP2KP",
+    "BAPANAS"
+  ],
+  "weather_availability_lag_days": 2,
+  "release_lag_days": {
+    "HARIAN": 1,
+    "BULANAN": 35,
+    "TRIWULANAN": 60,
+    "TAHUNAN": 120
+  },
+  "min_points": {
+    "forecast": 8,
+    "holt_winters": 30,
+    "sarimax": 90,
+    "global": 90,
+    "gnn": 180
+  },
+  "staleness_days": {
+    "train_row": 7,
+    "label": 3,
+    "inference": 14,
+    "forecast": 45
+  },
+  "walk_forward": {
+    "min_baseline_margin": 0.05,
+    "n_selection_folds": 4,
+    "n_holdout_folds": 1,
+    "min_selection_folds": 2,
+    "selection_step_days": 30,
+    "n_origins_per_fold": 4,
+    "origin_step_days": 7
+  },
+  "classification": {
+    "min_official_months": 24,
+    "min_aux_rows": 30,
+    "index_horizon_days": 30,
+    "official_embargo_days": 31,
+    "min_roc_auc_eligible": 0.6,
+    "pressure_threshold": 60.0,
+    "surplus_threshold": 40.0
+  },
+  "model_specs": {
+    "default_boosting": {
+      "n_estimators": 200,
+      "learning_rate": 0.04,
+      "num_leaves": 31,
+      "min_child_samples": 30
+    },
+    "boosting_grid": [
+      {
+        "n_estimators": 120,
+        "learning_rate": 0.06,
+        "num_leaves": 15,
+        "min_child_samples": 40
+      },
+      {
+        "n_estimators": 200,
+        "learning_rate": 0.04,
+        "num_leaves": 31,
+        "min_child_samples": 30
+      },
+      {
+        "n_estimators": 300,
+        "learning_rate": 0.03,
+        "num_leaves": 63,
+        "min_child_samples": 20
+      }
+    ],
+    "ridge_alphas": [
+      0.1,
+      1.0,
+      10.0
+    ],
+    "rf_defaults": {
+      "n_estimators": 150,
+      "max_depth": 10,
+      "min_samples_leaf": 10
+    },
+    "kmeans_range": [
+      2,
+      3,
+      4
+    ]
+  },
+  "enums": {
+    "model_family": [
+      "naive",
+      "seasonal_naive",
+      "holt_winters",
+      "sarimax",
+      "ridge_quantile",
+      "random_forest_quantile",
+      "lightgbm_quantile",
+      "hgb_quantile",
+      "pytorch_gnn",
+      "logistic_regression",
+      "random_forest_classifier",
+      "kmeans"
+    ],
+    "boosting_backend": [
+      "lightgbm",
+      "hist_gradient_boosting"
+    ],
+    "task_type": [
+      "forecasting",
+      "classification",
+      "clustering"
+    ],
+    "cycle_status": [
+      "BERJALAN",
+      "BERHASIL",
+      "SEBAGIAN",
+      "GAGAL"
+    ],
+    "severity_level": [
+      "KRITIS",
+      "SIAGA",
+      "WASPADA",
+      "INFO"
+    ],
+    "eligibility_status": [
+      "ELIGIBLE",
+      "BELOW_AUC",
+      "WORSE_THAN_BASELINE",
+      "INSUFFICIENT_FOLDS"
+    ]
+  }
+}

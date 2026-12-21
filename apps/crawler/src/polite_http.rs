@@ -1,0 +1,513 @@
+//! Polite async HTTP client (`reqwest` + `rustls`) enforcing:
+//! - SSRF guard (blocks non-HTTP(S), loopback, RFC1918 private, link-local, metadata `169.254.169.254`)
+//! - `robots.txt` parsing & TTL caching per origin
+//! - Per-host minimum interval throttling (incl. BMKG 1100 ms floor)
+//! - Exponential backoff retry + jitter for 429/5xx/transient transport errors
+//! - 3-state per-host circuit breaker (`Closed` / `Open` / `HalfOpen`)
+//! - `CancellationToken` graceful cancellation
+//! - Secret redaction (`key=`, `api_key=`, `token=`, `/key/<secret>`, plus registered secrets)
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use crawler_core::domain::{CrawlerError, HttpTransport};
+use rand::Rng;
+use reqwest::Client;
+use serde_json::Value;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+use url::Url;
+
+const ROBOTS_CACHE_TTL: Duration = Duration::from_secs(3600);
+const CIRCUIT_FAILURE_THRESHOLD: u32 = 3;
+const CIRCUIT_OPEN_DURATION: Duration = Duration::from_secs(30);
+
+fn min_host_delay_ms(host: &str) -> u64 {
+    if host.eq_ignore_ascii_case("api.bmkg.go.id") {
+        1100
+    } else {
+        0
+    }
+}
+
+/// Mask registered secrets plus common query/path credential parameters.
+pub fn redact_secrets(text: &str, secrets: &[String]) -> String {
+    let mut cleaned = mask_param_values(text);
+    for secret in secrets {
+        if !secret.is_empty() {
+            cleaned = cleaned.replace(secret, "***");
+        }
+    }
+    cleaned
+}
+
+fn mask_param_values(input: &str) -> String {
+    let mut s = input.to_string();
+    for needle in ["key=", "api_key=", "token="] {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s.as_str();
+        while let Some(pos) = rest.to_ascii_lowercase().find(needle) {
+            let end_prefix = pos + needle.len();
+            out.push_str(&rest[..end_prefix]);
+            let after = &rest[end_prefix..];
+            let val_len = after
+                .find(|c: char| c == '&' || c.is_whitespace() || c == '"')
+                .unwrap_or(after.len());
+            out.push_str("***");
+            rest = &after[val_len..];
+        }
+        out.push_str(rest);
+        s = out;
+    }
+    // Mask BPS path segment `/key/<secret>`
+    let needle = "/key/";
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(pos) = rest.to_ascii_lowercase().find(needle) {
+        let end_prefix = pos + needle.len();
+        out.push_str(&rest[..end_prefix]);
+        let after = &rest[end_prefix..];
+        let val_len = after
+            .find(|c: char| c == '/' || c == '?' || c.is_whitespace() || c == '"')
+            .unwrap_or(after.len());
+        out.push_str("***");
+        rest = &after[val_len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Reject URLs targeting non-HTTP(S) schemes, loopback, RFC1918 private, link-local,
+/// cloud metadata (`169.254.169.254`), or IPv6 ULA/loopback.
+pub fn validate_outbound_url(raw: &str, allow_private_for_test: bool) -> Result<Url, CrawlerError> {
+    let url = Url::parse(raw).map_err(|e| CrawlerError::HttpFetch(format!("URL tidak valid: {e}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(CrawlerError::SsrfBlocked(format!("skema '{}'", url.scheme())));
+    }
+    let Some(host) = url.host_str() else {
+        return Err(CrawlerError::SsrfBlocked("host kosong".into()));
+    };
+    if allow_private_for_test {
+        return Ok(url);
+    }
+    let lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower == "metadata.google.internal"
+    {
+        return Err(CrawlerError::SsrfBlocked(host.to_string()));
+    }
+    if let Ok(ip) = lower.parse::<IpAddr>() {
+        let blocked = match ip {
+            IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+            }
+            IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+        if blocked {
+            return Err(CrawlerError::SsrfBlocked(host.to_string()));
+        }
+    }
+    Ok(url)
+}
+
+/// Evaluates Allow/Disallow directives matched by User-Agent using longest-prefix precedence.
+#[derive(Debug, Clone, Default)]
+pub struct RobotsPolicy {
+    pub rules: Vec<(bool, String)>,
+}
+
+impl RobotsPolicy {
+    pub fn is_allowed(&self, path_and_query: &str) -> bool {
+        let mut best_len: Option<usize> = None;
+        let mut allowed = true;
+        for (is_allow, pattern) in &self.rules {
+            if pattern.is_empty() {
+                continue;
+            }
+            if path_and_query.starts_with(pattern)
+                && best_len.is_none_or(|b| pattern.len() > b)
+            {
+                best_len = Some(pattern.len());
+                allowed = *is_allow;
+            }
+        }
+        allowed
+    }
+}
+
+type RobotsGroup = (Vec<String>, Vec<(bool, String)>);
+
+pub fn parse_robots(content: &str, user_agent: &str) -> RobotsPolicy {
+    let mut groups: Vec<RobotsGroup> = Vec::new();
+    let mut agents: Vec<String> = Vec::new();
+    let mut rules: Vec<(bool, String)> = Vec::new();
+    let mut saw_rule = false;
+
+    for raw_line in content.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        let Some((directive, value)) = line.split_once(':') else {
+            continue;
+        };
+        let d = directive.trim().to_ascii_lowercase();
+        let v = value.trim();
+        if d == "user-agent" {
+            if saw_rule && !agents.is_empty() {
+                groups.push((std::mem::take(&mut agents), std::mem::take(&mut rules)));
+                saw_rule = false;
+            }
+            agents.push(v.to_ascii_lowercase());
+        } else if matches!(d.as_str(), "allow" | "disallow") && !agents.is_empty() {
+            saw_rule = true;
+            rules.push((d == "allow", v.to_string()));
+        }
+    }
+    if !agents.is_empty() {
+        groups.push((agents, rules));
+    }
+
+    let base = user_agent.trim().to_ascii_lowercase();
+    let product = base
+        .split(['/', ' '])
+        .next()
+        .unwrap_or("")
+        .to_string();
+
+    let mut specific = Vec::new();
+    let mut wildcard = Vec::new();
+    for (g_agents, g_rules) in groups {
+        if g_agents.iter().any(|a| *a == base || (!product.is_empty() && *a == product)) {
+            specific.extend(g_rules);
+        } else if g_agents.iter().any(|a| a == "*") {
+            wildcard.extend(g_rules);
+        }
+    }
+    RobotsPolicy {
+        rules: if !specific.is_empty() { specific } else { wildcard },
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CircuitState {
+    failures: u32,
+    opened_until: Option<Instant>,
+}
+
+impl CircuitState {
+    fn new() -> Self {
+        Self { failures: 0, opened_until: None }
+    }
+
+    fn check(&mut self, host: &str) -> Result<(), CrawlerError> {
+        if let Some(until) = self.opened_until {
+            if Instant::now() < until {
+                return Err(CrawlerError::CircuitOpen(host.to_string()));
+            }
+            // Half-open probe allowed
+            self.opened_until = None;
+        }
+        Ok(())
+    }
+
+    fn record_success(&mut self) {
+        self.failures = 0;
+        self.opened_until = None;
+    }
+
+    fn record_failure(&mut self, open_duration: Duration) {
+        self.failures += 1;
+        if self.failures >= CIRCUIT_FAILURE_THRESHOLD {
+            self.opened_until = Some(Instant::now() + open_duration);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PoliteHttpConfig {
+    pub user_agent: String,
+    pub delay_ms: u64,
+    pub max_attempts: u32,
+    pub timeout: Duration,
+    pub respect_robots_txt: bool,
+    pub allow_private_for_test: bool,
+    pub circuit_open_duration: Duration,
+    pub secrets: Vec<String>,
+}
+
+impl PoliteHttpConfig {
+    pub fn production(user_agent: String, delay_ms: u64, secrets: Vec<String>) -> Self {
+        Self {
+            user_agent,
+            delay_ms,
+            max_attempts: 3,
+            timeout: Duration::from_secs(25),
+            respect_robots_txt: true,
+            allow_private_for_test: false,
+            circuit_open_duration: CIRCUIT_OPEN_DURATION,
+            secrets,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PoliteHttpClient {
+    http: Client,
+    cfg: Arc<PoliteHttpConfig>,
+    cancel: CancellationToken,
+    last_req: Arc<Mutex<HashMap<String, Instant>>>,
+    robots_cache: Arc<Mutex<HashMap<String, (Instant, RobotsPolicy)>>>,
+    circuits: Arc<Mutex<HashMap<String, CircuitState>>>,
+}
+
+impl std::fmt::Debug for PoliteHttpClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PoliteHttpClient")
+            .field("user_agent", &self.cfg.user_agent)
+            .field("delay_ms", &self.cfg.delay_ms)
+            .field("max_attempts", &self.cfg.max_attempts)
+            .field("respect_robots_txt", &self.cfg.respect_robots_txt)
+            .finish()
+    }
+}
+
+impl PoliteHttpClient {
+    pub fn new(cfg: PoliteHttpConfig, cancel: CancellationToken) -> Result<Self, CrawlerError> {
+        let http = Client::builder()
+            .user_agent(cfg.user_agent.clone())
+            .timeout(cfg.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| CrawlerError::Config(format!("gagal init reqwest client: {e}")))?;
+
+        Ok(Self {
+            http,
+            cfg: Arc::new(cfg),
+            cancel,
+            last_req: Arc::new(Mutex::new(HashMap::new())),
+            robots_cache: Arc::new(Mutex::new(HashMap::new())),
+            circuits: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+
+    async fn throttle_host(&self, host: &str) -> Result<(), CrawlerError> {
+        let delay_ms = self.cfg.delay_ms.max(min_host_delay_ms(host));
+        if delay_ms == 0 {
+            return Ok(());
+        }
+        let wait = {
+            let mut map = self.last_req.lock().await;
+            let now = Instant::now();
+            let wait = map
+                .get(host)
+                .and_then(|last| Duration::from_millis(delay_ms).checked_sub(now.saturating_duration_since(*last)));
+            map.insert(host.to_string(), now + wait.unwrap_or(Duration::ZERO));
+            wait
+        };
+        if let Some(d) = wait {
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err(CrawlerError::Cancelled),
+                _ = tokio::time::sleep(d) => {}
+            }
+        }
+        Ok(())
+    }
+
+    async fn get_robots_policy(&self, url: &Url) -> Result<RobotsPolicy, CrawlerError> {
+        if !self.cfg.respect_robots_txt {
+            return Ok(RobotsPolicy::default());
+        }
+        let origin = url.origin().ascii_serialization();
+        {
+            let cache = self.robots_cache.lock().await;
+            if let Some((fetched_at, policy)) = cache.get(&origin)
+                && fetched_at.elapsed() < ROBOTS_CACHE_TTL
+            {
+                return Ok(policy.clone());
+            }
+        }
+        let robots_url = format!("{origin}/robots.txt");
+        let parsed_robots = validate_outbound_url(&robots_url, self.cfg.allow_private_for_test)?;
+        let host = parsed_robots.host_str().unwrap_or("").to_string();
+        self.throttle_host(&host).await?;
+        let resp = self
+            .http
+            .get(parsed_robots)
+            .send()
+            .await
+            .map_err(|e| CrawlerError::TransientFetch(self.redact_secrets(&format!("robots.txt {origin}: {e}"))))?;
+        let status = resp.status().as_u16();
+        if status >= 500 || status == 429 {
+            return Err(CrawlerError::TransientFetch(format!(
+                "robots.txt {origin} HTTP {status}"
+            )));
+        }
+        let policy = if status == 200 {
+            let body = resp.text().await.unwrap_or_default();
+            parse_robots(&body, &self.cfg.user_agent)
+        } else {
+            RobotsPolicy::default()
+        };
+        self.robots_cache
+            .lock()
+            .await
+            .insert(origin, (Instant::now(), policy.clone()));
+        Ok(policy)
+    }
+
+    async fn send_get(&self, raw_url: &str, params: &[(&str, String)]) -> Result<reqwest::Response, CrawlerError> {
+        let mut url = validate_outbound_url(raw_url, self.cfg.allow_private_for_test)?;
+        if !params.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (k, v) in params {
+                pairs.append_pair(k, v);
+            }
+        }
+        let host = url.host_str().unwrap_or("").to_string();
+
+        {
+            let mut circuits = self.circuits.lock().await;
+            circuits
+                .entry(host.clone())
+                .or_insert_with(CircuitState::new)
+                .check(&host)?;
+        }
+
+        let policy = self.get_robots_policy(&url).await?;
+        let path_and_query = match url.query() {
+            Some(q) => format!("{}?{q}", url.path()),
+            None => url.path().to_string(),
+        };
+        if !policy.is_allowed(&path_and_query) {
+            return Err(CrawlerError::RobotsDisallowed(
+                self.redact_secrets(url.as_str()),
+            ));
+        }
+
+        let attempts = self.cfg.max_attempts.max(1);
+        for attempt in 1..=attempts {
+            if self.cancel.is_cancelled() {
+                return Err(CrawlerError::Cancelled);
+            }
+            self.throttle_host(&host).await?;
+            match self.http.get(url.clone()).send().await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    if status == 429 || status >= 500 {
+                        let retry_after = resp
+                            .headers()
+                            .get("retry-after")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|s| s.trim().parse::<u64>().ok())
+                            .map(|s| Duration::from_secs(s.min(60)));
+                        self.circuits
+                            .lock()
+                            .await
+                            .entry(host.clone())
+                            .or_insert_with(CircuitState::new)
+                            .record_failure(self.cfg.circuit_open_duration);
+                        let msg = format!(
+                            "HTTP {status} dari {}",
+                            self.redact_secrets(url.as_str())
+                        );
+                        if attempt >= attempts {
+                            return Err(CrawlerError::TransientFetch(msg));
+                        }
+                        let jitter_ms = rand::rng().random_range(50..=350);
+                        let backoff = retry_after.unwrap_or_else(|| {
+                            Duration::from_secs((1u64 << (attempt - 1).min(5)).min(30))
+                                + Duration::from_millis(jitter_ms)
+                        });
+                        tokio::select! {
+                            _ = self.cancel.cancelled() => return Err(CrawlerError::Cancelled),
+                            _ = tokio::time::sleep(backoff) => {}
+                        }
+                        continue;
+                    }
+                    self.circuits
+                        .lock()
+                        .await
+                        .entry(host.clone())
+                        .or_insert_with(CircuitState::new)
+                        .record_success();
+                    if resp.status().is_redirection() || status >= 400 {
+                        return Err(CrawlerError::HttpFetch(format!(
+                            "HTTP {status} dari {}",
+                            self.redact_secrets(url.as_str())
+                        )));
+                    }
+                    return Ok(resp);
+                }
+                Err(e) => {
+                    self.circuits
+                        .lock()
+                        .await
+                        .entry(host.clone())
+                        .or_insert_with(CircuitState::new)
+                        .record_failure(self.cfg.circuit_open_duration);
+                    let safe_err = self.redact_secrets(&e.to_string());
+                    if attempt >= attempts {
+                        return Err(CrawlerError::TransientFetch(format!(
+                            "gagal HTTP ke {}: {safe_err}",
+                            self.redact_secrets(raw_url)
+                        )));
+                    }
+                    let jitter_ms = rand::rng().random_range(50..=350);
+                    let backoff = Duration::from_secs((1u64 << (attempt - 1).min(5)).min(30))
+                        + Duration::from_millis(jitter_ms);
+                    tokio::select! {
+                        _ = self.cancel.cancelled() => return Err(CrawlerError::Cancelled),
+                        _ = tokio::time::sleep(backoff) => {}
+                    }
+                }
+            }
+        }
+        Err(CrawlerError::TransientFetch(format!(
+            "retry habis untuk {}",
+            self.redact_secrets(raw_url)
+        )))
+    }
+}
+
+#[async_trait]
+impl HttpTransport for PoliteHttpClient {
+    async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError> {
+        let resp = self.send_get(url, params).await?;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))?;
+        serde_json::from_str(&text).map_err(|_| {
+            CrawlerError::SchemaValidation(format!(
+                "respons bukan JSON sah dari {}",
+                self.redact_secrets(url)
+            ))
+        })
+    }
+
+    async fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String, CrawlerError> {
+        let resp = self.send_get(url, params).await?;
+        resp.text()
+            .await
+            .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))
+    }
+
+    fn redact_secrets(&self, text: &str) -> String {
+        redact_secrets(text, &self.cfg.secrets)
+    }
+}

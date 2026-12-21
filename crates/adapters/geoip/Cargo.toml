@@ -1,0 +1,16 @@
+[package]
+name = "geoip"
+description = "MaxMind MMDB GeoIP lookup (graceful fallback) and User-Agent parser for session tracking."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+maxminddb = "0.24"
+serde.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

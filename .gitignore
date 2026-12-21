@@ -77,3 +77,6 @@ mlruns/
 # === Playwright (apps/web) ===
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Rust build artifacts
+/target

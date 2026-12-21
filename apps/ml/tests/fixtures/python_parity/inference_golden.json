@@ -1,0 +1,1879 @@
+{
+  "input_points": [
+    {
+      "tanggal": "2025-05-01",
+      "nilai": 40082.5
+    },
+    {
+      "tanggal": "2025-05-02",
+      "nilai": 39845.51
+    },
+    {
+      "tanggal": "2025-05-03",
+      "nilai": 39738.52
+    },
+    {
+      "tanggal": "2025-05-04",
+      "nilai": 39604.59
+    },
+    {
+      "tanggal": "2025-05-05",
+      "nilai": 39737.56
+    },
+    {
+      "tanggal": "2025-05-06",
+      "nilai": 40639.44
+    },
+    {
+      "tanggal": "2025-05-07",
+      "nilai": 40853.37
+    },
+    {
+      "tanggal": "2025-05-08",
+      "nilai": 39848.58
+    },
+    {
+      "tanggal": "2025-05-09",
+      "nilai": 39817.98
+    },
+    {
+      "tanggal": "2025-05-10",
+      "nilai": 39583.48
+    },
+    {
+      "tanggal": "2025-05-11",
+      "nilai": 39447.17
+    },
+    {
+      "tanggal": "2025-05-12",
+      "nilai": 39459.95
+    },
+    {
+      "tanggal": "2025-05-13",
+      "nilai": 40023.75
+    },
+    {
+      "tanggal": "2025-05-14",
+      "nilai": 39877.15
+    },
+    {
+      "tanggal": "2025-05-15",
+      "nilai": 39165.09
+    },
+    {
+      "tanggal": "2025-05-16",
+      "nilai": 39198.46
+    },
+    {
+      "tanggal": "2025-05-17",
+      "nilai": 39063.09
+    },
+    {
+      "tanggal": "2025-05-18",
+      "nilai": 39119.5
+    },
+    {
+      "tanggal": "2025-05-19",
+      "nilai": 39290.41
+    },
+    {
+      "tanggal": "2025-05-20",
+      "nilai": 39843.79
+    },
+    {
+      "tanggal": "2025-05-21",
+      "nilai": 40012.81
+    },
+    {
+      "tanggal": "2025-05-22",
+      "nilai": 39325.85
+    },
+    {
+      "tanggal": "2025-05-23",
+      "nilai": 39252.78
+    },
+    {
+      "tanggal": "2025-05-24",
+      "nilai": 39083.63
+    },
+    {
+      "tanggal": "2025-05-25",
+      "nilai": 39331.38
+    },
+    {
+      "tanggal": "2025-05-26",
+      "nilai": 39256.41
+    },
+    {
+      "tanggal": "2025-05-27",
+      "nilai": 39854.63
+    },
+    {
+      "tanggal": "2025-05-28",
+      "nilai": 39654.93
+    },
+    {
+      "tanggal": "2025-05-29",
+      "nilai": 39045.62
+    },
+    {
+      "tanggal": "2025-05-30",
+      "nilai": 39109.56
+    },
+    {
+      "tanggal": "2025-05-31",
+      "nilai": 39279.27
+    },
+    {
+      "tanggal": "2025-06-01",
+      "nilai": 39408.73
+    },
+    {
+      "tanggal": "2025-06-02",
+      "nilai": 39437.57
+    },
+    {
+      "tanggal": "2025-06-03",
+      "nilai": 40493.59
+    },
+    {
+      "tanggal": "2025-06-04",
+      "nilai": 40440.42
+    },
+    {
+      "tanggal": "2025-06-05",
+      "nilai": 39677.49
+    },
+    {
+      "tanggal": "2025-06-06",
+      "nilai": 39858.78
+    },
+    {
+      "tanggal": "2025-06-07",
+      "nilai": 39930.41
+    },
+    {
+      "tanggal": "2025-06-08",
+      "nilai": 40128.49
+    },
+    {
+      "tanggal": "2025-06-09",
+      "nilai": 40178.72
+    },
+    {
+      "tanggal": "2025-06-10",
+      "nilai": 41095.09
+    },
+    {
+      "tanggal": "2025-06-11",
+      "nilai": 40868.92
+    },
+    {
+      "tanggal": "2025-06-12",
+      "nilai": 39937.43
+    },
+    {
+      "tanggal": "2025-06-13",
+      "nilai": 39837.91
+    },
+    {
+      "tanggal": "2025-06-14",
+      "nilai": 39629.4
+    },
+    {
+      "tanggal": "2025-06-15",
+      "nilai": 39500.45
+    },
+    {
+      "tanggal": "2025-06-16",
+      "nilai": 39302.98
+    },
+    {
+      "tanggal": "2025-06-17",
+      "nilai": 39997.52
+    },
+    {
+      "tanggal": "2025-06-18",
+      "nilai": 40078.08
+    },
+    {
+      "tanggal": "2025-06-19",
+      "nilai": 39217.79
+    },
+    {
+      "tanggal": "2025-06-20",
+      "nilai": 39160.28
+    },
+    {
+      "tanggal": "2025-06-21",
+      "nilai": 39019.23
+    },
+    {
+      "tanggal": "2025-06-22",
+      "nilai": 38908.06
+    },
+    {
+      "tanggal": "2025-06-23",
+      "nilai": 39145.12
+    },
+    {
+      "tanggal": "2025-06-24",
+      "nilai": 40032.1
+    },
+    {
+      "tanggal": "2025-06-25",
+      "nilai": 40098.84
+    },
+    {
+      "tanggal": "2025-06-26",
+      "nilai": 39137.84
+    },
+    {
+      "tanggal": "2025-06-27",
+      "nilai": 39266.98
+    },
+    {
+      "tanggal": "2025-06-28",
+      "nilai": 39101.95
+    },
+    {
+      "tanggal": "2025-06-29",
+      "nilai": 39049.27
+    },
+    {
+      "tanggal": "2025-06-30",
+      "nilai": 39313.82
+    },
+    {
+      "tanggal": "2025-07-01",
+      "nilai": 40196.62
+    },
+    {
+      "tanggal": "2025-07-02",
+      "nilai": 40236.23
+    },
+    {
+      "tanggal": "2025-07-03",
+      "nilai": 39542.23
+    },
+    {
+      "tanggal": "2025-07-04",
+      "nilai": 39730.52
+    },
+    {
+      "tanggal": "2025-07-05",
+      "nilai": 39884.04
+    },
+    {
+      "tanggal": "2025-07-06",
+      "nilai": 39753.14
+    },
+    {
+      "tanggal": "2025-07-07",
+      "nilai": 39519.83
+    },
+    {
+      "tanggal": "2025-07-08",
+      "nilai": 40233.87
+    },
+    {
+      "tanggal": "2025-07-09",
+      "nilai": 40123.09
+    },
+    {
+      "tanggal": "2025-07-10",
+      "nilai": 39182.81
+    },
+    {
+      "tanggal": "2025-07-11",
+      "nilai": 39423.12
+    },
+    {
+      "tanggal": "2025-07-12",
+      "nilai": 39628.83
+    },
+    {
+      "tanggal": "2025-07-13",
+      "nilai": 39542.46
+    },
+    {
+      "tanggal": "2025-07-14",
+      "nilai": 39633.29
+    },
+    {
+      "tanggal": "2025-07-15",
+      "nilai": 40389.02
+    },
+    {
+      "tanggal": "2025-07-16",
+      "nilai": 40614.58
+    },
+    {
+      "tanggal": "2025-07-17",
+      "nilai": 39803.19
+    },
+    {
+      "tanggal": "2025-07-18",
+      "nilai": 39690.92
+    },
+    {
+      "tanggal": "2025-07-19",
+      "nilai": 39569.17
+    },
+    {
+      "tanggal": "2025-07-20",
+      "nilai": 39611.08
+    },
+    {
+      "tanggal": "2025-07-21",
+      "nilai": 39497.71
+    },
+    {
+      "tanggal": "2025-07-22",
+      "nilai": 40351.69
+    },
+    {
+      "tanggal": "2025-07-23",
+      "nilai": 40568.56
+    },
+    {
+      "tanggal": "2025-07-24",
+      "nilai": 39726.25
+    },
+    {
+      "tanggal": "2025-07-25",
+      "nilai": 39590.29
+    },
+    {
+      "tanggal": "2025-07-26",
+      "nilai": 39859.01
+    },
+    {
+      "tanggal": "2025-07-27",
+      "nilai": 39873.97
+    },
+    {
+      "tanggal": "2025-07-28",
+      "nilai": 39671.24
+    },
+    {
+      "tanggal": "2025-07-29",
+      "nilai": 40245.74
+    },
+    {
+      "tanggal": "2025-07-30",
+      "nilai": 40052.76
+    },
+    {
+      "tanggal": "2025-07-31",
+      "nilai": 39329.03
+    },
+    {
+      "tanggal": "2025-08-01",
+      "nilai": 39490.91
+    },
+    {
+      "tanggal": "2025-08-02",
+      "nilai": 39460.44
+    },
+    {
+      "tanggal": "2025-08-03",
+      "nilai": 39243.47
+    },
+    {
+      "tanggal": "2025-08-04",
+      "nilai": 39191.91
+    },
+    {
+      "tanggal": "2025-08-05",
+      "nilai": 40259.89
+    },
+    {
+      "tanggal": "2025-08-06",
+      "nilai": 40285.03
+    },
+    {
+      "tanggal": "2025-08-07",
+      "nilai": 39740.0
+    },
+    {
+      "tanggal": "2025-08-08",
+      "nilai": 39937.6
+    },
+    {
+      "tanggal": "2025-08-09",
+      "nilai": 39693.57
+    },
+    {
+      "tanggal": "2025-08-10",
+      "nilai": 39818.35
+    },
+    {
+      "tanggal": "2025-08-11",
+      "nilai": 39922.84
+    },
+    {
+      "tanggal": "2025-08-12",
+      "nilai": 40752.06
+    },
+    {
+      "tanggal": "2025-08-13",
+      "nilai": 40640.81
+    },
+    {
+      "tanggal": "2025-08-14",
+      "nilai": 39924.11
+    },
+    {
+      "tanggal": "2025-08-15",
+      "nilai": 39732.12
+    },
+    {
+      "tanggal": "2025-08-16",
+      "nilai": 39708.19
+    },
+    {
+      "tanggal": "2025-08-17",
+      "nilai": 39694.13
+    },
+    {
+      "tanggal": "2025-08-18",
+      "nilai": 39940.11
+    },
+    {
+      "tanggal": "2025-08-19",
+      "nilai": 40945.56
+    },
+    {
+      "tanggal": "2025-08-20",
+      "nilai": 40832.52
+    },
+    {
+      "tanggal": "2025-08-21",
+      "nilai": 40042.83
+    },
+    {
+      "tanggal": "2025-08-22",
+      "nilai": 39885.72
+    },
+    {
+      "tanggal": "2025-08-23",
+      "nilai": 40110.29
+    },
+    {
+      "tanggal": "2025-08-24",
+      "nilai": 40312.96
+    },
+    {
+      "tanggal": "2025-08-25",
+      "nilai": 40218.15
+    },
+    {
+      "tanggal": "2025-08-26",
+      "nilai": 41100.41
+    },
+    {
+      "tanggal": "2025-08-27",
+      "nilai": 41167.07
+    },
+    {
+      "tanggal": "2025-08-28",
+      "nilai": 40196.55
+    },
+    {
+      "tanggal": "2025-08-29",
+      "nilai": 40343.05
+    },
+    {
+      "tanggal": "2025-08-30",
+      "nilai": 40373.53
+    },
+    {
+      "tanggal": "2025-08-31",
+      "nilai": 40528.42
+    },
+    {
+      "tanggal": "2025-09-01",
+      "nilai": 40554.2
+    },
+    {
+      "tanggal": "2025-09-02",
+      "nilai": 41104.5
+    },
+    {
+      "tanggal": "2025-09-03",
+      "nilai": 41023.06
+    },
+    {
+      "tanggal": "2025-09-04",
+      "nilai": 39983.19
+    },
+    {
+      "tanggal": "2025-09-05",
+      "nilai": 40216.32
+    },
+    {
+      "tanggal": "2025-09-06",
+      "nilai": 40423.25
+    },
+    {
+      "tanggal": "2025-09-07",
+      "nilai": 40605.72
+    },
+    {
+      "tanggal": "2025-09-08",
+      "nilai": 40515.63
+    },
+    {
+      "tanggal": "2025-09-09",
+      "nilai": 41095.75
+    },
+    {
+      "tanggal": "2025-09-10",
+      "nilai": 41302.31
+    },
+    {
+      "tanggal": "2025-09-11",
+      "nilai": 40744.73
+    },
+    {
+      "tanggal": "2025-09-12",
+      "nilai": 40539.27
+    },
+    {
+      "tanggal": "2025-09-13",
+      "nilai": 40541.98
+    },
+    {
+      "tanggal": "2025-09-14",
+      "nilai": 40327.97
+    },
+    {
+      "tanggal": "2025-09-15",
+      "nilai": 40473.48
+    },
+    {
+      "tanggal": "2025-09-16",
+      "nilai": 41421.72
+    },
+    {
+      "tanggal": "2025-09-17",
+      "nilai": 41238.48
+    },
+    {
+      "tanggal": "2025-09-18",
+      "nilai": 40435.63
+    },
+    {
+      "tanggal": "2025-09-19",
+      "nilai": 40471.53
+    },
+    {
+      "tanggal": "2025-09-20",
+      "nilai": 40359.36
+    },
+    {
+      "tanggal": "2025-09-21",
+      "nilai": 40563.02
+    },
+    {
+      "tanggal": "2025-09-22",
+      "nilai": 40533.05
+    },
+    {
+      "tanggal": "2025-09-23",
+      "nilai": 41193.19
+    },
+    {
+      "tanggal": "2025-09-24",
+      "nilai": 41223.62
+    },
+    {
+      "tanggal": "2025-09-25",
+      "nilai": 40553.19
+    },
+    {
+      "tanggal": "2025-09-26",
+      "nilai": 40407.78
+    },
+    {
+      "tanggal": "2025-09-27",
+      "nilai": 40319.88
+    },
+    {
+      "tanggal": "2025-09-28",
+      "nilai": 40587.35
+    },
+    {
+      "tanggal": "2025-09-29",
+      "nilai": 40675.29
+    },
+    {
+      "tanggal": "2025-09-30",
+      "nilai": 41453.1
+    },
+    {
+      "tanggal": "2025-10-01",
+      "nilai": 41472.24
+    },
+    {
+      "tanggal": "2025-10-02",
+      "nilai": 40485.16
+    },
+    {
+      "tanggal": "2025-10-03",
+      "nilai": 40352.01
+    },
+    {
+      "tanggal": "2025-10-04",
+      "nilai": 40277.81
+    },
+    {
+      "tanggal": "2025-10-05",
+      "nilai": 40333.73
+    },
+    {
+      "tanggal": "2025-10-06",
+      "nilai": 40203.39
+    },
+    {
+      "tanggal": "2025-10-07",
+      "nilai": 40867.9
+    },
+    {
+      "tanggal": "2025-10-08",
+      "nilai": 40654.82
+    },
+    {
+      "tanggal": "2025-10-09",
+      "nilai": 39932.99
+    },
+    {
+      "tanggal": "2025-10-10",
+      "nilai": 39802.04
+    },
+    {
+      "tanggal": "2025-10-11",
+      "nilai": 40022.86
+    },
+    {
+      "tanggal": "2025-10-12",
+      "nilai": 40219.87
+    },
+    {
+      "tanggal": "2025-10-13",
+      "nilai": 40006.72
+    },
+    {
+      "tanggal": "2025-10-14",
+      "nilai": 40680.48
+    },
+    {
+      "tanggal": "2025-10-15",
+      "nilai": 40778.35
+    },
+    {
+      "tanggal": "2025-10-16",
+      "nilai": 39839.75
+    },
+    {
+      "tanggal": "2025-10-17",
+      "nilai": 39658.56
+    },
+    {
+      "tanggal": "2025-10-18",
+      "nilai": 39895.02
+    },
+    {
+      "tanggal": "2025-10-19",
+      "nilai": 39941.97
+    },
+    {
+      "tanggal": "2025-10-20",
+      "nilai": 39937.75
+    },
+    {
+      "tanggal": "2025-10-21",
+      "nilai": 40895.76
+    },
+    {
+      "tanggal": "2025-10-22",
+      "nilai": 41065.65
+    },
+    {
+      "tanggal": "2025-10-23",
+      "nilai": 40114.67
+    },
+    {
+      "tanggal": "2025-10-24",
+      "nilai": 39915.07
+    },
+    {
+      "tanggal": "2025-10-25",
+      "nilai": 39889.22
+    },
+    {
+      "tanggal": "2025-10-26",
+      "nilai": 39859.48
+    },
+    {
+      "tanggal": "2025-10-27",
+      "nilai": 39852.33
+    },
+    {
+      "tanggal": "2025-10-28",
+      "nilai": 40781.45
+    },
+    {
+      "tanggal": "2025-10-29",
+      "nilai": 40881.6
+    },
+    {
+      "tanggal": "2025-10-30",
+      "nilai": 40343.37
+    },
+    {
+      "tanggal": "2025-10-31",
+      "nilai": 40144.54
+    },
+    {
+      "tanggal": "2025-11-01",
+      "nilai": 40103.91
+    },
+    {
+      "tanggal": "2025-11-02",
+      "nilai": 40030.34
+    },
+    {
+      "tanggal": "2025-11-03",
+      "nilai": 40228.41
+    },
+    {
+      "tanggal": "2025-11-04",
+      "nilai": 40907.72
+    },
+    {
+      "tanggal": "2025-11-05",
+      "nilai": 40756.62
+    },
+    {
+      "tanggal": "2025-11-06",
+      "nilai": 39939.9
+    },
+    {
+      "tanggal": "2025-11-07",
+      "nilai": 39909.28
+    },
+    {
+      "tanggal": "2025-11-08",
+      "nilai": 39804.13
+    },
+    {
+      "tanggal": "2025-11-09",
+      "nilai": 39684.02
+    },
+    {
+      "tanggal": "2025-11-10",
+      "nilai": 39914.12
+    },
+    {
+      "tanggal": "2025-11-11",
+      "nilai": 40694.55
+    },
+    {
+      "tanggal": "2025-11-12",
+      "nilai": 40892.45
+    },
+    {
+      "tanggal": "2025-11-13",
+      "nilai": 40128.62
+    },
+    {
+      "tanggal": "2025-11-14",
+      "nilai": 39904.93
+    },
+    {
+      "tanggal": "2025-11-15",
+      "nilai": 40174.55
+    },
+    {
+      "tanggal": "2025-11-16",
+      "nilai": 40359.29
+    },
+    {
+      "tanggal": "2025-11-17",
+      "nilai": 40613.17
+    },
+    {
+      "tanggal": "2025-11-18",
+      "nilai": 41644.88
+    },
+    {
+      "tanggal": "2025-11-19",
+      "nilai": 41836.2
+    },
+    {
+      "tanggal": "2025-11-20",
+      "nilai": 40872.68
+    },
+    {
+      "tanggal": "2025-11-21",
+      "nilai": 40875.21
+    },
+    {
+      "tanggal": "2025-11-22",
+      "nilai": 40736.36
+    },
+    {
+      "tanggal": "2025-11-23",
+      "nilai": 40694.9
+    },
+    {
+      "tanggal": "2025-11-24",
+      "nilai": 40475.39
+    },
+    {
+      "tanggal": "2025-11-25",
+      "nilai": 41222.46
+    },
+    {
+      "tanggal": "2025-11-26",
+      "nilai": 41484.82
+    },
+    {
+      "tanggal": "2025-11-27",
+      "nilai": 40572.73
+    },
+    {
+      "tanggal": "2025-11-28",
+      "nilai": 40730.44
+    },
+    {
+      "tanggal": "2025-11-29",
+      "nilai": 40717.05
+    },
+    {
+      "tanggal": "2025-11-30",
+      "nilai": 40687.01
+    },
+    {
+      "tanggal": "2025-12-01",
+      "nilai": 40934.82
+    },
+    {
+      "tanggal": "2025-12-02",
+      "nilai": 42002.44
+    },
+    {
+      "tanggal": "2025-12-03",
+      "nilai": 42041.44
+    },
+    {
+      "tanggal": "2025-12-04",
+      "nilai": 41365.01
+    },
+    {
+      "tanggal": "2025-12-05",
+      "nilai": 41195.5
+    },
+    {
+      "tanggal": "2025-12-06",
+      "nilai": 41099.79
+    },
+    {
+      "tanggal": "2025-12-07",
+      "nilai": 41353.52
+    },
+    {
+      "tanggal": "2025-12-08",
+      "nilai": 41404.69
+    },
+    {
+      "tanggal": "2025-12-09",
+      "nilai": 42236.63
+    },
+    {
+      "tanggal": "2025-12-10",
+      "nilai": 42375.58
+    },
+    {
+      "tanggal": "2025-12-11",
+      "nilai": 41355.31
+    },
+    {
+      "tanggal": "2025-12-12",
+      "nilai": 41409.08
+    },
+    {
+      "tanggal": "2025-12-13",
+      "nilai": 41420.56
+    },
+    {
+      "tanggal": "2025-12-14",
+      "nilai": 41613.98
+    },
+    {
+      "tanggal": "2025-12-15",
+      "nilai": 41445.84
+    },
+    {
+      "tanggal": "2025-12-16",
+      "nilai": 42495.45
+    },
+    {
+      "tanggal": "2025-12-17",
+      "nilai": 42287.11
+    },
+    {
+      "tanggal": "2025-12-18",
+      "nilai": 41333.73
+    },
+    {
+      "tanggal": "2025-12-19",
+      "nilai": 41393.15
+    },
+    {
+      "tanggal": "2025-12-20",
+      "nilai": 41494.26
+    },
+    {
+      "tanggal": "2025-12-21",
+      "nilai": 41366.57
+    },
+    {
+      "tanggal": "2025-12-22",
+      "nilai": 41178.91
+    },
+    {
+      "tanggal": "2025-12-23",
+      "nilai": 42191.86
+    },
+    {
+      "tanggal": "2025-12-24",
+      "nilai": 42069.89
+    },
+    {
+      "tanggal": "2025-12-25",
+      "nilai": 41329.04
+    },
+    {
+      "tanggal": "2025-12-26",
+      "nilai": 41401.12
+    },
+    {
+      "tanggal": "2025-12-27",
+      "nilai": 41369.12
+    },
+    {
+      "tanggal": "2025-12-28",
+      "nilai": 41422.63
+    },
+    {
+      "tanggal": "2025-12-29",
+      "nilai": 41444.47
+    },
+    {
+      "tanggal": "2025-12-30",
+      "nilai": 42480.52
+    },
+    {
+      "tanggal": "2025-12-31",
+      "nilai": 42336.74
+    },
+    {
+      "tanggal": "2026-01-01",
+      "nilai": 41659.15
+    },
+    {
+      "tanggal": "2026-01-02",
+      "nilai": 41533.27
+    },
+    {
+      "tanggal": "2026-01-03",
+      "nilai": 41489.08
+    },
+    {
+      "tanggal": "2026-01-04",
+      "nilai": 41588.36
+    },
+    {
+      "tanggal": "2026-01-05",
+      "nilai": 41494.36
+    },
+    {
+      "tanggal": "2026-01-06",
+      "nilai": 42208.77
+    },
+    {
+      "tanggal": "2026-01-07",
+      "nilai": 42349.74
+    },
+    {
+      "tanggal": "2026-01-08",
+      "nilai": 41337.46
+    },
+    {
+      "tanggal": "2026-01-09",
+      "nilai": 41325.77
+    },
+    {
+      "tanggal": "2026-01-10",
+      "nilai": 41594.97
+    },
+    {
+      "tanggal": "2026-01-11",
+      "nilai": 41862.94
+    },
+    {
+      "tanggal": "2026-01-12",
+      "nilai": 41651.03
+    },
+    {
+      "tanggal": "2026-01-13",
+      "nilai": 42311.87
+    },
+    {
+      "tanggal": "2026-01-14",
+      "nilai": 42199.78
+    },
+    {
+      "tanggal": "2026-01-15",
+      "nilai": 41635.07
+    },
+    {
+      "tanggal": "2026-01-16",
+      "nilai": 41843.12
+    },
+    {
+      "tanggal": "2026-01-17",
+      "nilai": 42050.34
+    },
+    {
+      "tanggal": "2026-01-18",
+      "nilai": 41992.5
+    },
+    {
+      "tanggal": "2026-01-19",
+      "nilai": 41824.52
+    },
+    {
+      "tanggal": "2026-01-20",
+      "nilai": 42808.07
+    },
+    {
+      "tanggal": "2026-01-21",
+      "nilai": 42923.91
+    },
+    {
+      "tanggal": "2026-01-22",
+      "nilai": 42191.98
+    },
+    {
+      "tanggal": "2026-01-23",
+      "nilai": 42455.35
+    },
+    {
+      "tanggal": "2026-01-24",
+      "nilai": 42545.41
+    },
+    {
+      "tanggal": "2026-01-25",
+      "nilai": 42299.48
+    },
+    {
+      "tanggal": "2026-01-26",
+      "nilai": 42474.38
+    },
+    {
+      "tanggal": "2026-01-27",
+      "nilai": 43180.05
+    },
+    {
+      "tanggal": "2026-01-28",
+      "nilai": 43275.01
+    },
+    {
+      "tanggal": "2026-01-29",
+      "nilai": 42713.26
+    },
+    {
+      "tanggal": "2026-01-30",
+      "nilai": 42533.09
+    },
+    {
+      "tanggal": "2026-01-31",
+      "nilai": 42343.11
+    },
+    {
+      "tanggal": "2026-02-01",
+      "nilai": 42148.77
+    },
+    {
+      "tanggal": "2026-02-02",
+      "nilai": 42186.45
+    },
+    {
+      "tanggal": "2026-02-03",
+      "nilai": 42878.07
+    },
+    {
+      "tanggal": "2026-02-04",
+      "nilai": 42942.58
+    },
+    {
+      "tanggal": "2026-02-05",
+      "nilai": 42265.74
+    },
+    {
+      "tanggal": "2026-02-06",
+      "nilai": 42121.61
+    },
+    {
+      "tanggal": "2026-02-07",
+      "nilai": 42201.41
+    },
+    {
+      "tanggal": "2026-02-08",
+      "nilai": 42088.68
+    },
+    {
+      "tanggal": "2026-02-09",
+      "nilai": 42092.72
+    },
+    {
+      "tanggal": "2026-02-10",
+      "nilai": 43113.5
+    },
+    {
+      "tanggal": "2026-02-11",
+      "nilai": 43303.47
+    },
+    {
+      "tanggal": "2026-02-12",
+      "nilai": 42301.47
+    },
+    {
+      "tanggal": "2026-02-13",
+      "nilai": 42271.72
+    },
+    {
+      "tanggal": "2026-02-14",
+      "nilai": 42165.6
+    },
+    {
+      "tanggal": "2026-02-15",
+      "nilai": 41917.44
+    },
+    {
+      "tanggal": "2026-02-16",
+      "nilai": 42068.42
+    },
+    {
+      "tanggal": "2026-02-17",
+      "nilai": 42949.72
+    },
+    {
+      "tanggal": "2026-02-18",
+      "nilai": 42835.94
+    },
+    {
+      "tanggal": "2026-02-19",
+      "nilai": 42171.38
+    },
+    {
+      "tanggal": "2026-02-20",
+      "nilai": 42208.25
+    },
+    {
+      "tanggal": "2026-02-21",
+      "nilai": 42180.65
+    },
+    {
+      "tanggal": "2026-02-22",
+      "nilai": 41935.68
+    },
+    {
+      "tanggal": "2026-02-23",
+      "nilai": 41724.81
+    },
+    {
+      "tanggal": "2026-02-24",
+      "nilai": 42734.02
+    },
+    {
+      "tanggal": "2026-02-25",
+      "nilai": 42954.06
+    },
+    {
+      "tanggal": "2026-02-26",
+      "nilai": 42187.77
+    },
+    {
+      "tanggal": "2026-02-27",
+      "nilai": 42371.76
+    },
+    {
+      "tanggal": "2026-02-28",
+      "nilai": 42424.67
+    },
+    {
+      "tanggal": "2026-03-01",
+      "nilai": 42251.67
+    },
+    {
+      "tanggal": "2026-03-02",
+      "nilai": 42067.95
+    },
+    {
+      "tanggal": "2026-03-03",
+      "nilai": 42778.24
+    },
+    {
+      "tanggal": "2026-03-04",
+      "nilai": 42995.71
+    },
+    {
+      "tanggal": "2026-03-05",
+      "nilai": 42359.69
+    },
+    {
+      "tanggal": "2026-03-06",
+      "nilai": 42557.26
+    },
+    {
+      "tanggal": "2026-03-07",
+      "nilai": 42774.7
+    },
+    {
+      "tanggal": "2026-03-08",
+      "nilai": 42633.94
+    },
+    {
+      "tanggal": "2026-03-09",
+      "nilai": 42513.7
+    },
+    {
+      "tanggal": "2026-03-10",
+      "nilai": 43117.15
+    },
+    {
+      "tanggal": "2026-03-11",
+      "nilai": 43272.81
+    },
+    {
+      "tanggal": "2026-03-12",
+      "nilai": 42682.56
+    },
+    {
+      "tanggal": "2026-03-13",
+      "nilai": 42643.87
+    },
+    {
+      "tanggal": "2026-03-14",
+      "nilai": 42716.62
+    },
+    {
+      "tanggal": "2026-03-15",
+      "nilai": 42546.99
+    },
+    {
+      "tanggal": "2026-03-16",
+      "nilai": 42780.52
+    },
+    {
+      "tanggal": "2026-03-17",
+      "nilai": 43780.12
+    },
+    {
+      "tanggal": "2026-03-18",
+      "nilai": 44037.75
+    },
+    {
+      "tanggal": "2026-03-19",
+      "nilai": 43409.35
+    },
+    {
+      "tanggal": "2026-03-20",
+      "nilai": 43617.68
+    },
+    {
+      "tanggal": "2026-03-21",
+      "nilai": 43380.57
+    },
+    {
+      "tanggal": "2026-03-22",
+      "nilai": 43513.59
+    },
+    {
+      "tanggal": "2026-03-23",
+      "nilai": 43436.32
+    },
+    {
+      "tanggal": "2026-03-24",
+      "nilai": 44470.35
+    },
+    {
+      "tanggal": "2026-03-25",
+      "nilai": 44637.51
+    },
+    {
+      "tanggal": "2026-03-26",
+      "nilai": 44036.82
+    },
+    {
+      "tanggal": "2026-03-27",
+      "nilai": 44208.41
+    },
+    {
+      "tanggal": "2026-03-28",
+      "nilai": 44097.15
+    },
+    {
+      "tanggal": "2026-03-29",
+      "nilai": 44256.59
+    },
+    {
+      "tanggal": "2026-03-30",
+      "nilai": 44062.8
+    },
+    {
+      "tanggal": "2026-03-31",
+      "nilai": 45066.32
+    },
+    {
+      "tanggal": "2026-04-01",
+      "nilai": 45262.79
+    },
+    {
+      "tanggal": "2026-04-02",
+      "nilai": 44328.46
+    },
+    {
+      "tanggal": "2026-04-03",
+      "nilai": 44503.08
+    },
+    {
+      "tanggal": "2026-04-04",
+      "nilai": 44492.44
+    },
+    {
+      "tanggal": "2026-04-05",
+      "nilai": 44401.14
+    },
+    {
+      "tanggal": "2026-04-06",
+      "nilai": 44564.72
+    },
+    {
+      "tanggal": "2026-04-07",
+      "nilai": 45233.07
+    },
+    {
+      "tanggal": "2026-04-08",
+      "nilai": 44995.37
+    },
+    {
+      "tanggal": "2026-04-09",
+      "nilai": 44045.8
+    },
+    {
+      "tanggal": "2026-04-10",
+      "nilai": 43966.5
+    },
+    {
+      "tanggal": "2026-04-11",
+      "nilai": 44165.96
+    },
+    {
+      "tanggal": "2026-04-12",
+      "nilai": 44418.74
+    },
+    {
+      "tanggal": "2026-04-13",
+      "nilai": 44313.89
+    },
+    {
+      "tanggal": "2026-04-14",
+      "nilai": 45197.46
+    },
+    {
+      "tanggal": "2026-04-15",
+      "nilai": 45155.29
+    },
+    {
+      "tanggal": "2026-04-16",
+      "nilai": 44615.49
+    },
+    {
+      "tanggal": "2026-04-17",
+      "nilai": 44644.32
+    },
+    {
+      "tanggal": "2026-04-18",
+      "nilai": 44882.73
+    },
+    {
+      "tanggal": "2026-04-19",
+      "nilai": 44692.7
+    },
+    {
+      "tanggal": "2026-04-20",
+      "nilai": 44947.31
+    },
+    {
+      "tanggal": "2026-04-21",
+      "nilai": 45590.17
+    },
+    {
+      "tanggal": "2026-04-22",
+      "nilai": 45840.68
+    },
+    {
+      "tanggal": "2026-04-23",
+      "nilai": 44928.73
+    },
+    {
+      "tanggal": "2026-04-24",
+      "nilai": 44735.1
+    },
+    {
+      "tanggal": "2026-04-25",
+      "nilai": 44711.07
+    },
+    {
+      "tanggal": "2026-04-26",
+      "nilai": 44839.91
+    },
+    {
+      "tanggal": "2026-04-27",
+      "nilai": 44753.02
+    },
+    {
+      "tanggal": "2026-04-28",
+      "nilai": 45618.25
+    },
+    {
+      "tanggal": "2026-04-29",
+      "nilai": 45634.19
+    },
+    {
+      "tanggal": "2026-04-30",
+      "nilai": 44784.5
+    },
+    {
+      "tanggal": "2026-05-01",
+      "nilai": 44834.32
+    },
+    {
+      "tanggal": "2026-05-02",
+      "nilai": 44716.78
+    },
+    {
+      "tanggal": "2026-05-03",
+      "nilai": 44835.34
+    },
+    {
+      "tanggal": "2026-05-04",
+      "nilai": 44586.22
+    },
+    {
+      "tanggal": "2026-05-05",
+      "nilai": 45617.52
+    },
+    {
+      "tanggal": "2026-05-06",
+      "nilai": 45647.52
+    },
+    {
+      "tanggal": "2026-05-07",
+      "nilai": 44971.62
+    },
+    {
+      "tanggal": "2026-05-08",
+      "nilai": 45107.44
+    },
+    {
+      "tanggal": "2026-05-09",
+      "nilai": 45206.16
+    },
+    {
+      "tanggal": "2026-05-10",
+      "nilai": 45145.56
+    },
+    {
+      "tanggal": "2026-05-11",
+      "nilai": 44931.94
+    },
+    {
+      "tanggal": "2026-05-12",
+      "nilai": 45827.35
+    },
+    {
+      "tanggal": "2026-05-13",
+      "nilai": 45749.05
+    },
+    {
+      "tanggal": "2026-05-14",
+      "nilai": 44862.29
+    },
+    {
+      "tanggal": "2026-05-15",
+      "nilai": 45053.26
+    },
+    {
+      "tanggal": "2026-05-16",
+      "nilai": 45177.53
+    },
+    {
+      "tanggal": "2026-05-17",
+      "nilai": 45083.7
+    },
+    {
+      "tanggal": "2026-05-18",
+      "nilai": 44994.52
+    },
+    {
+      "tanggal": "2026-05-19",
+      "nilai": 45756.89
+    },
+    {
+      "tanggal": "2026-05-20",
+      "nilai": 45716.14
+    },
+    {
+      "tanggal": "2026-05-21",
+      "nilai": 44819.88
+    },
+    {
+      "tanggal": "2026-05-22",
+      "nilai": 44636.07
+    },
+    {
+      "tanggal": "2026-05-23",
+      "nilai": 44604.7
+    },
+    {
+      "tanggal": "2026-05-24",
+      "nilai": 44843.69
+    },
+    {
+      "tanggal": "2026-05-25",
+      "nilai": 44945.89
+    },
+    {
+      "tanggal": "2026-05-26",
+      "nilai": 45965.35
+    },
+    {
+      "tanggal": "2026-05-27",
+      "nilai": 46035.42
+    },
+    {
+      "tanggal": "2026-05-28",
+      "nilai": 45141.91
+    },
+    {
+      "tanggal": "2026-05-29",
+      "nilai": 45176.84
+    },
+    {
+      "tanggal": "2026-05-30",
+      "nilai": 44927.05
+    },
+    {
+      "tanggal": "2026-05-31",
+      "nilai": 44826.25
+    },
+    {
+      "tanggal": "2026-06-01",
+      "nilai": 44799.79
+    },
+    {
+      "tanggal": "2026-06-02",
+      "nilai": 45651.38
+    },
+    {
+      "tanggal": "2026-06-03",
+      "nilai": 45741.83
+    },
+    {
+      "tanggal": "2026-06-04",
+      "nilai": 44933.62
+    },
+    {
+      "tanggal": "2026-06-05",
+      "nilai": 44913.55
+    },
+    {
+      "tanggal": "2026-06-06",
+      "nilai": 44774.67
+    },
+    {
+      "tanggal": "2026-06-07",
+      "nilai": 44770.73
+    },
+    {
+      "tanggal": "2026-06-08",
+      "nilai": 44989.34
+    },
+    {
+      "tanggal": "2026-06-09",
+      "nilai": 45953.27
+    },
+    {
+      "tanggal": "2026-06-10",
+      "nilai": 45791.51
+    },
+    {
+      "tanggal": "2026-06-11",
+      "nilai": 44785.61
+    },
+    {
+      "tanggal": "2026-06-12",
+      "nilai": 44803.64
+    },
+    {
+      "tanggal": "2026-06-13",
+      "nilai": 44882.77
+    },
+    {
+      "tanggal": "2026-06-14",
+      "nilai": 44807.07
+    },
+    {
+      "tanggal": "2026-06-15",
+      "nilai": 44982.65
+    },
+    {
+      "tanggal": "2026-06-16",
+      "nilai": 45923.24
+    },
+    {
+      "tanggal": "2026-06-17",
+      "nilai": 46023.1
+    },
+    {
+      "tanggal": "2026-06-18",
+      "nilai": 45089.91
+    },
+    {
+      "tanggal": "2026-06-19",
+      "nilai": 44943.46
+    },
+    {
+      "tanggal": "2026-06-20",
+      "nilai": 44706.16
+    },
+    {
+      "tanggal": "2026-06-21",
+      "nilai": 44583.48
+    },
+    {
+      "tanggal": "2026-06-22",
+      "nilai": 44580.55
+    },
+    {
+      "tanggal": "2026-06-23",
+      "nilai": 45572.41
+    },
+    {
+      "tanggal": "2026-06-24",
+      "nilai": 45360.28
+    }
+  ],
+  "horizons": [
+    7,
+    14,
+    30
+  ],
+  "train_output": {
+    "algoritma": "holt_winters",
+    "params": {
+      "alpha": 0.8,
+      "beta": 0.05,
+      "gamma": 0.3,
+      "phi": 0.8
+    },
+    "galat_rmse": {
+      "7": 402.1132978880722,
+      "14": 552.0015391177354,
+      "30": 832.2244919739977
+    },
+    "metrik": {
+      "mape": 1.1339481263956745,
+      "rmse": 734.4169227022587,
+      "baseline_mape": 1.0635736291660285,
+      "baseline_rmse": 612.8282801030957,
+      "mape_per_horizon": {
+        "7": 0.7198237542950496,
+        "14": 0.9311824083506854,
+        "30": 1.750838216541288
+      },
+      "n_lipatan_seleksi": 35,
+      "n_lipatan_uji": 17,
+      "optimistis": false,
+      "mape_seleksi": {
+        "naive": 1.0749943914417346,
+        "seasonal_naive": 1.0604194811502095,
+        "holt": 1.146086437409655,
+        "holt_winters": 1.0469210326851783
+      }
+    },
+    "harga_dasar": 45360,
+    "tanggal_dasar": "2026-06-24",
+    "n_hari": 420,
+    "ramalan": [
+      {
+        "horizon_hari": 7,
+        "tanggal_target": "2026-07-01",
+        "nilai": 45353,
+        "bawah": 44837,
+        "atas": 45869,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": 1.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      },
+      {
+        "horizon_hari": 14,
+        "tanggal_target": "2026-07-08",
+        "nilai": 45347,
+        "bawah": 44639,
+        "atas": 46055,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": 1.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      },
+      {
+        "horizon_hari": 30,
+        "tanggal_target": "2026-07-24",
+        "nilai": 44560,
+        "bawah": 43493,
+        "atas": 45627,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": -0.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      }
+    ]
+  },
+  "predict_output": {
+    "algoritma": "holt_winters",
+    "harga_dasar": 45360,
+    "tanggal_dasar": "2026-06-24",
+    "ramalan": [
+      {
+        "horizon_hari": 7,
+        "tanggal_target": "2026-07-01",
+        "nilai": 45353,
+        "bawah": 44837,
+        "atas": 45869,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": 1.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      },
+      {
+        "horizon_hari": 14,
+        "tanggal_target": "2026-07-08",
+        "nilai": 45347,
+        "bawah": 44639,
+        "atas": 46055,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": 1.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      },
+      {
+        "horizon_hari": 30,
+        "tanggal_target": "2026-07-24",
+        "nilai": 44560,
+        "bawah": 43493,
+        "atas": 45627,
+        "faktor": [
+          {
+            "nama": "Penyesuaian level harga",
+            "kontribusi": -1.3,
+            "detail": "Selisih level terpulus dengan harga terakhir"
+          },
+          {
+            "nama": "Tren harga",
+            "kontribusi": -0.1,
+            "detail": "Kemiringan harga terkini yang diteruskan (teredam)"
+          },
+          {
+            "nama": "Pola musiman mingguan",
+            "kontribusi": -0.4,
+            "detail": "Pola harga per hari dalam sepekan"
+          }
+        ]
+      }
+    ]
+  }
+}

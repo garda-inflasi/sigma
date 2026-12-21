@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM node:22-alpine AS builder
+# Use glibc-based Debian slim instead of Alpine/musl to avoid ARM64 `@next/swc-linux-arm64-musl` SIGBUS.
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -45,12 +46,12 @@ ENV NODE_OPTIONS=$NODE_OPTIONS
 RUN pnpm --filter garda-inflasi-web build
 
 # ── Runtime stage ──────────────────────────────────────────────────────
-FROM node:22-alpine
+FROM node:22-bookworm-slim
 
-RUN apk add --no-cache tzdata
+ENV TZ=UTC
 
 # Create non-root user
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN groupadd -r appgroup && useradd -r -g appgroup -u 10001 -s /usr/sbin/nologin appuser
 
 WORKDIR /app
 
@@ -68,7 +69,7 @@ ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/ || exit 1
+  CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "apps/web/server.js"]
 

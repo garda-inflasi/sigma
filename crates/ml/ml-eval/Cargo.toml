@@ -1,0 +1,16 @@
+[package]
+name = "ml-eval"
+description = "Walk-forward CV, metrics, calibration, champion selector, and optional MLflow tracker (M4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+ml-domain = { path = "../ml-domain" }
+serde.workspace = true

@@ -1,0 +1,981 @@
+//! Live SQLx read repositories for the G1 vertical slice:
+//! - `GET /v1/dashboard/eksekutif`
+//! - `GET /v1/kpi`, `/v1/kpi/export`, `/v1/kpi/{kode}/riwayat`
+//! - `GET /v1/siklus/aktif`, `/v1/siklus/aturan`
+//! - `GET /v1/master/{komoditas,wilayah,pasar,kecamatan,satuan,pedagang,lokasi-spasial}`
+//!
+//! Output structs mirror Go `apps/api/internal/*/dto` JSON field names verbatim.
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use kernel::KernelError;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{PgPool, Row};
+
+const WIB_SECS: i32 = 7 * 3600;
+const SUMBER_DEMO: &str = "DEMO";
+
+fn format_wib_date(ts: DateTime<Utc>) -> String {
+    let wib = FixedOffset::east_opt(WIB_SECS).expect("UTC+7");
+    ts.with_timezone(&wib).format("%Y-%m-%d").to_string()
+}
+
+fn map_db_err(ctx: &str, e: sqlx::Error) -> KernelError {
+    tracing::error!(context = ctx, error = %e, "postgres query failed");
+    KernelError::Internal(format!("kesalahan kueri basis data ({ctx})"))
+}
+
+#[derive(Debug, Clone)]
+pub struct PgG1Repo {
+    pool: PgPool,
+}
+
+impl PgG1Repo {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    // ── Master Data ─────────────────────────────────────────────────────────
+
+    pub async fn list_komoditas(&self, search: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<KomoditasRow>, i64), KernelError> {
+        let pattern = search.map(|s| format!("%{}%", s.trim().to_ascii_lowercase()));
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM komoditas
+              WHERE ($1::text IS NULL OR LOWER(kode) LIKE $1 OR LOWER(nama) LIKE $1)",
+        )
+        .bind(pattern.as_deref())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| map_db_err("count_komoditas", e))?;
+
+        let rows = sqlx::query(
+            "SELECT id, kode, nama, satuan, kategori, harga_acuan, status::text AS status, versi, pilot, shelf_life_hari
+               FROM komoditas
+              WHERE ($1::text IS NULL OR LOWER(kode) LIKE $1 OR LOWER(nama) LIKE $1)
+              ORDER BY kode ASC LIMIT $2 OFFSET $3",
+        )
+        .bind(pattern.as_deref())
+        .bind(limit.clamp(1, 500))
+        .bind(offset.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_komoditas", e))?;
+
+        let items = rows
+            .into_iter()
+            .map(|r| KomoditasRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                nama: r.get("nama"),
+                satuan: r.get("satuan"),
+                kategori: r.get("kategori"),
+                harga_acuan: r.get("harga_acuan"),
+                status: r.get("status"),
+                versi: r.get("versi"),
+                pilot: r.get("pilot"),
+                shelf_life_hari: r.get("shelf_life_hari"),
+            })
+            .collect();
+        Ok((items, total))
+    }
+
+    pub async fn get_komoditas(&self, kode: &str) -> Result<Option<KomoditasRow>, KernelError> {
+        let row = sqlx::query(
+            "SELECT id, kode, nama, satuan, kategori, harga_acuan, status::text AS status, versi, pilot, shelf_life_hari
+               FROM komoditas WHERE kode = $1 LIMIT 1",
+        )
+        .bind(kode)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_db_err("get_komoditas", e))?;
+
+        Ok(row.map(|r| KomoditasRow {
+            id: r.get::<i64, _>("id").to_string(),
+            kode: r.get("kode"),
+            nama: r.get("nama"),
+            satuan: r.get("satuan"),
+            kategori: r.get("kategori"),
+            harga_acuan: r.get("harga_acuan"),
+            status: r.get("status"),
+            versi: r.get("versi"),
+            pilot: r.get("pilot"),
+            shelf_life_hari: r.get("shelf_life_hari"),
+        }))
+    }
+
+    pub async fn list_wilayah(&self, provinsi_kode: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<KabupatenRow>, i64), KernelError> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM kabupaten WHERE ($1::text IS NULL OR provinsi_kode = $1)",
+        )
+        .bind(provinsi_kode)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| map_db_err("count_wilayah", e))?;
+
+        let rows = sqlx::query(
+            "SELECT id, kode, nama, provinsi_kode, jenis, ibukota, lat, lng
+               FROM kabupaten
+              WHERE ($1::text IS NULL OR provinsi_kode = $1)
+              ORDER BY kode ASC LIMIT $2 OFFSET $3",
+        )
+        .bind(provinsi_kode)
+        .bind(limit.clamp(1, 500))
+        .bind(offset.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_wilayah", e))?;
+
+        let items = rows
+            .into_iter()
+            .map(|r| KabupatenRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                nama: r.get("nama"),
+                provinsi_kode: r.get("provinsi_kode"),
+                jenis: r.get("jenis"),
+                ibukota: r.get("ibukota"),
+                lat: r.get("lat"),
+                lng: r.get("lng"),
+            })
+            .collect();
+        Ok((items, total))
+    }
+
+    pub async fn list_pasar(&self, kabupaten_kode: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<PasarRow>, i64), KernelError> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pasar WHERE ($1::text IS NULL OR kabupaten_kode = $1)",
+        )
+        .bind(kabupaten_kode)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| map_db_err("count_pasar", e))?;
+
+        let rows = sqlx::query(
+            "SELECT p.id, p.kode, p.nama, p.kabupaten_kode, p.kecamatan_kode, k.nama AS kecamatan_nama,
+                    p.lat, p.lng, p.radius_meter, p.aktif, p.versi
+               FROM pasar p
+               LEFT JOIN kecamatan k ON k.kode = p.kecamatan_kode
+              WHERE ($1::text IS NULL OR p.kabupaten_kode = $1)
+              ORDER BY p.id ASC LIMIT $2 OFFSET $3",
+        )
+        .bind(kabupaten_kode)
+        .bind(limit.clamp(1, 500))
+        .bind(offset.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_pasar", e))?;
+
+        let items = rows
+            .into_iter()
+            .map(|r| PasarRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                nama: r.get("nama"),
+                kabupaten_kode: r.get("kabupaten_kode"),
+                kecamatan_kode: r.get("kecamatan_kode"),
+                kecamatan_nama: r.get("kecamatan_nama"),
+                lat: r.get("lat"),
+                lng: r.get("lng"),
+                radius_meter: r.get("radius_meter"),
+                aktif: r.get("aktif"),
+                versi: r.get("versi"),
+            })
+            .collect();
+        Ok((items, total))
+    }
+
+    pub async fn list_kecamatan(&self, kabupaten_kode: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<KecamatanRow>, i64), KernelError> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM kecamatan WHERE ($1::text IS NULL OR kabupaten_kode = $1)",
+        )
+        .bind(kabupaten_kode)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| map_db_err("count_kecamatan", e))?;
+
+        let rows = sqlx::query(
+            "SELECT id, kode, nama, kabupaten_kode, kode_dagri
+               FROM kecamatan
+              WHERE ($1::text IS NULL OR kabupaten_kode = $1)
+              ORDER BY kode ASC LIMIT $2 OFFSET $3",
+        )
+        .bind(kabupaten_kode)
+        .bind(limit.clamp(1, 500))
+        .bind(offset.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_kecamatan", e))?;
+
+        let items = rows
+            .into_iter()
+            .map(|r| KecamatanRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                nama: r.get("nama"),
+                kabupaten_kode: r.get("kabupaten_kode"),
+                kode_dagri: r.get("kode_dagri"),
+            })
+            .collect();
+        Ok((items, total))
+    }
+
+    pub async fn list_satuan(&self) -> Result<Vec<Value>, KernelError> {
+        let rows = sqlx::query("SELECT id, kode, nama FROM satuan ORDER BY kode ASC")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db_err("list_satuan", e))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.get::<i64, _>("id").to_string(),
+                    "kode": r.get::<String, _>("kode"),
+                    "nama": r.get::<String, _>("nama"),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn list_pedagang(&self, limit: i64) -> Result<Vec<PedagangRow>, KernelError> {
+        let rows = sqlx::query(
+            "SELECT id, kode, nama, aktif FROM pedagang ORDER BY id ASC LIMIT $1",
+        )
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_pedagang", e))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| PedagangRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                nama: r.get("nama"),
+                aktif: r.get("aktif"),
+            })
+            .collect())
+    }
+
+    pub async fn list_lokasi_spasial(&self, limit: i64) -> Result<Vec<LokasiSpasialRow>, KernelError> {
+        let rows = sqlx::query(
+            "SELECT id::text AS id, kode, jenis, nama, kabupaten_kode, kecamatan_kode, lat, lng, aktif, versi
+               FROM lokasi_spasial ORDER BY kode ASC LIMIT $1",
+        )
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_lokasi_spasial", e))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| LokasiSpasialRow {
+                id: r.get("id"),
+                kode: r.get("kode"),
+                jenis: r.get("jenis"),
+                nama: r.get("nama"),
+                kabupaten_kode: r.get("kabupaten_kode"),
+                kecamatan_kode: r.get("kecamatan_kode"),
+                lat: r.get("lat"),
+                lng: r.get("lng"),
+                aktif: r.get("aktif"),
+                versi: r.get("versi"),
+            })
+            .collect())
+    }
+
+    // ── Siklus Ekonomi ──────────────────────────────────────────────────────
+
+    pub async fn get_siklus_aktif(&self, wilayah_kode: &str) -> Result<Option<SiklusAktifResponse>, KernelError> {
+        let row = sqlx::query(
+            "SELECT siklus::text AS siklus, mulai_pada, otomatis, alasan
+               FROM siklus_ekonomi
+              WHERE wilayah_kode = $1 AND akhir_pada IS NULL
+              ORDER BY mulai_pada DESC LIMIT 1",
+        )
+        .bind(wilayah_kode)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_db_err("get_siklus_aktif", e))?;
+
+        Ok(row.map(|r| {
+            let siklus: String = r.get("siklus");
+            let mulai_pada: DateTime<Utc> = r.get("mulai_pada");
+            let otomatis: bool = r.get("otomatis");
+            let alasan: Option<Value> = r.get("alasan");
+            SiklusAktifResponse {
+                siklus: siklus.to_ascii_lowercase(),
+                sejak: format_wib_date(mulai_pada),
+                otomatis,
+                alasan,
+            }
+        }))
+    }
+
+    pub async fn list_siklus_aturan(&self) -> Result<Vec<AturanSiklusRow>, KernelError> {
+        let rows = sqlx::query(
+            "SELECT id, kode, siklus::text AS siklus, indikator,
+                    jenis_ews::text AS jenis_ews, severity_min::text AS severity_min,
+                    jumlah_min, ambang::float8 AS ambang, prioritas, pulih_jam, aktif, keterangan
+               FROM aturan_siklus
+              ORDER BY prioritas, CASE siklus WHEN 'TEKANAN' THEN 1 WHEN 'SURPLUS' THEN 2 ELSE 3 END, id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("list_siklus_aturan", e))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| AturanSiklusRow {
+                id: r.get::<i64, _>("id").to_string(),
+                kode: r.get("kode"),
+                siklus: r.get::<String, _>("siklus").to_ascii_lowercase(),
+                indikator: r.get("indikator"),
+                jenis_ews: r.get("jenis_ews"),
+                severity_min: r.get("severity_min"),
+                jumlah_min: r.get("jumlah_min"),
+                ambang: r.get("ambang"),
+                prioritas: r.get("prioritas"),
+                pulih_jam: r.get("pulih_jam"),
+                aktif: r.get("aktif"),
+                keterangan: r.get("keterangan"),
+            })
+            .collect())
+    }
+
+    // ── KPI ─────────────────────────────────────────────────────────────────
+
+    pub async fn list_kpi(&self, wilayah: Option<&str>) -> Result<Vec<KpiIndikatorRow>, KernelError> {
+        let defs = sqlx::query(
+            "SELECT kode, kelompok::text AS kelompok, nama, deskripsi, rumus, satuan,
+                    arah_baik, frekuensi, sumber_query
+               FROM kpi_definisi ORDER BY urutan, kode",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("kpi_definisi", e))?;
+
+        let nilai_rows = sqlx::query(
+            "SELECT kpi_kode, periode, versi, nilai::float8 AS nilai, dihitung_pada
+               FROM kpi_nilai k
+              WHERE wilayah_kode IS NOT DISTINCT FROM $1
+                AND NOT EXISTS (
+                    SELECT 1 FROM kpi_nilai b
+                     WHERE b.kpi_kode = k.kpi_kode
+                       AND b.wilayah_kode IS NOT DISTINCT FROM k.wilayah_kode
+                       AND b.periode = k.periode
+                       AND b.versi > k.versi
+                )
+              ORDER BY kpi_kode, periode DESC",
+        )
+        .bind(wilayah)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("kpi_nilai", e))?;
+
+        let mut by_kpi: BTreeMap<String, Vec<KpiNilaiRow>> = BTreeMap::new();
+        for r in nilai_rows {
+            let kode: String = r.get("kpi_kode");
+            let periode: NaiveDate = r.get("periode");
+            by_kpi.entry(kode).or_default().push(KpiNilaiRow {
+                periode: periode.format("%Y-%m-%d").to_string(),
+                nilai: r.get("nilai"),
+                versi: r.get("versi"),
+                dihitung_pada: r.get("dihitung_pada"),
+            });
+        }
+
+        let target_rows = sqlx::query(
+            "SELECT DISTINCT ON (kpi_kode) kpi_kode, target::float8 AS target,
+                    ambang_waspada::float8 AS ambang_waspada, baseline::float8 AS baseline,
+                    periode_mulai
+               FROM kpi_target
+              WHERE (wilayah_kode IS NULL OR wilayah_kode = $1)
+              ORDER BY kpi_kode, (wilayah_kode IS NULL), periode_mulai DESC",
+        )
+        .bind(wilayah)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("kpi_target", e))?;
+
+        let mut targets: BTreeMap<String, KpiTargetRow> = BTreeMap::new();
+        for r in target_rows {
+            let kode: String = r.get("kpi_kode");
+            let pm: NaiveDate = r.get("periode_mulai");
+            targets.insert(
+                kode,
+                KpiTargetRow {
+                    nilai: r.get("target"),
+                    ambang_waspada: r.get("ambang_waspada"),
+                    baseline: r.get("baseline"),
+                    periode_mulai: pm.format("%Y-%m-%d").to_string(),
+                },
+            );
+        }
+
+        let mut out = Vec::with_capacity(defs.len());
+        for d in defs {
+            let kode: String = d.get("kode");
+            let sumber_query: Option<String> = d.get("sumber_query");
+            let mut series = by_kpi.remove(&kode).unwrap_or_default();
+            let latest = series.first().cloned();
+            series.truncate(6);
+            series.reverse();
+            let target = targets.remove(&kode);
+            let status = if latest.is_some() {
+                "TERSEDIA".to_string()
+            } else {
+                "MENUNGGU_DATA".to_string()
+            };
+            out.push(KpiIndikatorRow {
+                kode,
+                kelompok: d.get("kelompok"),
+                nama: d.get("nama"),
+                deskripsi: d.get("deskripsi"),
+                rumus: d.get("rumus"),
+                satuan: d.get("satuan"),
+                arah_baik: d.get("arah_baik"),
+                frekuensi: d.get("frekuensi"),
+                otomatis: sumber_query.is_some(),
+                target,
+                nilai: latest,
+                tren: series,
+                status,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn get_kpi_riwayat(&self, kode: &str, wilayah: Option<&str>, limit: i64) -> Result<Vec<KpiNilaiRow>, KernelError> {
+        let rows = sqlx::query(
+            "SELECT periode, versi, nilai::float8 AS nilai, dihitung_pada
+               FROM kpi_nilai k
+              WHERE kpi_kode = $1
+                AND wilayah_kode IS NOT DISTINCT FROM $2
+                AND NOT EXISTS (
+                    SELECT 1 FROM kpi_nilai b
+                     WHERE b.kpi_kode = k.kpi_kode
+                       AND b.wilayah_kode IS NOT DISTINCT FROM k.wilayah_kode
+                       AND b.periode = k.periode
+                       AND b.versi > k.versi
+                )
+              ORDER BY periode DESC LIMIT $3",
+        )
+        .bind(kode)
+        .bind(wilayah)
+        .bind(limit.clamp(1, 60))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("get_kpi_riwayat", e))?;
+
+        let mut items: Vec<KpiNilaiRow> = rows
+            .into_iter()
+            .map(|r| {
+                let p: NaiveDate = r.get("periode");
+                KpiNilaiRow {
+                    periode: p.format("%Y-%m-%d").to_string(),
+                    nilai: r.get("nilai"),
+                    versi: r.get("versi"),
+                    dihitung_pada: r.get("dihitung_pada"),
+                }
+            })
+            .collect();
+        items.reverse();
+        Ok(items)
+    }
+
+    // ── Dashboard Eksekutif ─────────────────────────────────────────────────
+
+    pub async fn get_eksekutif_summary(&self, wilayah: &str, include_fiskal: bool) -> Result<EksekutifResponse, KernelError> {
+        let mut demo = false;
+
+        // 1. Inflasi terbaru (resmi lebih dulu daripada DEMO)
+        let infl_row = sqlx::query(
+            "SELECT periode, sumber, diimpor_pada, ihk::float8 AS ihk,
+                    inflasi_yoy::float8 AS yoy, inflasi_mtm::float8 AS mtm, inflasi_ytd::float8 AS ytd
+               FROM inflasi_bulanan
+              WHERE wilayah_kode = $1
+              ORDER BY (sumber = $2), periode DESC LIMIT 1",
+        )
+        .bind(wilayah)
+        .bind(SUMBER_DEMO)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_db_err("inflasi_terbaru", e))?;
+
+        let inflasi = if let Some(r) = infl_row {
+            let periode: NaiveDate = r.get("periode");
+            let sumber: String = r.get("sumber");
+            let is_demo = sumber == SUMBER_DEMO;
+            demo |= is_demo;
+            let tahun = chrono::Datelike::year(&periode);
+
+            let sasaran_row = sqlx::query(
+                "SELECT tahun, batas_bawah::float8 AS bawah, batas_atas::float8 AS atas
+                   FROM target_inflasi WHERE tahun <= $1 ORDER BY tahun DESC LIMIT 1",
+            )
+            .bind(tahun)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_db_err("target_inflasi", e))?;
+
+            let sasaran = sasaran_row
+                .map(|s| SasaranBlock {
+                    tahun: s.get("tahun"),
+                    bawah: s.get("bawah"),
+                    atas: s.get("atas"),
+                })
+                .unwrap_or(SasaranBlock {
+                    tahun,
+                    bawah: 1.5,
+                    atas: 3.5,
+                });
+
+            let seri_rows = sqlx::query(
+                "SELECT periode, inflasi_yoy::float8 AS yoy
+                   FROM inflasi_bulanan
+                  WHERE wilayah_kode = $1 AND periode <= $2 AND (sumber = $3) = $4
+                  ORDER BY periode DESC LIMIT 12",
+            )
+            .bind(wilayah)
+            .bind(periode)
+            .bind(SUMBER_DEMO)
+            .bind(is_demo)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db_err("seri_inflasi", e))?;
+
+            let mut seri: Vec<TitikSeriItem> = seri_rows
+                .into_iter()
+                .map(|s| {
+                    let p: NaiveDate = s.get("periode");
+                    TitikSeriItem {
+                        periode: p.format("%Y-%m-%d").to_string(),
+                        yoy: s.get("yoy"),
+                    }
+                })
+                .collect();
+            seri.reverse();
+
+            let peny_rows = sqlx::query(
+                "SELECT a.komoditas_kode AS kode, k.nama, a.andil::float8 AS andil
+                   FROM andil_inflasi a
+                   JOIN komoditas k ON k.kode = a.komoditas_kode
+                  WHERE a.wilayah_kode = $1 AND a.periode = $2 AND (a.sumber = $3) = $4
+                  ORDER BY ABS(a.andil) DESC, a.komoditas_kode LIMIT 6",
+            )
+            .bind(wilayah)
+            .bind(periode)
+            .bind(SUMBER_DEMO)
+            .bind(is_demo)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db_err("penyumbang_inflasi", e))?;
+
+            let penyumbang = peny_rows
+                .into_iter()
+                .map(|p| PenyumbangItem {
+                    kode: p.get("kode"),
+                    nama: p.get("nama"),
+                    andil: p.get("andil"),
+                })
+                .collect();
+
+            Some(InflasiBlock {
+                periode: periode.format("%Y-%m-%d").to_string(),
+                sumber,
+                diimpor_pada: r.get("diimpor_pada"),
+                ihk: r.get("ihk"),
+                yoy: r.get("yoy"),
+                mtm: r.get("mtm"),
+                ytd: r.get("ytd"),
+                sasaran,
+                seri,
+                penyumbang,
+            })
+        } else {
+            None
+        };
+
+        // 2. Neraca pangan terbaru
+        let neraca_rows = sqlx::query(
+            "SELECT n.komoditas_kode, k.nama, n.periode,
+                    n.produksi_ton::float8 AS produksi_ton,
+                    n.konsumsi_ton::float8 AS konsumsi_ton,
+                    n.stok_ton::float8 AS stok_ton,
+                    n.sumber
+               FROM neraca_pangan n
+               JOIN komoditas k ON k.kode = n.komoditas_kode
+              WHERE n.wilayah_kode = $1
+                AND (n.sumber = $2, n.periode) = (
+                    SELECT sumber = $2, periode FROM neraca_pangan
+                     WHERE wilayah_kode = $1
+                     ORDER BY (sumber = $2), periode DESC LIMIT 1
+                )
+              ORDER BY n.komoditas_kode",
+        )
+        .bind(wilayah)
+        .bind(SUMBER_DEMO)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("neraca_pangan", e))?;
+
+        let neraca = if let Some(first) = neraca_rows.first() {
+            let periode: NaiveDate = first.get("periode");
+            let sumber: String = first.get("sumber");
+            demo |= sumber == SUMBER_DEMO;
+            let items = neraca_rows
+                .into_iter()
+                .map(|r| NeracaItem {
+                    komoditas_kode: r.get("komoditas_kode"),
+                    nama: r.get("nama"),
+                    produksi_ton: r.get("produksi_ton"),
+                    konsumsi_ton: r.get("konsumsi_ton"),
+                    stok_ton: r.get("stok_ton"),
+                })
+                .collect();
+            Some(NeracaBlock {
+                periode: periode.format("%Y-%m-%d").to_string(),
+                sumber,
+                items,
+            })
+        } else {
+            None
+        };
+
+        // 3. Ruang fiskal (hanya bila pemanggil punya `fiskal.lihat`)
+        let fiskal = if include_fiskal {
+            let rows = sqlx::query(
+                "SELECT instrumen, pagu, realisasi, per_tanggal, sumber
+                   FROM ruang_fiskal
+                  WHERE (sumber = $1, tahun, per_tanggal) = (
+                      SELECT sumber = $1, tahun, per_tanggal FROM ruang_fiskal
+                       ORDER BY (sumber = $1), tahun DESC, per_tanggal DESC LIMIT 1
+                  )
+                  ORDER BY pagu DESC, instrumen",
+            )
+            .bind(SUMBER_DEMO)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db_err("ruang_fiskal", e))?;
+
+            if let Some(first) = rows.first() {
+                let sumber: String = first.get("sumber");
+                let per_tanggal: NaiveDate = first.get("per_tanggal");
+                demo |= sumber == SUMBER_DEMO;
+                let mut total_pagu: i64 = 0;
+                let mut total_real: i64 = 0;
+                let instrumen = rows
+                    .into_iter()
+                    .map(|r| {
+                        let pagu: i64 = r.get("pagu");
+                        let realisasi: i64 = r.get("realisasi");
+                        total_pagu += pagu;
+                        total_real += realisasi;
+                        InstrumenItem {
+                            nama: r.get("instrumen"),
+                            pagu,
+                            realisasi,
+                        }
+                    })
+                    .collect();
+                let skor = if total_pagu > 0 {
+                    (((total_pagu - total_real).max(0) as f64 / total_pagu as f64) * 100.0).round() as i32
+                } else {
+                    0
+                };
+                let status = if skor >= 60 {
+                    "MEMADAI"
+                } else if skor >= 30 {
+                    "TERBATAS"
+                } else {
+                    "KRITIS"
+                };
+                Some(FiskalBlock {
+                    sumber,
+                    per_tanggal: per_tanggal.format("%Y-%m-%d").to_string(),
+                    pagu: total_pagu,
+                    realisasi: total_real,
+                    skor,
+                    status: status.into(),
+                    instrumen,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // 4. EWS counts
+        let ews_rows = sqlx::query(
+            "SELECT severity::text AS severity, COUNT(*)::int AS jumlah
+               FROM ews_alert WHERE status <> 'SELESAI' GROUP BY severity",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("hitung_ews", e))?;
+
+        let mut ews = BTreeMap::new();
+        for r in ews_rows {
+            ews.insert(r.get::<String, _>("severity"), r.get::<i32, _>("jumlah"));
+        }
+
+        // 5. Intervensi counts
+        let int_rows = sqlx::query(
+            "SELECT lower(siklus::text) AS siklus,
+                    (COUNT(*) FILTER (WHERE tahap NOT LIKE '%-selesai'))::int AS aktif,
+                    (COUNT(*) FILTER (WHERE tahap LIKE '%-selesai'))::int AS selesai
+               FROM intervensi GROUP BY siklus",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db_err("hitung_intervensi", e))?;
+
+        let mut intervensi = BTreeMap::new();
+        for r in int_rows {
+            intervensi.insert(
+                r.get::<String, _>("siklus"),
+                IntervensiHitung {
+                    aktif: r.get("aktif"),
+                    selesai: r.get("selesai"),
+                },
+            );
+        }
+
+        // 6. Siklus dominan
+        let siklus_dominan = self
+            .get_siklus_aktif(wilayah)
+            .await?
+            .map_or_else(|| "normal".into(), |s| s.siklus);
+
+        Ok(EksekutifResponse {
+            demo,
+            inflasi,
+            neraca,
+            fiskal,
+            ews,
+            intervensi,
+            siklus_dominan,
+        })
+    }
+}
+
+// ── DTOs (exact Go JSON parity) ─────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KomoditasRow {
+    pub id: String,
+    pub kode: String,
+    pub nama: String,
+    pub satuan: String,
+    pub kategori: String,
+    pub harga_acuan: i32,
+    pub status: String,
+    pub versi: i32,
+    pub pilot: bool,
+    pub shelf_life_hari: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KabupatenRow {
+    pub id: String,
+    pub kode: String,
+    pub nama: String,
+    pub provinsi_kode: String,
+    pub jenis: String,
+    pub ibukota: String,
+    pub lat: f64,
+    pub lng: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasarRow {
+    pub id: String,
+    pub kode: String,
+    pub nama: String,
+    pub kabupaten_kode: String,
+    pub kecamatan_kode: Option<String>,
+    pub kecamatan_nama: Option<String>,
+    pub lat: f64,
+    pub lng: f64,
+    pub radius_meter: i32,
+    pub aktif: bool,
+    pub versi: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KecamatanRow {
+    pub id: String,
+    pub kode: String,
+    pub nama: String,
+    pub kabupaten_kode: String,
+    pub kode_dagri: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PedagangRow {
+    pub id: String,
+    pub kode: String,
+    pub nama: Option<String>,
+    pub aktif: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LokasiSpasialRow {
+    pub id: String,
+    pub kode: String,
+    pub jenis: String,
+    pub nama: String,
+    pub kabupaten_kode: String,
+    pub kecamatan_kode: Option<String>,
+    pub lat: f64,
+    pub lng: f64,
+    pub aktif: bool,
+    pub versi: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiklusAktifResponse {
+    pub siklus: String,
+    pub sejak: String,
+    pub otomatis: bool,
+    pub alasan: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AturanSiklusRow {
+    pub id: String,
+    pub kode: String,
+    pub siklus: String,
+    pub indikator: String,
+    pub jenis_ews: Option<String>,
+    pub severity_min: Option<String>,
+    pub jumlah_min: Option<i32>,
+    pub ambang: Option<f64>,
+    pub prioritas: i32,
+    pub pulih_jam: i32,
+    pub aktif: bool,
+    pub keterangan: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KpiTargetRow {
+    pub nilai: f64,
+    pub ambang_waspada: Option<f64>,
+    pub baseline: Option<f64>,
+    pub periode_mulai: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KpiNilaiRow {
+    pub periode: String,
+    pub nilai: f64,
+    pub versi: i32,
+    pub dihitung_pada: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KpiIndikatorRow {
+    pub kode: String,
+    pub kelompok: String,
+    pub nama: String,
+    pub deskripsi: String,
+    pub rumus: String,
+    pub satuan: String,
+    pub arah_baik: String,
+    pub frekuensi: String,
+    pub otomatis: bool,
+    pub target: Option<KpiTargetRow>,
+    pub nilai: Option<KpiNilaiRow>,
+    pub tren: Vec<KpiNilaiRow>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EksekutifResponse {
+    pub demo: bool,
+    pub inflasi: Option<InflasiBlock>,
+    pub neraca: Option<NeracaBlock>,
+    pub fiskal: Option<FiskalBlock>,
+    pub ews: BTreeMap<String, i32>,
+    pub intervensi: BTreeMap<String, IntervensiHitung>,
+    pub siklus_dominan: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InflasiBlock {
+    pub periode: String,
+    pub sumber: String,
+    pub diimpor_pada: DateTime<Utc>,
+    pub ihk: f64,
+    pub yoy: f64,
+    pub mtm: f64,
+    pub ytd: f64,
+    pub sasaran: SasaranBlock,
+    pub seri: Vec<TitikSeriItem>,
+    pub penyumbang: Vec<PenyumbangItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SasaranBlock {
+    pub tahun: i32,
+    pub bawah: f64,
+    pub atas: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TitikSeriItem {
+    pub periode: String,
+    pub yoy: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PenyumbangItem {
+    pub kode: String,
+    pub nama: String,
+    pub andil: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NeracaBlock {
+    pub periode: String,
+    pub sumber: String,
+    pub items: Vec<NeracaItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NeracaItem {
+    pub komoditas_kode: String,
+    pub nama: String,
+    pub produksi_ton: f64,
+    pub konsumsi_ton: f64,
+    pub stok_ton: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FiskalBlock {
+    pub sumber: String,
+    pub per_tanggal: String,
+    pub pagu: i64,
+    pub realisasi: i64,
+    pub skor: i32,
+    pub status: String,
+    pub instrumen: Vec<InstrumenItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstrumenItem {
+    pub nama: String,
+    pub pagu: i64,
+    pub realisasi: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntervensiHitung {
+    pub aktif: i32,
+    pub selesai: i32,
+}

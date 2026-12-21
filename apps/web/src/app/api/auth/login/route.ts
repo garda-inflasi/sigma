@@ -11,6 +11,7 @@ import {
 import type { MasukanGalat } from "@/lib/auth/pesan-login";
 import { validateRedirectUrl } from "@/lib/bff/safe-redirect";
 import { applySecurityHeaders } from "@/lib/bff/security-headers";
+import { hasUnsafeChars } from "@/lib/validation/owasp";
 import {
   adalahSesi,
   attachSession,
@@ -66,6 +67,9 @@ export async function POST(request: NextRequest) {
   const password = typeof body.password === "string" ? body.password : "";
   if (!email || !password) {
     return gagal({ status: 400, pesan: "Email dan password wajib diisi." });
+  }
+  if (hasUnsafeChars(email) || hasUnsafeChars(password, false) || email.length > 254 || password.length > 256) {
+    return gagal({ status: 400, pesan: "Email atau password mengandung karakter tidak diizinkan." });
   }
   const redirectTo =
     validateRedirectUrl(

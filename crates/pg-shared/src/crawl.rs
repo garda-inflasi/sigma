@@ -1,0 +1,208 @@
+//! PostgreSQL metadata & field-sync repository helpers for `crawler`:
+//! - `public.crawl_runs` idempotent upsert, freshness & failed-source queries
+//! - `ml.v_raw_harga` read-only field price reader (respects `pg-app`/`pg-ml` isolation)
+//! - Transaction-scoped advisory lock helper using canonical `garda.job.<name>` keys
+
+use chrono::{DateTime, NaiveDate, Utc};
+use kernel::{KernelError, canonical_job_lock_string};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+
+/// Strongly-typed metadata row matching `public.crawl_runs` CHECK constraints.
+#[derive(Debug, Clone)]
+pub struct CrawlRunUpsert {
+    pub run_id: String,
+    pub crawler: String,
+    pub source_code: String,
+    pub dataset_name: String,
+    pub crawl_date: NaiveDate,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub status: String,
+    pub new_count: i32,
+    pub carried_forward_count: i32,
+    pub last_available_date: Option<NaiveDate>,
+    pub s3_prefix: String,
+    pub schema_version: String,
+    pub payload_sha256: String,
+    pub message: String,
+    pub trigger: String,
+}
+
+/// Sanitized field entry row read from PostgreSQL view `ml.v_raw_harga`.
+#[derive(Debug, Clone)]
+pub struct RawHargaViewRow {
+    pub id: i64,
+    pub komoditas_kode: String,
+    pub kabupaten_kode: String,
+    pub pasar_id: String,
+    pub tipe: String,
+    pub harga: i32,
+    pub status: String,
+    pub dicatat_pada: DateTime<Utc>,
+    pub tanggal: NaiveDate,
+}
+
+/// Try acquiring a canonical transaction-scoped advisory lock (`garda.job.crawler.<scope>`).
+pub async fn try_lock_crawler_job(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &str,
+) -> Result<bool, KernelError> {
+    let canonical = canonical_job_lock_string(&format!("crawler.{scope}"));
+    sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(canonical)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| KernelError::Internal(format!("advisory lock crawler gagal: {e}")))
+}
+
+/// Idempotently upsert one run metadata row into `public.crawl_runs`.
+pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(), KernelError> {
+    let padded_sha = format!("{:<64}", &row.payload_sha256[..row.payload_sha256.len().min(64)]);
+    sqlx::query(
+        r#"
+        INSERT INTO public.crawl_runs (
+            run_id, crawler, sumber, dataset, crawl_date, mulai, selesai, status,
+            jumlah_baru, jumlah_diteruskan, last_available_date, s3_prefix,
+            schema_version, payload_sha256, pesan, pemicu
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        ON CONFLICT (run_id) DO UPDATE SET
+            crawler = EXCLUDED.crawler,
+            selesai = EXCLUDED.selesai,
+            status = EXCLUDED.status,
+            jumlah_baru = EXCLUDED.jumlah_baru,
+            jumlah_diteruskan = EXCLUDED.jumlah_diteruskan,
+            last_available_date = EXCLUDED.last_available_date,
+            s3_prefix = EXCLUDED.s3_prefix,
+            payload_sha256 = EXCLUDED.payload_sha256,
+            pesan = EXCLUDED.pesan
+        "#,
+    )
+    .bind(&row.run_id)
+    .bind(&row.crawler)
+    .bind(row.source_code.trim().to_ascii_uppercase())
+    .bind(row.dataset_name.trim().to_ascii_lowercase())
+    .bind(row.crawl_date)
+    .bind(row.started_at)
+    .bind(row.finished_at)
+    .bind(&row.status)
+    .bind(row.new_count.max(0))
+    .bind(row.carried_forward_count.max(0))
+    .bind(row.last_available_date)
+    .bind(&row.s3_prefix)
+    .bind(&row.schema_version)
+    .bind(padded_sha)
+    .bind(&row.message)
+    .bind(&row.trigger)
+    .execute(pool)
+    .await
+    .map_err(|e| KernelError::Internal(format!("upsert public.crawl_runs gagal: {e}")))?;
+    Ok(())
+}
+
+/// Find latest retryable ERROR sources in `public.crawl_runs` (excluding `DILEWATI: ` guards).
+pub async fn find_failed_sources(
+    pool: &PgPool,
+    ordered_sources: &[&str],
+) -> Result<Vec<String>, KernelError> {
+    let rows = sqlx::query(
+        r#"
+        SELECT DISTINCT ON (sumber, dataset) sumber, status, pesan
+        FROM public.crawl_runs
+        ORDER BY sumber, dataset, selesai DESC NULLS LAST, created_at DESC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| KernelError::Internal(format!("baca failed sources dari crawl_runs gagal: {e}")))?;
+
+    let mut failed_set = std::collections::BTreeSet::new();
+    for row in rows {
+        let sumber: String = row.try_get("sumber").map_err(|e| KernelError::Internal(e.to_string()))?;
+        let status: String = row.try_get("status").map_err(|e| KernelError::Internal(e.to_string()))?;
+        let pesan: String = row.try_get("pesan").map_err(|e| KernelError::Internal(e.to_string()))?;
+        if status == "ERROR" && !pesan.starts_with("DILEWATI: ") {
+            failed_set.insert(sumber.to_ascii_uppercase());
+        }
+    }
+
+    Ok(ordered_sources
+        .iter()
+        .filter(|src| failed_set.contains(**src))
+        .map(|src| (*src).to_string())
+        .collect())
+}
+
+/// Read the latest non-error WIB crawl date for `source_code` (restores daily scheduler slot).
+pub async fn latest_successful_crawl_date(
+    pool: &PgPool,
+    source_code: &str,
+) -> Result<Option<NaiveDate>, KernelError> {
+    sqlx::query_scalar(
+        r#"
+        SELECT max(crawl_date)
+        FROM public.crawl_runs
+        WHERE sumber = $1
+          AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+        "#,
+    )
+    .bind(source_code.trim().to_ascii_uppercase())
+    .fetch_one(pool)
+    .await
+    .map_err(|e| KernelError::Internal(format!("baca slot harian crawl_runs gagal: {e}")))
+}
+
+/// Check if an identical `(sumber, dataset, payload_sha256)` was already persisted recently.
+pub async fn has_duplicate_payload_sha(
+    pool: &PgPool,
+    source_code: &str,
+    dataset_name: &str,
+    payload_sha256: &str,
+) -> Result<bool, KernelError> {
+    let padded = format!("{:<64}", &payload_sha256[..payload_sha256.len().min(64)]);
+    sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM public.crawl_runs
+            WHERE sumber = $1 AND dataset = $2 AND payload_sha256 = $3
+              AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+        )
+        "#,
+    )
+    .bind(source_code.trim().to_ascii_uppercase())
+    .bind(dataset_name.trim().to_ascii_lowercase())
+    .bind(padded)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| KernelError::Internal(format!("cek duplikat crawl_runs gagal: {e}")))
+}
+
+/// Read validated/published field entries strictly through PostgreSQL view `ml.v_raw_harga`.
+pub async fn read_raw_harga_view(pool: &PgPool) -> Result<Vec<RawHargaViewRow>, KernelError> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, komoditas_kode, kabupaten_kode, pasar_id, tipe, harga, status, dicatat_pada, tanggal
+        FROM ml.v_raw_harga
+        ORDER BY dicatat_pada ASC, id ASC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| KernelError::Internal(format!("baca view ml.v_raw_harga gagal: {e}")))?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(RawHargaViewRow {
+            id: row.try_get("id").map_err(|e| KernelError::Internal(e.to_string()))?,
+            komoditas_kode: row.try_get("komoditas_kode").map_err(|e| KernelError::Internal(e.to_string()))?,
+            kabupaten_kode: row.try_get("kabupaten_kode").map_err(|e| KernelError::Internal(e.to_string()))?,
+            pasar_id: row.try_get("pasar_id").map_err(|e| KernelError::Internal(e.to_string()))?,
+            tipe: row.try_get("tipe").map_err(|e| KernelError::Internal(e.to_string()))?,
+            harga: row.try_get("harga").map_err(|e| KernelError::Internal(e.to_string()))?,
+            status: row.try_get("status").map_err(|e| KernelError::Internal(e.to_string()))?,
+            dicatat_pada: row.try_get("dicatat_pada").map_err(|e| KernelError::Internal(e.to_string()))?,
+            tanggal: row.try_get("tanggal").map_err(|e| KernelError::Internal(e.to_string()))?,
+        });
+    }
+    Ok(out)
+}

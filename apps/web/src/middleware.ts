@@ -45,11 +45,20 @@ function respond(request: NextRequest, decision: EdgeDecision): NextResponse {
   return response;
 }
 
-function withSecurityHeaders(response: NextResponse): NextResponse {
+function withSecurityHeaders(
+  response: NextResponse,
+  pathname: string,
+): NextResponse {
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-XSS-Protection", "0");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (pathname.startsWith("/api/")) {
+    response.headers.set(
+      "Content-Security-Policy",
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    );
+  }
   // Strict-Transport-Security sengaja tidak dikirim di sini: edge tidak tahu
   // apakah request datang lewat TLS (Caddy yang mengakhiri TLS) dan HSTS lewat
   // HTTP memaksa browser menaikkan http://localhost ke https://localhost.
@@ -66,7 +75,10 @@ export function middleware(request: NextRequest) {
     pulihBaru: request.cookies.has(RESUME_COOKIE),
     nowSeconds: Math.floor(Date.now() / 1000),
   });
-  return withSecurityHeaders(respond(request, decision));
+  return withSecurityHeaders(
+    respond(request, decision),
+    request.nextUrl.pathname,
+  );
 }
 
 export const config = {

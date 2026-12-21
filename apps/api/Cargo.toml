@@ -1,0 +1,57 @@
+[package]
+name = "api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+backoffice = { path = "../../crates/contexts/backoffice" }
+chrono.workspace = true
+clap.workspace = true
+cold-storage = { path = "../../crates/contexts/cold-storage" }
+dashboard = { path = "../../crates/contexts/dashboard" }
+email-adapter = { path = "../../crates/adapters/email" }
+geoip = { path = "../../crates/adapters/geoip" }
+http.workspace = true
+http-admin = { path = "../../crates/adapters/http-admin" }
+http-api = { path = "../../crates/adapters/http-api" }
+http-core = { path = "../../crates/adapters/http-core" }
+identity = { path = "../../crates/contexts/identity" }
+kernel = { path = "../../crates/kernel" }
+kpi = { path = "../../crates/contexts/kpi" }
+lapangan = { path = "../../crates/contexts/lapangan" }
+llm-claude = { path = "../../crates/adapters/llm-claude" }
+object-store-adapter = { path = "../../crates/adapters/object-store" }
+policy-brief = { path = "../../crates/contexts/policy-brief" }
+postgres-primary = { path = "../../crates/adapters/postgres-primary" }
+prediksi = { path = "../../crates/contexts/prediksi" }
+redis-adapter = { path = "../../crates/adapters/redis" }
+routing-valhalla = { path = "../../crates/adapters/routing-valhalla" }
+runtime = { path = "../../crates/runtime" }
+spasial = { path = "../../crates/contexts/spasial" }
+sso-oidc = { path = "../../crates/adapters/sso-oidc" }
+security = { path = "../../crates/adapters/security" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+webpush = { path = "../../crates/adapters/webpush" }
+
+[dev-dependencies]
+ingestion = { path = "../../crates/contexts/ingestion" }
+ingestion-connectors = { path = "../../crates/adapters/ingestion-connectors" }
+intervensi = { path = "../../crates/contexts/intervensi" }
+jsonwebtoken.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+sqlx.workspace = true
+testkit = { path = "../../crates/testkit" }
+
+[lints]
+workspace = true

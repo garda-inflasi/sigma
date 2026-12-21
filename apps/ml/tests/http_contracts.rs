@@ -1,0 +1,124 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ml_http::control::{CycleExecutor, PipelineControlState, build_control_router};
+use ml_http::inference::build_inference_router;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+async fn send_http(addr: std::net::SocketAddr, method: &str, path: &str, body: Option<&str>) -> (String, String) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let payload = body.unwrap_or("");
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, resp_body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    (head.lines().next().unwrap_or("").to_string(), resp_body.to_string())
+}
+
+#[tokio::test]
+async fn inference_http_server_matches_python_golden_contract_and_rejects_bad_payload() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, build_inference_router()).await;
+    });
+
+    // 1. /health
+    let (st, body) = send_http(addr, "GET", "/health", None).await;
+    assert!(st.contains("200"), "{st}");
+    assert!(body.contains("\"status\":\"ok\""), "{body}");
+
+    // 2. /train using real Python golden input points
+    let fixture_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/python_parity/inference_golden.json");
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(fixture_path).unwrap()).unwrap();
+    let train_req = json!({
+        "komoditas_kode": "CBM-KRT",
+        "horizon": [7, 14, 30],
+        "seri": [{ "id": "1171", "titik": golden["input_points"] }],
+    });
+    let (st, body) = send_http(addr, "POST", "/train", Some(&train_req.to_string())).await;
+    assert!(st.contains("200"), "{st}: {body}");
+    let train_resp: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(train_resp["ringkasan"]["n_seri_ok"], 1);
+    let seri = &train_resp["seri"][0];
+    assert_eq!(seri["status"], "OK");
+    assert_eq!(seri["algoritma"], golden["train_output"]["algoritma"]);
+    assert_eq!(seri["params"], golden["train_output"]["params"]);
+
+    // 3. /predict using trained parameters -> matches golden rounded IDR forecast within 1 Rp.
+    let predict_req = json!({
+        "komoditas_kode": "CBM-KRT",
+        "horizon": [7, 14, 30],
+        "seri": [{
+            "id": "1171",
+            "algoritma": seri["algoritma"],
+            "params": seri["params"],
+            "galat_rmse": seri["galat_rmse"],
+            "titik": golden["input_points"],
+        }],
+    });
+    let (st, body) = send_http(addr, "POST", "/predict", Some(&predict_req.to_string())).await;
+    assert!(st.contains("200"), "{st}: {body}");
+    let pred_resp: Value = serde_json::from_str(&body).unwrap();
+    let ramalan = pred_resp["seri"][0]["ramalan"].as_array().unwrap();
+    let py_ramalan = golden["predict_output"]["ramalan"].as_array().unwrap();
+    assert_eq!(ramalan.len(), py_ramalan.len());
+    for (r, p) in ramalan.iter().zip(py_ramalan.iter()) {
+        assert_eq!(r["horizon_hari"], p["horizon_hari"]);
+        assert_eq!(r["tanggal_target"], p["tanggal_target"]);
+        assert!((r["nilai"].as_f64().unwrap() - p["nilai"].as_f64().unwrap()).abs() <= 1.0);
+    }
+
+    // 4. Negative price payload rejected with 400.
+    let bad_req = json!({
+        "horizon": [7],
+        "seri": [{ "id": "bad", "titik": [{ "tanggal": "2026-06-01", "nilai": -100.0 }] }],
+    });
+    let (st, _) = send_http(addr, "POST", "/train", Some(&bad_req.to_string())).await;
+    assert!(st.contains("400"), "{st}");
+}
+
+#[tokio::test]
+async fn control_plane_enforces_anti_double_run_and_reports_progress() {
+    let executor: CycleExecutor = Arc::new(|progress| {
+        Box::pin(async move {
+            progress("TRAINING", 50, "Melatih model...", Some("C20260630T10Z"));
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            Ok(json!({ "cycle_id": "C20260630T10Z", "status": "BERHASIL" }))
+        })
+    });
+    let state = PipelineControlState::new(executor);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, build_control_router(state)).await;
+    });
+
+    let (st, body) = send_http(addr, "GET", "/health", None).await;
+    assert!(st.contains("200") && body.contains("\"ok\":true"));
+
+    let (st1, _) = send_http(addr, "POST", "/run", None).await;
+    assert!(st1.contains("202"), "first run should return 202: {st1}");
+
+    // Second immediate trigger must be rejected with 409 Conflict.
+    let (st2, _) = send_http(addr, "POST", "/run", None).await;
+    assert!(st2.contains("409"), "concurrent run must return 409: {st2}");
+
+    // Wait for completion and verify /status snapshot.
+    tokio::time::sleep(Duration::from_millis(220)).await;
+    let (st3, body) = send_http(addr, "GET", "/status", None).await;
+    assert!(st3.contains("200"), "{st3}");
+    let snap: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(snap["berjalan"], false);
+    assert_eq!(snap["tahap"], "SELESAI");
+    assert_eq!(snap["progress_pct"], 100);
+    assert_eq!(snap["cycle_id"], "C20260630T10Z");
+}

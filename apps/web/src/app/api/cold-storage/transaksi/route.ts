@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { coldStorageApi } from "@/lib/bff/api-client";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { errorResponse, privateJsonResponse } from "@/lib/bff/security-headers";
+import { hasMarkupOrScript, hasUnsafeChars } from "@/lib/validation/owasp";
 
 const JENIS = ["MASUK", "KELUAR", "PINDAH"];
 /** Kolom yang diteruskan ke backend; selebihnya dibuang. */
@@ -38,6 +39,12 @@ export async function POST(request: NextRequest) {
 
   if (typeof body.jenis !== "string" || !JENIS.includes(body.jenis)) {
     return errorResponse("Jenis transaksi tidak dikenal.", 400);
+  }
+  for (const k of ["pemilik", "alasan", "komoditas_kode"] as const) {
+    const v = body[k];
+    if (typeof v === "string" && (hasUnsafeChars(v, k === "alasan") || hasMarkupOrScript(v))) {
+      return errorResponse(`Field ${k} mengandung karakter tidak diizinkan.`, 400);
+    }
   }
   const forwarded = Object.fromEntries(
     KOLOM.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]),

@@ -348,13 +348,13 @@ garda_repo_root() {
   local start="${1:-$(pwd)}"
   local dir="$start"
   while [[ "$dir" != "/" ]]; do
-    if [[ -f "$dir/compose.yaml" && -d "$dir/scripts" ]]; then
+    if [[ -f "$dir/docker/compose.yaml" && -d "$dir/scripts" ]]; then
       printf '%s' "$dir"
       return 0
     fi
     dir="$(dirname "$dir")"
   done
-  die "Tidak bisa menemukan root repo (cari compose.yaml + scripts/)." \
+  die "Tidak bisa menemukan root repo (cari docker/compose.yaml + scripts/)." \
       "Jalankan script dari dalam direktori repo garda-inflasi."
 }
 

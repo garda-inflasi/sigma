@@ -1,0 +1,112 @@
+[workspace]
+resolver = "2"
+members = [
+    "xtask",
+    "apps/api",
+    "apps/crawler",
+    "apps/ml",
+    "apps/worker",
+    "crates/kernel",
+    "crates/crawler-core",
+    "crates/domain",
+    "crates/ml-core",
+    "crates/pg-shared",
+    "crates/pg-app",
+    "crates/pg-ml",
+    "crates/infra-clients",
+    "crates/runtime",
+    "crates/testkit",
+    "crates/contexts/identity",
+    "crates/contexts/backoffice",
+    "crates/contexts/master",
+    "crates/contexts/ingestion",
+    "crates/contexts/harga",
+    "crates/contexts/lapangan",
+    "crates/contexts/dashboard",
+    "crates/contexts/ews",
+    "crates/contexts/prediksi",
+    "crates/contexts/spasial",
+    "crates/contexts/cold-storage",
+    "crates/contexts/intervensi",
+    "crates/contexts/policy-brief",
+    "crates/contexts/kpi",
+    "crates/contexts/siklus",
+    "crates/contexts/ml-api",
+    "crates/adapters/security",
+    "crates/adapters/email",
+    "crates/adapters/sso-oidc",
+    "crates/adapters/geoip",
+    "crates/adapters/postgres-primary",
+    "crates/adapters/redis",
+    "crates/adapters/object-store",
+    "crates/adapters/ingestion-connectors",
+    "crates/adapters/routing-valhalla",
+    "crates/adapters/llm-claude",
+    "crates/adapters/webpush",
+    "crates/adapters/http-core",
+    "crates/adapters/http-api",
+    "crates/adapters/http-admin",
+    "crates/ml/ml-domain",
+    "crates/ml/ml-data",
+    "crates/ml/ml-features",
+    "crates/ml/ml-models",
+    "crates/ml/ml-eval",
+    "crates/ml/ml-post",
+    "crates/ml/ml-http",
+    "crates/ml/ml-incremental",
+    "crates/ml/ml-memory",
+    "crates/ml/ml-tsfm",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.90"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+mod_module_files = "deny"
+
+[workspace.dependencies]
+aes-gcm = "0.10"
+arrow-array = "55"
+arrow-schema = "55"
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+bcrypt = "0.17"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+half = { version = "2", features = ["serde"] }
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+jsonwebtoken = { version = "9", default-features = false }
+matchit = "0.8"
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.17", default-features = false }
+object_store = { version = "0.12", features = ["aws"] }
+parquet = { version = "55", default-features = false, features = ["arrow", "zstd"] }
+rand = "0.9"
+redis = { version = "0.31", features = ["tokio-comp", "connection-manager"] }
+safetensors = "0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json", "macros", "uuid"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "io-util", "time", "sync"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }

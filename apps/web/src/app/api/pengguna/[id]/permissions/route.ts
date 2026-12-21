@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { handleRouteError, requireSession } from "@/lib/bff/handler";
 import { POLA_NAMA_IZIN, rbacApiServer } from "@/lib/bff/rbac-api";
 import { errorResponse, jsonResponse } from "@/lib/bff/security-headers";
+import { hasMarkupOrScript, hasUnsafeChars } from "@/lib/validation/owasp";
 
 /** GET /api/pengguna/:id/permissions — izin dari peran, izin langsung, dan yang berlaku. */
 export async function GET(
@@ -39,8 +40,13 @@ export async function POST(
     if (typeof body.izin !== "string" || !POLA_NAMA_IZIN.test(body.izin)) {
       return errorResponse("Izin tidak valid.", 400);
     }
-    if (typeof body.alasan !== "string" || !body.alasan.trim()) {
-      return errorResponse("Alasan wajib diisi.", 400);
+    if (
+      typeof body.alasan !== "string" ||
+      !body.alasan.trim() ||
+      hasUnsafeChars(body.alasan, true) ||
+      hasMarkupOrScript(body.alasan)
+    ) {
+      return errorResponse("Alasan wajib diisi dan tidak boleh mengandung karakter terlarang.", 400);
     }
     if (
       body.berlaku_sampai !== undefined &&

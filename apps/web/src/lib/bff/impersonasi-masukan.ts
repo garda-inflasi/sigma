@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/impersonasi";
 import type { Role } from "@/lib/rbac/roles";
 import { canAccessRoute } from "@/lib/rbac/routes";
+import { hasMarkupOrScript, hasUnsafeChars } from "@/lib/validation/owasp";
 import { validateRedirectUrl } from "./safe-redirect";
 
 export type Hasil<T> = { ok: true; nilai: T } | { ok: false; pesan: string };
@@ -62,6 +63,9 @@ export function bacaMulai(
   if (alasan !== undefined && alasan !== null) {
     if (typeof alasan !== "string") return gagal("Alasan harus berupa teks.");
     const a = alasan.trim();
+    if (hasUnsafeChars(a, true) || hasMarkupOrScript(a)) {
+      return gagal("Alasan mengandung karakter atau tag HTML yang tidak diizinkan.");
+    }
     if (panjang(a) > MAKS_ALASAN) {
       return gagal(`Alasan maksimal ${MAKS_ALASAN} karakter.`);
     }

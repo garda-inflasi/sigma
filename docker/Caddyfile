@@ -64,24 +64,33 @@
 	@https protocol https
 	header @https Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 
-	# ── Health check passthrough ───────────────────────────────────
+	# ── Health check passthrough (Rust api ops port) ───────────────
 	handle /healthz {
-		reverse_proxy api:8080
+		reverse_proxy api:9090
 	}
 
-	# ── Swagger UI (API docs) ──────────────────────────────────────
+	# ── Canary health probe (kept for compatibility) ───────────────
+	handle /api/v2/healthz {
+		rewrite * /healthz
+		reverse_proxy api:9090
+	}
+
+	# ── Swagger UI / OpenAPI (disabled in production unless CADDY_ENABLE_SWAGGER=true) ──
+	@swagger_disabled {
+		path /swagger/*
+		expression `"{$CADDY_ENABLE_SWAGGER:false}" != "true"`
+	}
+	respond @swagger_disabled 404
+
 	handle /swagger/* {
 		reverse_proxy api:8080
 	}
 
-	# ── Direct Go API access (legacy) ──────────────────────────────
-	# /api/v1/* → Go /v1/*  (strips the /api prefix).
-	# Declared before the general /api/* rule for readability; Caddy
-	# evaluates handle directives by most-specific-path match, so
-	# /api/v1/* always wins over /api/* regardless of order.
+	# ── Public + Admin API (/api/v1/* -> Rust api:8080) ────────────
 	# flush_interval -1: teruskan tiap byte segera, jangan di-buffer. Wajib untuk SSE
-	# (GET /api/v1/ews/stream); tanpa ini event alert tertahan di proxy.
-	handle_path /api/v1/* {
+	# (GET /api/v1/ews/stream & /api/v1/ml/jobs/stream); tanpa ini event tertahan di proxy.
+	handle /api/v1/* {
+		uri strip_prefix /api
 		reverse_proxy api:8080 {
 			flush_interval -1
 		}

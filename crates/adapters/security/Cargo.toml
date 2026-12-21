@@ -1,0 +1,27 @@
+[package]
+name = "security"
+description = "JWT HS256 (Go compat), bcrypt 12, AES-256-GCM keyring v1:, HMAC, TOTP, and CSPRNG adapters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+base64.workspace = true
+bcrypt.workspace = true
+chrono.workspace = true
+hex.workspace = true
+hmac.workspace = true
+jsonwebtoken.workspace = true
+kernel = { path = "../../kernel" }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand.workspace = true
+serde.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+subtle.workspace = true

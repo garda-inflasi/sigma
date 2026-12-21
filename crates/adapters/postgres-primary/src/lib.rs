@@ -1,0 +1,129 @@
+//! PostgreSQL primary adapter (SQLx): pool builder, readiness probe, advisory lock,
+//! `REPEATABLE READ READ ONLY` helper, and live G1 repositories (`eksekutif`, `kpi`,
+//! `siklus`, `master`). ZERO MongoDB or `pgvector`.
+
+pub mod audit_tx;
+pub mod auth_ops;
+pub mod domain;
+pub mod g1;
+pub mod iam_master_ops;
+pub mod ops_05_10;
+pub mod ops_11_16;
+pub mod ops_17_21;
+pub mod ops_ingestion_medallion;
+pub mod ops_secondary;
+pub mod worker_ops;
+
+use std::time::Duration;
+
+use kernel::KernelError;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Postgres, Transaction};
+
+pub use audit_tx::{
+    AuditIntegrityReport, AuditWriteEvent, attach_impersonation_metadata, record_audit_tx,
+    verify_audit_chain_live,
+};
+pub use auth_ops::{PgAuthOps, RefreshRotationResult};
+pub use domain::{AuditListQuery, PgDomainRepo, UserListQuery};
+pub use iam_master_ops::{PgAdminMasterOps, check_audit_log_privileges, verify_catalog_against_db};
+pub use ops_05_10::{CreateHargaInput, KpiRawRow, PgOps0510, redact_config_json};
+pub use ops_11_16::{GangguanInput, PgOps1116, TelemetriBatchItem};
+pub use ops_17_21::PgOps1721;
+pub use ops_ingestion_medallion::PgMedallionOps;
+pub use ops_secondary::{CakupanPeran, PgSecondaryOps};
+pub use worker_ops::{
+    AUDIT_MAINTENANCE_LOCK_KEY, MigrationEntry, MigrationReport, OutboxRelayReport, PgWorkerOps,
+    derive_lock_key, enqueue_outbox_tx, extract_goose_up_sql, outbox_retry_backoff_secs,
+    run_goose_migrations,
+};
+pub use g1::{
+    AturanSiklusRow, EksekutifResponse, FiskalBlock, InflasiBlock, InstrumenItem,
+    IntervensiHitung, KabupatenRow, KecamatanRow, KomoditasRow, KpiIndikatorRow, KpiNilaiRow,
+    KpiTargetRow, LokasiSpasialRow, NeracaBlock, NeracaItem, PasarRow, PedagangRow,
+    PenyumbangItem, PgG1Repo, SasaranBlock, SiklusAktifResponse, TitikSeriItem,
+};
+
+#[derive(Debug, Clone)]
+pub struct PgConfig {
+    pub url: String,
+    pub max_connections: u32,
+    pub acquire_timeout_secs: u64,
+}
+
+impl PgConfig {
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            max_connections: 10,
+            acquire_timeout_secs: 5,
+        }
+    }
+}
+
+pub async fn connect_pool(cfg: &PgConfig) -> Result<PgPool, KernelError> {
+    PgPoolOptions::new()
+        .max_connections(cfg.max_connections)
+        .acquire_timeout(Duration::from_secs(cfg.acquire_timeout_secs))
+        .connect(&cfg.url)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "gagal koneksi PostgreSQL");
+            KernelError::Internal("gagal koneksi basis data".into())
+        })
+}
+
+pub async fn healthcheck(pool: &PgPool) -> Result<Option<i64>, KernelError> {
+    let one: i32 = sqlx::query_scalar("SELECT 1")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "ping PostgreSQL gagal");
+            KernelError::Internal("gagal koneksi basis data".into())
+        })?;
+    debug_assert_eq!(one, 1);
+    let version: Option<i64> = sqlx::query_scalar(
+        "SELECT max(version_id) FROM goose_db_version WHERE is_applied = true",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    Ok(version)
+}
+
+/// Start a snapshot-consistent `REPEATABLE READ READ ONLY` transaction (required for `stok`/`logistik`).
+pub async fn begin_repeatable_read_ro(
+    pool: &PgPool,
+) -> Result<Transaction<'_, Postgres>, KernelError> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "begin tx gagal");
+            KernelError::Internal("kesalahan transaksi basis data".into())
+        })?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "set REPEATABLE READ gagal");
+            KernelError::Internal("kesalahan transaksi basis data".into())
+        })?;
+    Ok(tx)
+}
+
+/// Non-blocking PostgreSQL advisory lock (`pg_try_advisory_xact_lock`).
+pub async fn try_advisory_xact_lock(
+    tx: &mut Transaction<'_, Postgres>,
+    key: i64,
+) -> Result<bool, KernelError> {
+    sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock($1)")
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "advisory lock gagal");
+            KernelError::Internal("kesalahan kunci transaksi basis data".into())
+        })
+}

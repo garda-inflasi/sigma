@@ -17,6 +17,10 @@ export function applySecurityHeaders(response: NextResponse): NextResponse {
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=()"
   );
+  response.headers.set(
+    "Content-Security-Policy",
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+  );
 
   // Strict-Transport-Security is deliberately omitted here. Next.js cannot
   // tell whether the request arrived over TLS (Caddy terminates it), so

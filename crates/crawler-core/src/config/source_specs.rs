@@ -1,0 +1,171 @@
+//! Declarative dataset definitions & BPS indicator specs matching Python `source_specs.py`.
+
+use crate::config::bps_table_catalog::BPS_70_TABLES;
+use crate::config::reference_catalog::{BPS_ACEH_PROVINCE_CODE, REGENCIES};
+use crate::domain::entities::DatasetDefinition;
+
+pub const PIHPS_DAILY_DATASET: (&str, &str, &str, u32, u32) =
+    ("pihps_harga_pangan_harian", "raw_pangan_harian", "daily", 2, 30);
+pub const BMKG_FORECAST_DATASET: (&str, &str, &str, u32, u32) =
+    ("prakiraan_cuaca_adm4", "raw_iklim_bmkg", "daily", 1, 0);
+pub const BMKG_WARNINGS_DATASET: (&str, &str, &str, u32, u32) =
+    ("peringatan_dini_cuaca", "raw_iklim_bmkg", "daily", 1, 0);
+pub const OPEN_METEO_ARCHIVE_DATASET: (&str, &str, &str, u32, u32) =
+    ("arsip_iklim_harian", "raw_iklim_bmkg", "daily", 7, 0);
+pub const BAPANAS_DATASET: (&str, &str, &str, u32, u32) =
+    ("bapanas_panel_harga", "raw_pangan_harian", "daily", 2, 0);
+pub const SP2KP_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_kemendag_harian", "raw_pangan_harian", "daily", 2, 0);
+pub const FIELD_ENTRIES_DATASET: (&str, &str, &str, u32, u32) =
+    ("entri_harga", "raw_pangan_harian", "hourly", 1, 0);
+pub const DJPK_APBD_DATASET: (&str, &str, &str, u32, u32) =
+    ("apbd_pemda", "raw_neraca_ekonomi", "daily", 90, 730);
+
+pub fn to_dataset(spec: (&str, &str, &str, u32, u32)) -> DatasetDefinition {
+    DatasetDefinition::new(spec.0, spec.1, spec.2, spec.3, spec.4)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BpsIndicatorSpec {
+    pub key: &'static str,
+    pub indicator: &'static str,
+    pub unit: &'static str,
+    pub frequency: &'static str,
+    pub regions_kind: BpsRegionsKind,
+    pub fallback_var_id: &'static str,
+    pub domain_override: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BpsRegionsKind {
+    Ihk,
+    Ihk150,
+    AllAceh,
+    ProvinceOnly,
+}
+
+impl BpsIndicatorSpec {
+    pub fn regions(&self) -> Vec<&'static str> {
+        match self.regions_kind {
+            BpsRegionsKind::Ihk => vec![BPS_ACEH_PROVINCE_CODE, "1171", "1174", "1107", "1106", "1114"],
+            BpsRegionsKind::Ihk150 => vec!["0000", "1106", "1107", "1114", "1171", "1174"],
+            BpsRegionsKind::AllAceh => {
+                let mut v = Vec::with_capacity(1 + REGENCIES.len());
+                v.push(BPS_ACEH_PROVINCE_CODE);
+                v.extend(REGENCIES.iter().map(|r| r.code));
+                v
+            }
+            BpsRegionsKind::ProvinceOnly => vec![BPS_ACEH_PROVINCE_CODE],
+        }
+    }
+}
+
+pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
+    (
+        "ihk_150_kabkota",
+        "raw_bps_makro",
+        35,
+        1095,
+        &[BpsIndicatorSpec {
+            key: "ihk_150",
+            indicator: "indeks_harga_konsumen_150_kabkota",
+            unit: "indeks",
+            frequency: "BULANAN",
+            regions_kind: BpsRegionsKind::Ihk150,
+            fallback_var_id: "2245",
+            domain_override: "0000",
+        }],
+    ),
+    (
+        "bps_inflasi",
+        "raw_bps_makro",
+        35,
+        0,
+        &[
+            BpsIndicatorSpec { key: "inflasi_yoy", indicator: "inflasi_year_on_year", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "inflasi_mtm", indicator: "inflasi_month_to_month", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "inflasi_ytd", indicator: "inflasi_year_to_date", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "ihk", indicator: "indeks_harga_konsumen", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+        ],
+    ),
+    (
+        "bps_konsumsi_pendapatan",
+        "raw_konsumsi_pendapatan",
+        190,
+        0,
+        &[
+            BpsIndicatorSpec { key: "pengeluaran_per_kapita", indicator: "pengeluaran_per_kapita_sebulan", unit: "Rp/kapita/bulan", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pengeluaran_makanan", indicator: "persentase_pengeluaran_makanan", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+        ],
+    ),
+    (
+        "bps_neraca",
+        "raw_neraca_ekonomi",
+        100,
+        0,
+        &[
+            BpsIndicatorSpec { key: "pdrb_adhb", indicator: "pdrb_atas_dasar_harga_berlaku", unit: "juta Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pdrb_adhk", indicator: "pdrb_atas_dasar_harga_konstan", unit: "juta Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pertumbuhan_ekonomi", indicator: "laju_pertumbuhan_pdrb", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+        ],
+    ),
+    (
+        "bps_tenaga_kerja",
+        "raw_tenaga_kerja",
+        190,
+        0,
+        &[
+            BpsIndicatorSpec { key: "tpt", indicator: "tingkat_pengangguran_terbuka", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "tpak", indicator: "tingkat_partisipasi_angkatan_kerja", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "upah_buruh", indicator: "rata_rata_upah_buruh", unit: "Rp/bulan", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
+        ],
+    ),
+    (
+        "bps_pertanian",
+        "raw_sektor_primer",
+        35,
+        0,
+        &[
+            BpsIndicatorSpec { key: "ntp", indicator: "nilai_tukar_petani", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "produksi_padi", indicator: "produksi_padi", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+        ],
+    ),
+    (
+        "bps_kehutanan",
+        "raw_sektor_primer",
+        370,
+        0,
+        &[BpsIndicatorSpec { key: "produksi_kayu", indicator: "produksi_kayu_bulat", unit: "m3", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" }],
+    ),
+    (
+        "bps_perikanan",
+        "raw_sektor_primer",
+        370,
+        0,
+        &[BpsIndicatorSpec { key: "produksi_perikanan", indicator: "produksi_perikanan", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" }],
+    ),
+];
+
+pub fn bps_datasets() -> Vec<DatasetDefinition> {
+    BPS_DATASET_SPECS
+        .iter()
+        .map(|(name, col, sla, backfill, _)| DatasetDefinition::new(*name, *col, "daily", *sla, *backfill))
+        .collect()
+}
+
+pub fn bps_indicator_specs(dataset_name: &str) -> &'static [BpsIndicatorSpec] {
+    BPS_DATASET_SPECS
+        .iter()
+        .find(|(name, _, _, _, _)| *name == dataset_name)
+        .map(|(_, _, _, _, specs)| *specs)
+        .unwrap_or(&[])
+}
+
+pub const BPS_70_DATASETS: usize = 70;
+
+pub fn bps_70_dataset_defs() -> Vec<DatasetDefinition> {
+    BPS_70_TABLES
+        .iter()
+        .map(|spec| DatasetDefinition::new(spec.dataset_name(), spec.collection, "daily", 35, 0))
+        .collect()
+}

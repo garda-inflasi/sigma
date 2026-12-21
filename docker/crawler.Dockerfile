@@ -1,34 +1,36 @@
-# Layanan crawler Garda Inflasi. Konteks build: akar repo.
-FROM python:3.12-slim AS builder
+# Multi-stage Dockerfile for Garda Inflasi Crawler (100% Rust, zero MongoDB/Python)
+# Control plane: :8091 (internal) | Internal ops port: :9094 (/healthz, /readyz, /metrics)
 
-ENV UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
-
-RUN pip install --no-cache-dir "uv==0.12.19"
-
-WORKDIR /build
-COPY apps/crawler/pyproject.toml apps/crawler/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
-
-FROM python:3.12-slim AS runtime
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PATH=/opt/venv/bin:$PATH \
-    CRAWLER_BERKAS_DETAK=/tmp/garda-crawler-detak
-
-RUN addgroup --system --gid 10001 crawler \
-    && adduser --system --uid 10001 --ingroup crawler --no-create-home crawler
-
-COPY --from=builder /opt/venv /opt/venv
+FROM rust:bookworm AS builder
 WORKDIR /app
-COPY apps/crawler/src/garda_crawler ./garda_crawler
 
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY xtask ./xtask
+COPY apps/api ./apps/api
+COPY apps/crawler ./apps/crawler
+COPY apps/worker ./apps/worker
+COPY apps/ml ./apps/ml
+COPY crates ./crates
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/target \
+    cargo build --release -p crawler && cp /app/target/release/crawler /usr/local/bin/crawler
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home crawler
+
+COPY --from=builder /usr/local/bin/crawler /usr/local/bin/crawler
 USER crawler
 
-# Sehat bila penjadwal menulis detak dalam 3 menit terakhir.
-HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --retries=3 \
-  CMD ["python", "-m", "garda_crawler", "health"]
+ENV CRAWLER_CONTROL_ADDR="0.0.0.0:8091" \
+    CRAWLER_OPS_ADDR="0.0.0.0:9094"
 
-CMD ["python", "-m", "garda_crawler", "worker"]
+EXPOSE 8091
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/crawler", "healthcheck"]
+
+ENTRYPOINT ["/usr/local/bin/crawler"]
+CMD ["serve"]

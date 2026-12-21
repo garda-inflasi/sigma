@@ -84,14 +84,14 @@ test/ml/pipeline: ## Tes pipeline ML (GARDA_UJI_MONGO_URI mengaktifkan tes integ
 	cd apps/ml && uv sync --extra pipeline --extra dev && .venv/bin/python -m pytest
 
 pipeline/up: ## Nyalakan MongoDB, crawler harian, dan worker training per jam
-	docker compose -f compose.infra.yaml up -d --wait mongodb
-	docker compose --profile pipeline up -d --build crawler ml-worker
+	docker compose --project-directory . -f docker/compose.infra.yaml up -d --wait mongodb
+	docker compose --project-directory . -f docker/compose.yaml --profile pipeline up -d --build crawler ml-worker
 
 pipeline/down: ## Hentikan crawler dan worker training (data MongoDB tetap ada)
-	docker compose --profile pipeline stop crawler ml-worker
+	docker compose --project-directory . -f docker/compose.yaml --profile pipeline stop crawler ml-worker
 
 pipeline/logs: ## Lihat log crawler dan worker training
-	docker compose --profile pipeline logs -f crawler ml-worker
+	docker compose --project-directory . -f docker/compose.yaml --profile pipeline logs -f crawler ml-worker
 
 crawler/run: ## Jalankan crawl manual sekarang
 	docker compose --profile pipeline run --rm crawler python -m garda_crawler run --pemicu MANUAL
@@ -173,34 +173,34 @@ db/restore: ## Restore dump ke database BARU: make db/restore FILE=backups/x.dum
 	@if [ -z "$(FILE)" ] || [ -z "$(TARGET)" ]; then echo "Usage: make db/restore FILE=<dump> TARGET=<database baru>"; exit 1; fi
 	@sh scripts/backup/restore.sh "$(FILE)" --target-db "$(TARGET)"
 
-docker/backup/up: ## Nyalakan backup terjadwal (profile backup di compose.infra.yaml)
-	docker compose -f compose.infra.yaml --profile backup up -d backup
+docker/backup/up: ## Nyalakan backup terjadwal (profile backup di docker/compose.infra.yaml)
+	docker compose --project-directory . -f docker/compose.infra.yaml --profile backup up -d backup
 
 # ── Docker Compose targets ──────────────────────────────────────────────
 
 docker/infra/up: ## Start infrastructure services (Postgres, Redis, MongoDB, pgAdmin)
-	docker compose -f compose.infra.yaml up -d
+	docker compose --project-directory . -f docker/compose.infra.yaml up -d
 
 docker/infra/down: ## Stop infrastructure services
-	docker compose -f compose.infra.yaml down
+	docker compose --project-directory . -f docker/compose.infra.yaml down
 
 docker/infra/logs: ## View infrastructure logs
-	docker compose -f compose.infra.yaml logs -f
+	docker compose --project-directory . -f docker/compose.infra.yaml logs -f
 
 docker/app/up: ## Start application services (API, Web, Caddy)
-	docker compose up -d
+	docker compose --project-directory . -f docker/compose.yaml up -d
 
 docker/app/down: ## Stop application services
-	docker compose down
+	docker compose --project-directory . -f docker/compose.yaml down
 
 docker/app/logs: ## View application logs
-	docker compose logs -f
+	docker compose --project-directory . -f docker/compose.yaml logs -f
 
 docker/up: ## Start all services (infra + app)
 	@echo "=== Starting infrastructure services ==="
-	docker compose -f compose.infra.yaml up -d
+	docker compose --project-directory . -f docker/compose.infra.yaml up -d
 	@echo "=== Starting application services ==="
-	docker compose up -d
+	docker compose --project-directory . -f docker/compose.yaml up -d
 	@echo ""
 	@echo "✓ Semua layanan berjalan. Akses:"
 	@echo "   Frontend : https://localhost"
@@ -210,13 +210,13 @@ docker/up: ## Start all services (infra + app)
 	@echo "   MongoDB  : localhost:27017"
 
 docker/down: ## Stop all services (app + infra)
-	docker compose down
-	docker compose -f compose.infra.yaml down
+	docker compose --project-directory . -f docker/compose.yaml down
+	docker compose --project-directory . -f docker/compose.infra.yaml down
 
 docker/rebuild: ## Rebuild and restart all services
-	docker compose build --no-cache
-	docker compose -f compose.infra.yaml up -d
-	docker compose up -d
+	docker compose --project-directory . -f docker/compose.yaml build --no-cache
+	docker compose --project-directory . -f docker/compose.infra.yaml up -d
+	docker compose --project-directory . -f docker/compose.yaml up -d
 
 # Demo lengkap (infra + migrasi + seed + aplikasi) di port host alternatif supaya
 # tidak bentrok dengan proyek lain. Ganti dengan mis. `make docker/demo/up DEMO_CADDY_HTTP_PORT=9000`.
@@ -232,7 +232,7 @@ DEMO_MONGO_PORT ?= 27017
 DEMO_PGADMIN_VOLUME ?= garda_demo_pgadmin_data
 DEMO_MONGO_VOLUME ?= garda_demo_mongo_data
 # Mock OIDC (profil sso-mock) untuk "Masuk dengan Google" di demo/e2e. Penerbit http://sso.localhost:<port>/default
-# harus sama bagi browser (loopback host) dan container api (alias jaringan); lihat compose.yaml.
+# harus sama bagi browser (loopback host) dan container api (alias jaringan); lihat docker/compose.yaml.
 DEMO_SSO_MOCK_PORT ?= 8089
 # Batas percobaan auth per menit per IP di API Go (login, OTP, lupa/atur ulang kata sandi, SSO; bawaan produksi 10).
 # e2e (make test/e2e) login ke /api/v1/auth/login langsung ratusan kali per putaran dari satu IP: demo wajib
@@ -256,11 +256,11 @@ DEMO_ENV = POSTGRES_VOLUME=$(DEMO_POSTGRES_VOLUME) REDIS_VOLUME=$(DEMO_REDIS_VOL
 	AUTH_RATE_LIMIT_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT)
 
 docker/demo/up: ## Nyalakan demo: infra, migrasi, seed (reference+demo), lalu aplikasi
-	$(DEMO_ENV) docker compose -f compose.infra.yaml up -d --wait
-	$(DEMO_ENV) docker compose build
-	$(DEMO_ENV) docker compose run --rm migrate
-	$(DEMO_ENV) docker compose run --rm seed
-	$(DEMO_ENV) docker compose up -d api worker ml web caddy mailpit sso-mock
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.infra.yaml up -d --wait
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml build
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml run --rm migrate
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml run --rm seed
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml up -d api worker ml web caddy mailpit sso-mock
 	@echo ""
 	@echo "✓ Demo berjalan: http://localhost:$(DEMO_CADDY_HTTP_PORT)  (login: superadmin@gardainflasi.id / Garda2024!)"
 	@echo "  Kotak masuk email (Mailpit): http://localhost:$(DEMO_MAILPIT_PORT)"
@@ -269,8 +269,8 @@ docker/demo/up: ## Nyalakan demo: infra, migrasi, seed (reference+demo), lalu ap
 	@echo "  MongoDB (Local): localhost:$(DEMO_MONGO_PORT)"
 
 docker/demo/down: ## Matikan demo (data tetap di volume)
-	$(DEMO_ENV) docker compose down
-	$(DEMO_ENV) docker compose -f compose.infra.yaml down
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml down
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.infra.yaml down
 
 clean: ## Clean build artifacts
 	rm -rf apps/api/bin

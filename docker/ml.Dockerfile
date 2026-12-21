@@ -1,65 +1,45 @@
-# Dua target:
-#   pipeline  worker training (LightGBM, statsmodels, SHAP), bangun dengan --target pipeline
-#   server    layanan HTTP tanpa dependensi (target bawaan, harus tetap stage terakhir)
+# Multi-stage Dockerfile for Garda Inflasi ML (Rust)
+# Modes:
+#   - inference (default): stateless HTTP :8000 + ops :9093
+#   - control: internal control plane :8092 + ops :9093
+#   - worker: scheduled cycle worker + ops :9093
 
-# ── Dependensi pipeline, terkunci oleh uv.lock ─────────────────────────
-FROM python:3.12-slim AS pipeline-deps
-
-ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_LINK_MODE=copy
-
-RUN pip install --no-cache-dir "uv==0.12.19"
-
-WORKDIR /build
-COPY apps/ml/pyproject.toml apps/ml/uv.lock ./
-RUN uv sync --frozen --no-cache --extra pipeline
-
-# ── Worker pipeline ────────────────────────────────────────────────────
-FROM python:3.12-slim AS pipeline
-
-# libgomp1: runtime OpenMP yang dibutuhkan LightGBM.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PATH="/opt/venv/bin:$PATH" \
-    HOME=/tmp \
-    MPLCONFIGDIR=/tmp/matplotlib
-
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
-
-COPY --from=pipeline-deps /opt/venv /opt/venv
+FROM rust:bookworm AS builder
 WORKDIR /app
-COPY apps/ml/src/garda_ml ./garda_ml
 
-USER appuser
+ARG CARGO_FEATURES=""
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY xtask ./xtask
+COPY apps/api ./apps/api
+COPY apps/crawler ./apps/crawler
+COPY apps/worker ./apps/worker
+COPY apps/ml ./apps/ml
+COPY crates ./crates
 
-# Worker tidak membuka port. Kesehatannya terbaca dari ml_training_cycles.
-HEALTHCHECK NONE
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/target \
+    if [ -n "$CARGO_FEATURES" ]; then \
+      cargo build --release -p ml --features "$CARGO_FEATURES"; \
+    else \
+      cargo build --release -p ml; \
+    fi && cp /app/target/release/ml /usr/local/bin/ml
 
-CMD ["python", "-m", "garda_ml.pipeline", "worker"]
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home ml
 
-# ── Server HTTP (target bawaan) ────────────────────────────────────────
-FROM python:3.13-slim AS server
+COPY --from=builder /usr/local/bin/ml /usr/local/bin/ml
+USER ml
 
-# Layanan HTTP hanya memakai pustaka standar Python: tidak ada dependensi untuk dipasang.
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+ENV ML_INFERENCE_ADDR="0.0.0.0:8000" \
+    ML_CONTROL_ADDR="0.0.0.0:8092" \
+    ML_OPS_ADDR="0.0.0.0:9093"
 
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+EXPOSE 8000 8092
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/usr/local/bin/ml", "healthcheck"]
 
-WORKDIR /app
-COPY apps/ml/src/garda_ml ./garda_ml
-
-USER appuser
-
-# Hanya untuk jaringan internal compose; tidak ada autentikasi, jangan dipublikasikan.
-EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
-
-CMD ["python", "-m", "garda_ml"]
+ENTRYPOINT ["/usr/local/bin/ml"]
+CMD ["inference"]

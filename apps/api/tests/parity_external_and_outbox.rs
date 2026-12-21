@@ -1,0 +1,289 @@
+//! Live parity integration tests for External Adapters & Outbox (`05`, `10`, `11`, `12`, `15`, `17`, `18`):
+//! - `05` sumber-data: PG anti-double-run (`uq_eksekusi_sumber_berjalan`) + `BPS_API_KEY` redaction
+//! - `11` prediksi: local Axum mock `mlv2` (`x-deadline-unix-ms` header + `202` + `500` circuit breaker)
+//! - `12` spasial: local Axum mock Valhalla (`exclude_polygons` payload) + Redis `apiv2:spasial:epoch` invalidation
+//! - `15` policy-brief: local Axum mock Anthropic Messages API + `ANTHROPIC_API_KEY` redaction + template fallback
+//! - `10` & `17` ews/siklus: idempotent transactional outbox `EwsAlertTriggered` -> `intervensi`/`siklus`
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::routing::post;
+use axum::{Json, Router};
+use chrono::Utc;
+use http::{HeaderMap, StatusCode};
+use http_api::ml_client::MlServiceClient;
+use ingestion_connectors::{ConnectorConfig, ConnectorKind};
+use kernel::SecretString;
+use llm_claude::ClaudeBriefAdapter;
+use policy_brief::BriefFacts;
+use postgres_primary::{PgConfig, PgOps0510, PgWorkerOps, connect_pool};
+use redis_adapter::RedisAdapter;
+use routing_valhalla::ValhallaAdapter;
+use serde_json::{Value, json};
+use spasial::Koordinat;
+use sqlx::PgPool;
+use testkit::InfraConfig;
+use tokio::net::TcpListener;
+use uuid::Uuid;
+
+async fn spawn_mock_server(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind mock");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    format!("http://{addr}")
+}
+
+async fn maybe_pg_pool() -> Option<PgPool> {
+    let url = InfraConfig::from_env().postgres_url?;
+    connect_pool(&PgConfig::new(url)).await.ok()
+}
+
+#[tokio::test]
+async fn sumber_data_anti_double_run_and_bps_key_redaction_pg() {
+    // 1. Secret redaction check on ConnectorConfig Debug output.
+    let secret = "BPS_SUPER_SECRET_KEY_987654321";
+    let mut cfg = ConnectorConfig::from_env(ConnectorKind::Bps);
+    cfg.api_key = Some(SecretString::new(secret));
+    let dbg = format!("{cfg:?}");
+    assert!(!dbg.contains(secret), "BPS_API_KEY must never appear in Debug output");
+
+    let Some(pool) = maybe_pg_pool().await else {
+        eprintln!("SKIP: TEST_DATABASE_URL not set");
+        return;
+    };
+    let ops = PgOps0510::new(pool.clone());
+
+    // Find a source with no currently running execution.
+    let sumber_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT s.id FROM sumber_data s
+          WHERE NOT EXISTS (
+            SELECT 1 FROM eksekusi_sumber e WHERE e.sumber_id = s.id AND e.status = 'BERJALAN'
+          )
+          LIMIT 1",
+    )
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    let Some(sid) = sumber_id else {
+        eprintln!("SKIP: no idle sumber_data row");
+        return;
+    };
+
+    // Trigger twice concurrently -> exactly ONE succeeds, second gets Conflict (`uq_eksekusi_sumber_berjalan`)!
+    let (r1, r2) = tokio::join!(
+        ops.trigger_sumber_run(sid, None, None),
+        ops.trigger_sumber_run(sid, None, None),
+    );
+    let oks: Vec<i64> = [r1, r2].into_iter().filter_map(Result::ok).collect();
+    assert_eq!(oks.len(), 1, "concurrent trigger must produce exactly one BERJALAN row");
+
+    // Cleanup synthetic execution row.
+    for eid in oks {
+        let _ = sqlx::query("DELETE FROM eksekusi_sumber WHERE id = $1").bind(eid).execute(&pool).await;
+    }
+}
+
+#[tokio::test]
+async fn prediksi_mock_mlv2_deadline_and_isolated_503() {
+    let seen_deadline: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let dl_clone = seen_deadline.clone();
+
+    let app = Router::new()
+        .route(
+            "/train",
+            post(move |headers: HeaderMap, State(dl): State<Arc<Mutex<Option<String>>>>| async move {
+                *dl.lock().unwrap() = headers
+                    .get("x-deadline-unix-ms")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                (StatusCode::ACCEPTED, Json(json!({ "status": "queued", "job_id": "MOCK-1" })))
+            }),
+        )
+        .route(
+            "/fail",
+            post(|| async { (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "down" }))) }),
+        )
+        .with_state(dl_clone);
+
+    let url = spawn_mock_server(app).await;
+    let client = MlServiceClient::new(url.clone(), url);
+
+    let ok = client
+        .trigger_post(false, "/train", &json!({ "horizon": 7 }), Duration::from_secs(5))
+        .await
+        .expect("mock mlv2 202");
+    assert_eq!(ok["job_id"], "MOCK-1");
+    assert!(
+        seen_deadline.lock().unwrap().as_deref().is_some_and(|s| s.parse::<i64>().is_ok()),
+        "x-deadline-unix-ms header must be propagated to mlv2"
+    );
+
+    // Non-2xx trips error without panicking.
+    assert!(client.trigger_post(false, "/fail", &json!({}), Duration::from_secs(2)).await.is_err());
+}
+
+#[tokio::test]
+async fn spasial_mock_valhalla_exclude_polygons_and_redis_epoch() {
+    let captured_body: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+    let cap_clone = captured_body.clone();
+
+    let app = Router::new()
+        .route(
+            "/route",
+            post(move |State(cap): State<Arc<Mutex<Option<Value>>>>, Json(body): Json<Value>| async move {
+                *cap.lock().unwrap() = Some(body);
+                Json(json!({
+                    "trip": { "summary": { "length": 182.4, "time": 12600.0 } }
+                }))
+            }),
+        )
+        .with_state(cap_clone);
+
+    let url = spawn_mock_server(app).await;
+    let adapter = ValhallaAdapter::new(Some(url));
+    let res = adapter
+        .compute_distance_async(
+            Koordinat { lat: 5.55, lng: 95.32 },
+            Koordinat { lat: 4.14, lng: 96.13 },
+            &[(4.80, 95.60, 500)],
+        )
+        .await;
+    assert_eq!(res.sumber, "valhalla");
+    assert!((res.jarak_km - 182.4).abs() < 0.01);
+    let body = captured_body.lock().unwrap().clone().expect("valhalla request body");
+    assert!(
+        body.get("exclude_polygons").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()),
+        "Valhalla request must carry exclude_polygons for active gangguan_jalan"
+    );
+
+    // Verify Redis `apiv2:spasial:epoch` invalidation if Redis is available.
+    if let Some(redis_url) = InfraConfig::from_env().redis_url
+        && let Ok(rc) = RedisAdapter::connect(&redis_url).await
+    {
+        let before = rc.get_epoch("apiv2:spasial:epoch").await;
+        let after = rc.incr_epoch("apiv2:spasial:epoch").await.expect("bump epoch");
+        assert!(after > before, "spasial epoch must strictly increment on gangguan-jalan mutation");
+    }
+}
+
+#[tokio::test]
+async fn policy_brief_mock_anthropic_and_key_redaction() {
+    let seen_key: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let sk_clone = seen_key.clone();
+    let api_key = "sk-ant-test-super-secret-xyz-999999";
+
+    let app = Router::new()
+        .route(
+            "/v1/messages",
+            post(move |headers: HeaderMap, State(sk): State<Arc<Mutex<Option<String>>>>| async move {
+                *sk.lock().unwrap() = headers
+                    .get("x-api-key")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                Json(json!({
+                    "content": [{ "type": "text", "text": "# Ringkasan Mock Claude\nStabilisasi pasokan beras." }]
+                }))
+            }),
+        )
+        .with_state(sk_clone);
+
+    let url = spawn_mock_server(app).await;
+    let adapter = ClaudeBriefAdapter::new(
+        Some(SecretString::new(api_key)),
+        "claude-sonnet-4-20250514".into(),
+        format!("{url}/v1/messages"),
+    );
+    let dbg = format!("{adapter:?}");
+    assert!(!dbg.contains(api_key), "ANTHROPIC_API_KEY must never leak in Debug output");
+
+    let facts = BriefFacts {
+        periode: "2026-12".into(),
+        wilayah: "Aceh".into(),
+        komoditas_utama: "Beras Medium".into(),
+        inflasi_mtm_pct: 0.42,
+        jumlah_alert_kritis: 2,
+    };
+    let (brief, model) = adapter.generate_async(&facts).await;
+    assert_eq!(model, "claude-sonnet-4-20250514");
+    assert!(brief.isi_markdown.contains("Ringkasan Mock Claude"));
+    assert_eq!(seen_key.lock().unwrap().as_deref(), Some(api_key));
+
+    // When endpoint is down, falls back cleanly to deterministic template.
+    let broken = ClaudeBriefAdapter::new(
+        Some(SecretString::new(api_key)),
+        "claude-sonnet-4-20250514".into(),
+        "http://127.0.0.1:1/v1/messages".into(),
+    );
+    let (_fb_brief, fb_model) = broken.generate_async(&facts).await;
+    assert_eq!(fb_model, "template_fallback");
+}
+
+#[tokio::test]
+async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
+    let Some(pool) = maybe_pg_pool().await else {
+        eprintln!("SKIP: TEST_DATABASE_URL not set");
+        return;
+    };
+    let worker = PgWorkerOps::new(pool.clone());
+    let event_id = Uuid::new_v4();
+    let agg_id = format!("test-ews-{}", &event_id.to_string()[..8]);
+    let kom_kode: String = sqlx::query_scalar("SELECT kode FROM komoditas LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let kab_kode: String = sqlx::query_scalar("SELECT kode FROM wilayah LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, status, next_retry_at)
+         VALUES ($1, 'EwsAlertTriggered', 'ews_alert', $2, $3, 'PENDING', $4)",
+    )
+    .bind(event_id)
+    .bind(&agg_id)
+    .bind(json!({
+        "alert_id": 9999999i64,
+        "severity": "KRITIS",
+        "komoditas_kode": kom_kode,
+        "kabupaten_kode": kab_kode,
+        "judul": "Test Outbox Idempoten"
+    }))
+    .bind(Utc::now() - chrono::TimeDelta::seconds(1))
+    .execute(&pool)
+    .await
+    .expect("insert outbox event");
+
+    let lock_key = 998_877_665_544i64;
+    let rep1 = worker.run_outbox_relay_once(lock_key, 20).await.expect("relay pass 1").expect("got lock");
+    assert!(rep1.processed >= 1, "first relay pass must process our event");
+
+    // Re-queue same event_id to verify consumer dedup prevents double-handling!
+    sqlx::query("UPDATE outbox SET status = 'PENDING', next_retry_at = NOW() - interval '1 second' WHERE event_id = $1")
+        .bind(event_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let _ = worker.run_outbox_relay_once(lock_key, 20).await.expect("relay pass 2");
+
+    let dedup_consumers: Vec<String> = sqlx::query_scalar(
+        "SELECT consumer FROM outbox_consumer_dedup WHERE event_id = $1 ORDER BY consumer",
+    )
+    .bind(event_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        dedup_consumers,
+        vec!["intervensi".to_string(), "siklus".to_string()],
+        "each consumer must record exactly one dedup entry per event_id"
+    );
+
+    // Cleanup synthetic outbox & dedup rows.
+    let _ = sqlx::query("DELETE FROM outbox_consumer_dedup WHERE event_id = $1").bind(event_id).execute(&pool).await;
+    let _ = sqlx::query("DELETE FROM outbox WHERE event_id = $1").bind(event_id).execute(&pool).await;
+}

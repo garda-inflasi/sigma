@@ -1,0 +1,46 @@
+[package]
+name = "ml"
+description = "Garda Inflasi ML binary (inference :8000, control :8092, worker scheduler, ops :9093)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ml"
+path = "src/main.rs"
+
+[lib]
+name = "ml"
+path = "src/lib.rs"
+
+[dependencies]
+axum.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+clap.workspace = true
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
+ml-data = { path = "../../crates/ml/ml-data" }
+ml-domain = { path = "../../crates/ml/ml-domain" }
+ml-eval = { path = "../../crates/ml/ml-eval" }
+ml-features = { path = "../../crates/ml/ml-features" }
+ml-http = { path = "../../crates/ml/ml-http" }
+ml-incremental = { path = "../../crates/ml/ml-incremental" }
+ml-models = { path = "../../crates/ml/ml-models" }
+ml-post = { path = "../../crates/ml/ml-post" }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+ml-eval = { path = "../../crates/ml/ml-eval" }
+ml-models = { path = "../../crates/ml/ml-models" }
+ml-post = { path = "../../crates/ml/ml-post" }

@@ -1,61 +1,36 @@
-FROM golang:1.26-alpine AS builder
+# Multi-stage Dockerfile for Garda Inflasi API (Rust, merged Public + Admin)
+# App port: :8080 (APP_ADDR) | Internal ops port: :9090 (OPS_ADDR)
 
+FROM rust:bookworm AS builder
 WORKDIR /app
 
-# Install build dependencies
-RUN apk add --no-cache git ca-certificates
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY xtask ./xtask
+COPY apps/api ./apps/api
+COPY apps/crawler ./apps/crawler
+COPY apps/worker ./apps/worker
+COPY apps/ml ./apps/ml
+COPY crates ./crates
 
-# Copy Go module files first for layer caching
-COPY apps/api/go.mod apps/api/go.sum ./apps/api/
-COPY go.work go.work.sum ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/target \
+    cargo build --release -p api && cp /app/target/release/api /usr/local/bin/api
 
-# Download dependencies
-WORKDIR /app/apps/api
-RUN go mod download
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home api
 
-# Copy all source code
-WORKDIR /app
-COPY apps/api/ ./apps/api/
+COPY --from=builder /usr/local/bin/api /usr/local/bin/api
+USER api
 
-# Build the binaries: API server, migration runner, seeder, background worker, and CLI utility (gardactl).
-WORKDIR /app/apps/api
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/bin/api ./cmd/api \
- && CGO_ENABLED=0 GOOS=linux go build -o /app/bin/migrate ./cmd/migrate \
- && CGO_ENABLED=0 GOOS=linux go build -o /app/bin/seed ./cmd/seed \
- && CGO_ENABLED=0 GOOS=linux go build -o /app/bin/worker ./cmd/worker \
- && CGO_ENABLED=0 GOOS=linux go build -o /app/bin/gardactl ./cmd/gardactl
-
-# ── Runtime stage ──────────────────────────────────────────────────────
-FROM alpine:3.21
-
-RUN apk add --no-cache ca-certificates tzdata
-
-# Create non-root user
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
-
-WORKDIR /app
-
-COPY --from=builder /app/bin/api ./api
-COPY --from=builder /app/bin/migrate ./migrate
-COPY --from=builder /app/bin/seed ./seed
-COPY --from=builder /app/bin/worker ./worker
-COPY --from=builder /app/bin/gardactl ./gardactl
-# Migrations and SQL seeds ship inside the image so deploy never depends on files on the VM.
-COPY db/migrations /migrations
-ENV MIGRATIONS_DIR=/migrations
-COPY db/seeds /seeds
-ENV SEEDS_DIR=/seeds
-
-# Direktori arsip audit (volume audit_arsip) dan upload lampiran lapangan (lapangan_uploads) harus bisa ditulis appuser.
-RUN mkdir -p /app/arsip/audit /app/uploads && chown -R appuser:appgroup /app/arsip /app/uploads
-
-# Use non-root user
-USER appuser
+ENV APP_ADDR="0.0.0.0:8080" \
+    OPS_ADDR="0.0.0.0:9090"
 
 EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/usr/local/bin/api", "healthcheck"]
 
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/healthz || exit 1
-
-CMD ["./api"]
-
+ENTRYPOINT ["/usr/local/bin/api"]
+CMD ["serve"]

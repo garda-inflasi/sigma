@@ -1,11 +1,13 @@
 /** Data mock spasial untuk mode tanpa backend (NEXT_PUBLIC_API_BASE_URL kosong). */
 
 import { KOMODITAS } from "@/lib/data/reference";
-import { mockMapMarkers } from "./mock";
+import { mockMapMarkers, mockRute } from "./mock";
 import {
   statusNeraca,
   type LokasiWilayah,
   type NeracaWilayah,
+  type OptimasiParams,
+  type RencanaOptimasi,
   type RiwayatOptimasi,
 } from "./spasial";
 
@@ -82,4 +84,54 @@ export function mockRiwayatOptimasi(): RiwayatOptimasi[] {
       dibuatPada: "2026-11-02T14:40:00Z",
     },
   ];
+}
+
+/** Rencana mock: rute contoh untuk komoditas itu, digambar sebagai perkiraan garis lurus. */
+export function mockRencanaOptimasi(p: OptimasiParams): RencanaOptimasi {
+  const nama = KOMODITAS.find((k) => k.kode === p.komoditasKode)?.nama ?? p.komoditasKode;
+  const titik = new Map(mockMapMarkers().map((m) => [m.nama, m]));
+  const rute = mockRute()
+    .filter((r) => r.komoditas === nama && (!p.maksJamTempuh || r.jamTempuh <= p.maksJamTempuh))
+    .map((r) => {
+      const [a, b] = [titik.get(r.asal), titik.get(r.tujuan)];
+      return {
+        ...r,
+        sumberJarak: "ESTIMASI" as const,
+        alasanDampak: null,
+        segmen:
+          a && b
+            ? [
+                {
+                  moda: "DARAT" as const,
+                  dari: r.asal,
+                  ke: r.tujuan,
+                  sumber: "ESTIMASI_HAVERSINE",
+                  dialihkan: false,
+                  terblokir: false,
+                  geometry: {
+                    type: "LineString" as const,
+                    coordinates: [
+                      [a.lng, a.lat],
+                      [b.lng, b.lat],
+                    ] as [number, number][],
+                  },
+                },
+              ]
+            : [],
+      };
+    });
+  return {
+    komoditasNama: nama,
+    periode: "2026-11-01",
+    rute,
+    totalVolumeTon: rute.reduce((n, r) => n + r.volumeTon, 0),
+    totalBiaya: rute.reduce((n, r) => n + r.biaya, 0),
+    belumTerpenuhi: [],
+    surplusSisa: [],
+    penghematanPersen: null,
+    optimasiId: null,
+    optimasiKode: null,
+    keteranganSumber: "Data contoh untuk mode tanpa server.",
+    tarifTonKm: 4200,
+  };
 }

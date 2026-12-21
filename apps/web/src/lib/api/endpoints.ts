@@ -8,9 +8,6 @@ import {
   toProyeksiXaiProd,
   toRingkasanEksekutifProd,
   toSiklusAktifProd,
-  toStatusMlProd,
-  toSumberListProd,
-  toSumberPipelineProd,
 } from "./ml-prod";
 import {
   mockAuditIntegritas, queryMockAudit, toAuditDetail, toAuditIntegritas, toAuditPage, toAuditQuery, toMockAuditDetail, unduhEksporAudit,
@@ -61,7 +58,7 @@ import { alurMock, riwayatMock, tahapMock } from "./intervensi-mock";
 import type { Tahap } from "@/lib/data/siklus";
 import type { Siklus } from "@/lib/design/tokens";
 import { toGeometri, toKandidat, toLokasi, toLokasiQuery, toMarker, toNeraca, toNeracaQuery, toOptimasiBody, toRencanaOptimasi, toRiwayatOptimasi, toRute, type GeometriResponse, type GeometriWilayah, type KandidatColdStorage, type KandidatResponse, type LokasiResponse, type LokasiWilayah, type MarkerResponse, type NeracaResponse, type NeracaWilayah, type OptimasiParams, type OptimasiResponse, type RencanaOptimasi, type RiwayatOptimasi, type RiwayatOptimasiResponse, type Rute, type RuteResponse } from "./spasial";
-import { mockLokasi, mockNeraca, mockRiwayatOptimasi } from "./spasial-mock";
+import { mockLokasi, mockNeraca, mockRencanaOptimasi, mockRiwayatOptimasi } from "./spasial-mock";
 import type { MarkerWilayah } from "@/lib/peta/aceh";
 import { toPolicyBrief, toPolicyBriefDetail, type PolicyBriefDetail, type PolicyBriefDetailResponse, type PolicyBriefResponse } from "./brief";
 import { mockBriefDetail } from "./brief-mock";
@@ -179,7 +176,7 @@ export const api = {
     marker: (): Promise<MarkerWilayah[]> =>
       MODE_MOCK ? mockDelay(m.mockMapMarkers) : apiFetch<MarkerResponse[]>("/v1/spasial/wilayah").then((rows) => rows.map(toMarker)),
     tren: (kode: string, kab: string) =>
-      get<ReturnType<typeof m.mockTrenHarga>>(`/v1/harga/tren?komoditas=${kode}&wilayah=${kab}`, () => m.mockTrenHarga(kode, kab)),
+      get<{ tanggal: string; konsumen: number | null; produsen: number | null }[]>(`/v1/harga/tren?komoditas=${kode}&wilayah=${kab}`, () => m.mockTrenHarga(kode, kab)),
   },
   eksekutif: {
     ringkasan: async (): Promise<RingkasanEksekutif> => {
@@ -234,10 +231,6 @@ export const api = {
       if (MODE_MOCK) {
         return mockDelay<StatusMl>(() => ({ dikonfigurasi: false, tersedia: false, versi: "" }));
       }
-      if (isProd()) {
-        const { data, ml } = await apiFetchEnvelope<StatusMl>("/v1/prediksi/ml");
-        return ml ? toStatusMlProd(ml) : data;
-      }
       return apiFetch<StatusMl>("/v1/prediksi/ml");
     },
     /** Melatih model kandidat dari harga tervalidasi; galat 503 bila layanan ML mati. */
@@ -273,7 +266,7 @@ export const api = {
     /** Rencana distribusi optimal surplus → defisit; `simpan` menulisnya sebagai usulan rute. */
     optimasi: (p: OptimasiParams): Promise<RencanaOptimasi> =>
       MODE_MOCK
-        ? mockDelay(() => ({ komoditasNama: "", periode: "", rute: [], totalVolumeTon: 0, totalBiaya: 0, belumTerpenuhi: [], surplusSisa: [], penghematanPersen: null, optimasiId: null, optimasiKode: null }), 400, 800)
+        ? mockDelay(() => mockRencanaOptimasi(p), 400, 800)
         : apiFetch<OptimasiResponse>("/v1/spasial/optimasi-rute", { method: "POST", body: JSON.stringify(toOptimasiBody(p)) }).then(toRencanaOptimasi),
     /** Poligon wilayah (perkiraan pada data demo); mode mock tidak punya geometri. */
     geometri: (zoom: number): Promise<GeometriWilayah[]> =>
@@ -493,14 +486,8 @@ export const api = {
         : coldStorageClient.bulk(action, rows.map((r) => r.id)),
   },
   sumber: {
-    list: async (): Promise<SumberData[]> => {
-      if (MODE_MOCK) return mockDelay(m.mockSumber);
-      if (isProd()) {
-        const { data, ml } = await apiFetchEnvelope<SumberDataResponse[]>("/v1/sumber-data");
-        return toSumberListProd(data, ml);
-      }
-      return apiFetch<SumberDataResponse[]>("/v1/sumber-data").then((rows) => rows.map(toSumberData));
-    },
+    list: (): Promise<SumberData[]> =>
+      MODE_MOCK ? mockDelay(m.mockSumber) : apiFetch<SumberDataResponse[]>("/v1/sumber-data").then((rows) => rows.map(toSumberData)),
     /** Satu sumber lengkap dengan data segar (status, terakhir jalan, atribusi, URL dasar); 404 (ApiError) bila tidak ada. */
     detail: (id: string): Promise<SumberDetailData> =>
       MODE_MOCK
@@ -517,10 +504,6 @@ export const api = {
     pipeline: async (): Promise<PipelineSumber> => {
       if (MODE_MOCK) {
         return mockDelay({ bronze: 0, silver: 0, gold: 0, demo: false, mutu: { kelengkapan: null, akurasi: null, ketepatanWaktu: null, konsistensi: null } });
-      }
-      if (isProd()) {
-        const { data, ml } = await apiFetchEnvelope<PipelineResponse>("/v1/sumber-data/pipeline");
-        return toSumberPipelineProd(data, ml);
       }
       return apiFetch<PipelineResponse>("/v1/sumber-data/pipeline").then(toPipeline);
     },
@@ -607,7 +590,7 @@ export const api = {
     /** Brief lengkap dengan isi dan jejak penyusunan; dipantau berkala selama berstatus DIPROSES. */
     detail: (id: string): Promise<PolicyBriefDetail> =>
       MODE_MOCK ? mockDelay(() => mockBriefDetail(id)) : apiFetch<PolicyBriefDetailResponse>(`/v1/policy-brief/${encodeURIComponent(id)}`).then(toPolicyBriefDetail),
-    /** Memulai penyusunan draf brief untuk periode YYYY-MM; kembaliannya brief berstatus DIPROSES (di server, penyusunan berjalan di latar belakang). */
+    /** Menyusun draf brief untuk periode YYYY-MM dari data yang ada; menunggu sampai draf selesai. */
     susun: (periode: string): Promise<PolicyBrief> =>
       MODE_MOCK
         ? mockDelay(() => m.mockBriefs()[0], 1200, 1800)

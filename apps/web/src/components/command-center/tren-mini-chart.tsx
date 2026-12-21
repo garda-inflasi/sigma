@@ -12,27 +12,35 @@ import {
 } from "recharts";
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
 import { EmptyState } from "@/components/garda/empty-state";
+import { PanelGalat } from "@/components/garda/panel-galat";
 import { Shimmer } from "@/components/garda/shimmer";
 import { garda } from "@/lib/design/tokens";
 import { formatRupiah, formatTanggal } from "@/lib/format";
 
 export interface TitikTrenHarga {
   tanggal: string;
-  konsumen: number;
-  produsen: number;
+  /** Kosong bila tidak ada entri tipe itu pada tanggal tersebut. */
+  konsumen: number | null;
+  produsen: number | null;
 }
 
 export default function TrenMiniChart({
   data,
   isLoading,
+  error,
   satuan = "kg",
 }: {
   data?: TitikTrenHarga[];
   isLoading: boolean;
+  error?: unknown;
   satuan?: string;
 }) {
   if (isLoading && !data) {
     return <Shimmer className="h-36 w-full rounded-lg" />;
+  }
+  // Gagal memuat bukan berarti belum ada data.
+  if (!data && error) {
+    return <PanelGalat judul="Tren harga gagal dimuat" error={error} className="h-36 py-4" />;
   }
   if (!data || data.length === 0) {
     return (
@@ -81,6 +89,7 @@ export default function TrenMiniChart({
           />
           <Area
             type="monotone"
+            connectNulls
             dataKey="konsumen"
             name="Konsumen"
             stroke={garda.navy[600]}
@@ -90,6 +99,7 @@ export default function TrenMiniChart({
           />
           <Line
             type="monotone"
+            connectNulls
             dataKey="produsen"
             name="Produsen"
             stroke={garda.data[500]}

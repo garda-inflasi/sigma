@@ -9,6 +9,7 @@ import { BulkActionBar, type BulkAction } from "@/components/data-table/bulk-act
 import { PulseRing } from "@/components/motion/pulse-ring";
 import { PanelTitle } from "@/components/garda/page-header";
 import { EmptyState } from "@/components/garda/empty-state";
+import { PanelGalat } from "@/components/garda/panel-galat";
 import { Shimmer } from "@/components/garda/shimmer";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { MODE_MOCK } from "@/lib/api/client";
@@ -33,7 +34,7 @@ function useTick(ms = 30_000) {
 /** Feed EWS real-time: kartu alert informatif dengan tingkat keparahan, pesan ringkas, wilayah, dan metrik. */
 export function EwsLiveFeed({ limit = 35, className }: { limit?: number; className?: string }) {
   useTick();
-  const { data, isLoading } = useEwsList();
+  const { data, isLoading, error, refetch } = useEwsList();
   const baru = useEwsStore((s) => s.baru);
   const status = useEwsStore((s) => s.status);
   const [sel, setSel] = useState<string[]>([]);
@@ -74,6 +75,8 @@ export function EwsLiveFeed({ limit = 35, className }: { limit?: number; classNa
               <Shimmer key={i} className="h-24 w-full rounded-xl" />
             ))}
           </div>
+        ) : !data && items.length === 0 ? (
+          <PanelGalat judul="Peringatan dini gagal dimuat" error={error} onCoba={() => void refetch()} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={BellRing}

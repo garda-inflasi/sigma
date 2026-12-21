@@ -4,7 +4,7 @@ import { memo, useMemo, useState } from "react";
 import { CloudRain, MapPin, Search, X } from "lucide-react";
 import type { CuacaWilayah, Heatmap } from "@/lib/api/dashboard";
 import { StatusBadge } from "@/components/garda/status-badge";
-import { META_STATUS, formatDelta, type MarkerWilayah } from "@/lib/peta/aceh";
+import { META_STATUS, formatDelta, teksDeltaWilayah, type MarkerWilayah } from "@/lib/peta/aceh";
 import { cn } from "@/lib/utils";
 
 export interface RadarWilayahPanelProps {
@@ -132,7 +132,7 @@ export const RadarWilayahPanel = memo(function RadarWilayahPanel({
                     </span>
                   </div>
                   <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
-                    {m.komoditas || "Stabil"}
+                    {m.komoditas || meta.label}
                   </p>
                 </div>
                 <span
@@ -144,10 +144,12 @@ export const RadarWilayahPanel = memo(function RadarWilayahPanel({
                         ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                         : m.status === "surplus"
                           ? "bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                          : m.status === "tanpa_data"
+                            ? "bg-secondary text-muted-foreground"
                           : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
                   )}
                 >
-                  {formatDelta(m.delta)}
+                  {teksDeltaWilayah(m)}
                 </span>
               </button>
             );

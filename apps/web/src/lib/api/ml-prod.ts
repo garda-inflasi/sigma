@@ -5,25 +5,22 @@
 
 import type { RingkasanEksekutifResponse } from "./eksekutif";
 import type { EwsAlertResponse } from "./ews";
-import type { BarisModel, BarisProyeksi, StatusMl } from "./prediksi";
+import type { BarisModel, BarisProyeksi } from "./prediksi";
 import type { SiklusAktif, SiklusAktifResponse } from "./siklus";
-import type { PipelineResponse, SumberDataResponse } from "./sumber";
 import { ApiError } from "./client";
 import { toRingkasanEksekutif, tanggalLokal } from "./eksekutif";
-import { toEwsAlert } from "./ews";
+import { toEwsAlert, toJenisEws } from "./ews";
 import { toSiklusAktif } from "./siklus";
 import { namaBaseline, toKelayakan } from "./ml";
-import { labelModelForecast } from "@/lib/ml/label";
-import { toPipeline, toSumberData } from "./sumber";
-import { KOMODITAS, KABUPATEN } from "@/lib/data/reference";
+import { perubahanPersen } from "@/lib/ml/forecast";
+import { labelModelForecast, namaKomoditasMl } from "@/lib/ml/label";
+import { KABUPATEN } from "@/lib/data/reference";
 import type {
   EwsAlert,
   JenisEws,
-  PipelineSumber,
   ProyeksiXai,
   RingkasanEksekutif,
   SumberAngka,
-  SumberData,
 } from "@/lib/data/types";
 import type { Severity, Siklus } from "@/lib/design/tokens";
 
@@ -253,9 +250,6 @@ export interface LampiranMlResponse {
   };
 }
 
-const namaKomoditas = (kode: string): string =>
-  KOMODITAS.find((k) => k.kode === kode)?.nama ?? kode;
-
 const namaKabupaten = (kode: string | null | undefined): string =>
   (kode && KABUPATEN.find((k) => k.kode === kode)?.nama) ||
   (kode ? `Wilayah ${kode}` : "Provinsi Aceh");
@@ -282,13 +276,10 @@ function mapJenisEws(raw: string): JenisEws {
     case "LONJAKAN_HARGA":
     case "PROYEKSI_LONJAKAN":
     case "ANOMALI_HARGA":
-      return "LONJAKAN_HARGA";
     case "TEKANAN_INFLASI":
       return "LONJAKAN_HARGA";
-    case "SUMBER_DATA":
-      return "ANOMALI_DATA";
     default:
-      return "ANOMALI_DATA";
+      return toJenisEws(raw);
   }
 }
 
@@ -346,7 +337,7 @@ export function toRingkasanEksekutifProd(
           },
         ],
         penyumbang: prov.penyumbang.map((p) => ({
-          nama: p.nama || namaKomoditas(p.komoditas_kode),
+          nama: p.nama || namaKomoditasMl(p.komoditas_kode),
           andil: p.andil ?? 0,
         })),
       };
@@ -407,34 +398,19 @@ function titikTargetHorizon(
 
 export function toBarisProyeksiProd(ml?: LampiranMlResponse): BarisProyeksi[] {
   if (!ml?.tersedia || !ml.forecast_ringkas?.tersedia) return [];
-  return ml.forecast_ringkas.items.map((item) => {
+  return (ml.forecast_ringkas.items ?? []).map((item) => {
     const t = titikTargetHorizon(item.kurva);
-    const hargaKini = item.harga_terakhir ?? 0;
-    const p50 = t?.p50 ?? hargaKini;
-    const p10 = t?.p10 ?? p50;
-    const p90 = t?.p90 ?? p50;
-    const pct =
-      t?.perubahan_p50_pct ??
-      (hargaKini > 0
-        ? Math.round(((p50 - hargaKini) / hargaKini) * 1000) / 10
-        : 0);
-    const bawahPct =
-      hargaKini > 0
-        ? Math.round(((p10 - hargaKini) / hargaKini) * 1000) / 10
-        : 0;
-    const atasPct =
-      hargaKini > 0
-        ? Math.round(((p90 - hargaKini) / hargaKini) * 1000) / 10
-        : 0;
+    const kini = item.harga_terakhir;
     return {
       id: item.komoditas_kode,
-      nama: namaKomoditas(item.komoditas_kode),
-      kini: Math.round(hargaKini),
-      proyeksi: Math.round(p50),
-      pct,
-      lo: bawahPct,
-      hi: atasPct,
-      mape: item.metrik.mape ?? 0,
+      nama: namaKomoditasMl(item.komoditas_kode),
+      kini: kini === null ? null : Math.round(kini),
+      tanggalHarga: item.tanggal_terakhir,
+      proyeksi: t?.p50 == null ? null : Math.round(t.p50),
+      pct: t?.perubahan_p50_pct ?? perubahanPersen(t?.p50, kini),
+      lo: perubahanPersen(t?.p10, kini),
+      hi: perubahanPersen(t?.p90, kini),
+      mape: item.metrik.mape,
       demo: false,
     };
   });
@@ -447,21 +423,17 @@ export function toProyeksiXaiProd(
   if (!ml?.tersedia || !ml.forecast?.tersedia || !ml.forecast.item) {
     throw new ApiError(
       404,
-      `Belum ada hasil training ML untuk ${namaKomoditas(komoditasKode)}.`,
+      `Belum ada hasil training ML untuk ${namaKomoditasMl(komoditasKode)}.`,
     );
   }
   const f = ml.forecast.item;
   const target = titikTargetHorizon(f.kurva);
-  const hargaKini = f.harga_terakhir ?? 0;
-  const pct = target?.perubahan_p50_pct ?? 0;
-  const p10 = target?.p10 ?? hargaKini;
-  const p90 = target?.p90 ?? hargaKini;
-  const bawahPct =
-    hargaKini > 0 ? Math.round(((p10 - hargaKini) / hargaKini) * 1000) / 10 : 0;
-  const atasPct =
-    hargaKini > 0 ? Math.round(((p90 - hargaKini) / hargaKini) * 1000) / 10 : 0;
+  const hargaKini = f.harga_terakhir;
+  const pct = target?.perubahan_p50_pct ?? perubahanPersen(target?.p50, hargaKini);
+  const bawahPct = perubahanPersen(target?.p10, hargaKini);
+  const atasPct = perubahanPersen(target?.p90, hargaKini);
 
-  const seriHist = f.riwayat.map((r) => ({
+  const seriHist = (f.riwayat ?? []).map((r) => ({
     tanggal: r.tanggal,
     aktual: r.nilai ?? undefined,
   }));
@@ -477,7 +449,7 @@ export function toProyeksiXaiProd(
   const faktor = (f.penjelasan?.faktor ?? []).map((fk) => ({
     nama: fk.label || fk.kelompok,
     kontribusi: fk.kontribusi ?? 0,
-    detail: fk.fitur
+    detail: (fk.fitur ?? [])
       .slice(0, 3)
       .map((ft) => ft.nama)
       .join(", "),
@@ -485,21 +457,23 @@ export function toProyeksiXaiProd(
 
   return {
     komoditasKode: f.komoditas_kode,
-    nama: namaKomoditas(f.komoditas_kode),
+    nama: namaKomoditasMl(f.komoditas_kode),
     horizonHari: target?.horizon ?? 14,
     perubahanPct: pct,
-    interval: [bawahPct, atasPct],
+    interval: bawahPct === null || atasPct === null ? null : [bawahPct, atasPct],
     hargaKini,
     seri: [...seriHist, ...seriKurva],
     faktor,
     narasi:
       f.penjelasan?.narasi ||
-      `Model ${f.model.nama} memproyeksikan perubahan ${pct.toFixed(1)}% dalam ${target?.horizon ?? 14} hari.`,
+      (pct === null
+        ? "Harga terakhir komoditas ini belum tercatat, jadi perubahannya belum dapat dihitung."
+        : `Model ${f.model.nama} memproyeksikan perubahan ${pct.toFixed(1)}% dalam ${target?.horizon ?? 14} hari.`),
     model: {
       // Baseline ditulis jujur: "Persistensi (belum ada model yang mengalahkan baseline)".
       nama: labelModelForecast({ nama: f.model.nama, adalahBaseline: namaBaseline(f.model.nama) }),
       versi: ml.siklus?.cycle_id ?? "ml_predictions",
-      mape: f.metrik.mape ?? 0,
+      mape: f.metrik.mape,
       dilatih: ml.siklus?.cycle_timestamp ?? f.tanggal_terakhir ?? "",
     },
     rekomendasi: [],
@@ -519,10 +493,10 @@ export function toBarisModelProd(ml?: LampiranMlResponse): BarisModel[] {
         id: `${cycleId}:${f.komoditas_kode}:${f.kabupaten_kode}`,
         kode: `${f.komoditas_kode}-${cycleId}`,
         komoditasKode: f.komoditas_kode,
-        komoditas: namaKomoditas(f.komoditas_kode),
+        komoditas: namaKomoditasMl(f.komoditas_kode),
         versi: `${f.model.nama} (${cycleId})`,
-        mape: f.metrik.mape ?? 0,
-        drift: 0,
+        mape: f.metrik.mape,
+        drift: null,
         status: "PRODUKSI",
         dilatihPada: dilatih,
         catatan: f.model.alasan ?? `Wilayah ${namaKabupaten(f.kabupaten_kode)}`,
@@ -530,19 +504,11 @@ export function toBarisModelProd(ml?: LampiranMlResponse): BarisModel[] {
         mapeRealisasi: null,
         nEvaluasi: 0,
         demo: false,
+        terbitan: true,
       });
     }
   }
   return rows;
-}
-
-export function toStatusMlProd(ml?: LampiranMlResponse): StatusMl {
-  const tersedia = Boolean(ml?.tersedia && ml.model?.tersedia);
-  return {
-    dikonfigurasi: Boolean(ml?.tersedia),
-    tersedia,
-    versi: ml?.siklus?.cycle_id ?? "",
-  };
 }
 
 export function toEwsListProd(
@@ -568,7 +534,7 @@ export function toEwsListProd(
       judul: s.judul,
       komoditasKode: s.komoditas_kode ?? undefined,
       komoditasNama: s.komoditas_kode
-        ? namaKomoditas(s.komoditas_kode)
+        ? namaKomoditasMl(s.komoditas_kode)
         : undefined,
       kabupatenKode: s.kabupaten_kode ?? "11",
       wilayah: namaKabupaten(s.kabupaten_kode),
@@ -583,82 +549,4 @@ export function toEwsListProd(
     }));
 
   return [...nyataPg, ...sinyalMl];
-}
-
-export function toSumberPipelineProd(
-  pg: PipelineResponse,
-  ml?: LampiranMlResponse,
-): PipelineSumber {
-  if (ml?.tersedia && ml.kesegaran?.tersedia) {
-    const r = ml.kesegaran.ringkasan;
-    const totalSumber =
-      r.segar + r.basi + r.gagal + r.dilewati + r.belum_ada_run_terjadwal;
-    const segarPct =
-      totalSumber > 0 ? Math.round((r.segar / totalSumber) * 100) : null;
-    return {
-      bronze: r.segar + r.basi,
-      silver: r.segar,
-      gold: ml.siklus ? 1 : 0,
-      demo: false,
-      mutu: {
-        kelengkapan: segarPct,
-        akurasi: ml.model?.tersedia ? 100 : null,
-        ketepatanWaktu: segarPct,
-        konsistensi: ml.tersedia ? 100 : null,
-      },
-    };
-  }
-  const dasar = toPipeline({ ...pg, demo: false });
-  if (pg.demo) {
-    return {
-      bronze: 0,
-      silver: 0,
-      gold: 0,
-      demo: false,
-      mutu: {
-        kelengkapan: null,
-        akurasi: null,
-        ketepatanWaktu: null,
-        konsistensi: null,
-      },
-    };
-  }
-  return dasar;
-}
-
-export function toSumberListProd(
-  pgRows: SumberDataResponse[],
-  ml?: LampiranMlResponse,
-): SumberData[] {
-  const mapped = pgRows.map(toSumberData);
-  if (!ml?.tersedia || !ml.kesegaran?.tersedia) return mapped;
-
-  const bySumber = new Map<string, SumberKesegaranMlResponse>();
-  for (const s of ml.kesegaran.sumber) {
-    if (!bySumber.has(s.sumber.toUpperCase())) {
-      bySumber.set(s.sumber.toUpperCase(), s);
-    }
-  }
-
-  return mapped.map((row) => {
-    const key = row.kode.replace(/^SRC-/, "").toUpperCase();
-    const k = bySumber.get(key) ?? bySumber.get(row.penyedia.toUpperCase());
-    if (!k) return row;
-    const statusMap: Record<
-      SumberKesegaranMlResponse["kategori"],
-      SumberData["status"]
-    > = {
-      SEGAR: "SEHAT",
-      BASI: "TERTUNDA",
-      GAGAL: "GAGAL",
-      DILEWATI: "DIJEDA",
-      BELUM_ADA_RUN_TERJADWAL: "BELUM_AKTIF",
-    };
-    return {
-      ...row,
-      status: statusMap[k.kategori],
-      terakhir:
-        k.run_terakhir?.selesai ?? k.last_available_date ?? row.terakhir,
-    };
-  });
 }

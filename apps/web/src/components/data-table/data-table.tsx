@@ -45,6 +45,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/garda/empty-state";
+import { PanelGalat } from "@/components/garda/panel-galat";
 import { TableSkeleton } from "@/components/garda/shimmer";
 import { toneClass, type Tone } from "@/lib/design/tokens";
 import { fadeIn } from "@/lib/motion/presets";
@@ -111,6 +112,9 @@ interface DataTableProps<T> {
   entityLabel: string;
   bulkActions?: BulkAction<T>[];
   isLoading?: boolean;
+  /** Galat query: bila `data` tidak ada dan tidak sedang dimuat, tabel menampilkannya, bukan "tidak ada data". */
+  error?: unknown;
+  onCoba?: () => void;
   searchPlaceholder?: string;
   facets?: Facet[];
   initialFilters?: ColumnFiltersState;
@@ -162,6 +166,8 @@ export function DataTable<T>({
   entityLabel,
   bulkActions = [],
   isLoading,
+  error,
+  onCoba,
   searchPlaceholder = "Cari…",
   facets = [],
   initialFilters = [],
@@ -797,7 +803,15 @@ export function DataTable<T>({
               </tbody>
             </table>
           )}
-          {!isLoading && pageRows.length === 0 && (
+          {!isLoading && !data && (
+            <PanelGalat
+              judul={`Daftar ${entityLabel} gagal dimuat`}
+              error={error}
+              onCoba={onCoba}
+              className="m-4"
+            />
+          )}
+          {!isLoading && data && pageRows.length === 0 && (
             <EmptyState
               title={empty?.title ?? `Tidak ada ${entityLabel} yang cocok`}
               description={

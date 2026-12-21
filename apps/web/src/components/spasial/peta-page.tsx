@@ -16,6 +16,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
 import { EmptyState } from "@/components/garda/empty-state";
+import { PanelGalat } from "@/components/garda/panel-galat";
 import {
   HalamanPas,
   IsiPas,
@@ -31,7 +32,7 @@ import { RegionMap } from "@/components/map/region-map";
 import { Button } from "@/components/ui/button";
 import { LokasiPanel, type TitikLokasi } from "./lokasi-panel";
 import { KalkulatorJarakPanel } from "./kalkulator-jarak";
-import type { GarisUkurPeta } from "@/components/map/region-map-leaflet";
+import type { GangguanPeta } from "@/components/map/region-map-leaflet";
 import { NeracaPanel } from "./neraca-panel";
 import { OptimasiPanel } from "./optimasi-panel";
 import { PanelStatusWilayahMl } from "./status-wilayah-ml";
@@ -45,6 +46,7 @@ import {
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
+import type { GarisUkurPeta } from "@/lib/peta/garis-rute";
 import {
   useCariLokasi,
   useColdStorage,
@@ -66,12 +68,14 @@ const KETERANGAN_STATUS: Record<StatusWilayah, string> = {
   waspada: "Pantau kenaikan harga",
   normal: "Harga stabil",
   surplus: "Bisa jadi sumber pasokan",
+  tanpa_data: "Neraca belum terisi",
 };
 const TONE_STATUS = {
   defisit: "defisit",
   waspada: "waspada",
   normal: "normal",
   surplus: "surplus",
+  tanpa_data: "netral",
 } as const;
 
 export function PetaPage() {
@@ -79,9 +83,9 @@ export function PetaPage() {
   const [tab, setTab] = useTabHalaman(TAB, "peta");
   const [pilih, setPilih] = useState(params.get("wilayah") ?? undefined);
   const [saringStatus, setSaringStatus] = useState<StatusWilayah>();
-  const { data: markers, isLoading } = useMarkerWilayah();
+  const { data: markers, isLoading, error: galatMarker, refetch: muatMarker } = useMarkerWilayah();
   const { data: geometri } = useGeometriWilayah(ZOOM_GEOMETRI);
-  const { data: rute, isLoading: ruteMemuat } = useRuteDistribusi();
+  const { data: rute, isLoading: ruteMemuat, error: galatRute, refetch: muatRute } = useRuteDistribusi();
   const { data: kandidat } = useKandidatColdStorage();
   const { data: pasar } = useMasterPasar(useCan("master.lihat"));
   const { data: cold } = useColdStorage(PARAM_CS, useCan("coldstorage.lihat"));
@@ -127,12 +131,30 @@ export function PetaPage() {
     [pasar, cold, titikDesa],
   );
 
+  const gangguanPeta = useMemo<GangguanPeta[]>(
+    () =>
+      (gangguanJalan ?? []).map((g) => ({
+        id: g.id,
+        kode: g.kode,
+        judul: g.judul,
+        jenis: g.jenis,
+        tingkat: g.tingkat,
+        ruasJalan: g.ruas_jalan,
+        lat: g.lat,
+        lng: g.lng,
+        radiusM: g.radius_m,
+        aktif: g.aktif,
+      })),
+    [gangguanJalan],
+  );
+
   const jumlahStatus = useMemo(() => {
     const n: Record<StatusWilayah, number> = {
       defisit: 0,
       waspada: 0,
       normal: 0,
       surplus: 0,
+      tanpa_data: 0,
     };
     for (const m of markers ?? []) n[m.status]++;
     return n;
@@ -166,11 +188,11 @@ export function PetaPage() {
     cariLokasi.mutate(t, { onSuccess: (l) => setPilih(l.kode) });
   };
 
-  const ringkasan: ItemRingkas[] = (
-    ["defisit", "waspada", "normal", "surplus"] as const
-  ).map((s) => ({
+  const statusTampil: StatusWilayah[] = ["defisit", "waspada", "normal", "surplus"];
+  if (jumlahStatus.tanpa_data > 0) statusTampil.push("tanpa_data");
+  const ringkasan: ItemRingkas[] = statusTampil.map((s) => ({
     label: META_STATUS[s].label,
-    nilai: isLoading ? "–" : `${jumlahStatus[s]} wilayah`,
+    nilai: markers ? `${jumlahStatus[s]} wilayah` : "–",
     keterangan: KETERANGAN_STATUS[s],
     tone: TONE_STATUS[s],
     arti: META_STATUS[s].arti,
@@ -290,18 +312,7 @@ export function PetaPage() {
                 titikLain={titikLain}
                 titikCari={titik}
                 garisUkur={garisUkur}
-                gangguanJalan={(gangguanJalan ?? []).map((g) => ({
-                  id: g.id,
-                  kode: g.kode,
-                  judul: g.judul,
-                  jenis: g.jenis,
-                  tingkat: g.tingkat,
-                  ruasJalan: g.ruas_jalan,
-                  lat: g.lat,
-                  lng: g.lng,
-                  radiusM: g.radius_m,
-                  aktif: g.aktif,
-                }))}
+                gangguanJalan={gangguanPeta}
                 onSelectRute={setRuteTerpilihIdx}
                 isLoading={isLoading}
                 selected={pilih}
@@ -312,7 +323,7 @@ export function PetaPage() {
               />
               <KalkulatorJarakPanel
                 titikLain={titikLain}
-                garisUkur={garisUkur}
+                wilayah={markers}
                 onChangeGaris={setGarisUkur}
                 ruteTerpilihIdx={ruteTerpilihIdx}
                 onSelectRute={setRuteTerpilihIdx}
@@ -340,7 +351,14 @@ export function PetaPage() {
                 tanpaPadding
                 isiClassName="max-h-[50dvh] overflow-y-auto lg:max-h-none"
               >
-                {urut.length === 0 && !isLoading ? (
+                {!markers && !isLoading ? (
+                  <PanelGalat
+                    judul="Status wilayah gagal dimuat"
+                    error={galatMarker}
+                    onCoba={() => void muatMarker()}
+                    className="m-3"
+                  />
+                ) : urut.length === 0 && !isLoading ? (
                   <EmptyState
                     title="Tidak ada wilayah"
                     description="Tidak ada wilayah dengan status ini."
@@ -371,11 +389,15 @@ export function PetaPage() {
                               {m.nama}
                             </span>
                             <span className="block truncate text-xs text-muted-foreground">
-                              {META_STATUS[m.status].label} · {m.komoditas}
+                              {[META_STATUS[m.status].label, m.komoditas]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </span>
                           </span>
                           <span className="num text-[13px] font-semibold">
-                            {formatPersen(m.delta, { signed: true })}
+                            {m.status === "tanpa_data"
+                              ? "–"
+                              : formatPersen(m.delta, { signed: true })}
                           </span>
                         </button>
                       </li>
@@ -397,7 +419,7 @@ export function PetaPage() {
 
       {tab === "optimasi" && (
         <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <OptimasiPanel markers={markers ?? []} />
+          <OptimasiPanel markers={markers ?? []} geometri={geometri} />
         </div>
       )}
 
@@ -405,12 +427,16 @@ export function PetaPage() {
         <IsiPas>
           <p className="shrink-0 text-[13px] text-muted-foreground">
             Rekomendasi pengiriman dari sentra surplus ke wilayah tertekan.
-            Biaya dihitung Rp4.200/ton-km dengan faktor jalan 1,35.
+            Biaya dihitung Rp4.200/ton-km. Jarak mengikuti jaringan jalan dan
+            lintas kapal; bila mesin rute tidak tersedia, jarak diperkirakan
+            dari garis lurus dikali faktor jalan 1,35.
           </p>
           <DataTable
             isiPenuh
             data={rute}
             isLoading={ruteMemuat}
+            error={galatRute}
+            onCoba={() => void muatRute()}
             columns={kolom}
             getRowId={(r) => r.id}
             entityLabel="rute"

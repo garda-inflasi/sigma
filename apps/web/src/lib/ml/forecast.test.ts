@@ -9,6 +9,7 @@ import {
   akhiranSatuan,
   barisDariForecast,
   hariIniWib,
+  perubahanPersen,
   ringkasForecastPerWilayah,
   seriGrafikForecast,
 } from "./forecast";
@@ -89,6 +90,26 @@ describe("olahan forecast", () => {
     assert.equal(b.proyeksi, Math.round(t14.p50!));
     assert.equal(b.pct, t14.perubahanP50Pct);
     assert.equal(b.demo, false);
+  });
+
+  it("harga terakhir yang tidak tercatat tetap null, tidak menjadi 0", () => {
+    const b = barisDariForecast({
+      ...detail,
+      hargaTerakhir: null,
+      kurva: detail.kurva.map((t) => ({ ...t, perubahanP50Pct: null })),
+      metrik: { ...detail.metrik, mape: null },
+    });
+    assert.deepEqual(
+      [b.kini, b.pct, b.lo, b.hi, b.mape],
+      [null, null, null, null, null],
+    );
+    assert.ok(b.proyeksi! > 0);
+  });
+
+  it("perubahanPersen satu desimal; null tanpa pembanding", () => {
+    assert.equal(perubahanPersen(105_260, 100_000), 5.3);
+    assert.equal(perubahanPersen(null, 100_000), null);
+    assert.equal(perubahanPersen(100_000, 0), null);
   });
 
   it("satuan dan hari WIB", () => {

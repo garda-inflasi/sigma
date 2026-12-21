@@ -1,5 +1,5 @@
 /**
- * Pemetaan katalog sumber data dari representasi API Go (snake_case) ke model UI.
+ * Pemetaan katalog sumber data dari representasi API (snake_case) ke model UI.
  * Endpoint: GET /v1/sumber-data, GET /v1/sumber-data/{id}, POST /v1/sumber-data/bulk.
  */
 
@@ -23,6 +23,44 @@ export interface SumberDataResponse {
   atribusi: string;
   url_dasar: string | null;
   bisa_dijalankan: boolean;
+  keterangan?: string | null;
+  last_available_date?: string | null;
+  dataset_total?: number;
+  dataset_segar?: number;
+  dataset_duplikat?: number;
+  dataset_dilewati?: number;
+  dataset_gagal?: number;
+  baris_baru?: number;
+  /** Hanya pada GET /v1/sumber-data/{id}. */
+  dataset?: DatasetCrawlResponse[];
+}
+
+export interface DatasetCrawlResponse {
+  sumber: string;
+  dataset: string;
+  status: DatasetCrawl["status"];
+  mulai: string;
+  selesai: string | null;
+  jumlah_baru: number;
+  jumlah_diteruskan: number;
+  last_available_date: string | null;
+  pesan: string;
+  arsip_baris: number | null;
+  arsip_pada: string | null;
+  arsip_lokasi: string | null;
+}
+
+/** Hasil terakhir satu dataset crawler dan letak arsip Parquet-nya. */
+export interface DatasetCrawl {
+  sumber: string;
+  nama: string;
+  status: "FRESH" | "SKIPPED_DUPLICATE" | "STALE_CARRIED_FORWARD" | "SKIPPED" | "ERROR";
+  selesai: string | null;
+  barisBaru: number;
+  dataTerakhir: string | null;
+  pesan: string;
+  arsipBaris: number | null;
+  arsipLokasi: string | null;
 }
 
 export interface EksekusiResponse {
@@ -42,6 +80,9 @@ export interface EksekusiResponse {
     tak_terpetakan?: Record<string, number>;
     tidak_valid?: Record<string, number>;
   };
+  duplikat?: number;
+  dilewati?: number;
+  alasan?: string | null;
 }
 
 export interface PipelineResponse {
@@ -55,6 +96,9 @@ export interface PipelineResponse {
     ketepatan_waktu: number | null;
     konsistensi: number | null;
   };
+  crawl_7h?: { segar: number; duplikat: number; diteruskan: number; dilewati: number; gagal: number; baris_baru: number };
+  arsip?: { dataset: number; terakhir: string | null };
+  last_available_date?: string | null;
 }
 
 export interface SampelResponse {
@@ -68,7 +112,7 @@ export interface SampelResponse {
 
 export type SumberBulkAksi = "jeda" | "lanjutkan";
 
-const STATUS = ["BELUM_AKTIF", "SEHAT", "TERTUNDA", "GAGAL", "DIJEDA"] as const;
+const STATUS = ["BELUM_AKTIF", "SEHAT", "TERTUNDA", "GAGAL", "DIJEDA", "NONAKTIF"] as const;
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -111,6 +155,8 @@ export interface SumberDetailData extends SumberData {
   robotsTxtPatuh: boolean;
   atribusi: string;
   urlDasar: string | null;
+  /** Hasil terakhir per dataset; kosong untuk sumber tanpa konektor crawler. */
+  dataset: DatasetCrawl[];
 }
 
 export function toSumberDetail(s: SumberDataResponse): SumberDetailData {
@@ -120,6 +166,17 @@ export function toSumberDetail(s: SumberDataResponse): SumberDetailData {
     robotsTxtPatuh: s.robots_txt_patuh,
     atribusi: s.atribusi,
     urlDasar: s.url_dasar,
+    dataset: (s.dataset ?? []).map((d) => ({
+      sumber: d.sumber,
+      nama: d.dataset,
+      status: d.status,
+      selesai: d.selesai,
+      barisBaru: d.jumlah_baru,
+      dataTerakhir: d.last_available_date,
+      pesan: d.pesan,
+      arsipBaris: d.arsip_baris,
+      arsipLokasi: d.arsip_lokasi,
+    })),
   };
 }
 
@@ -139,6 +196,20 @@ export function toSumberData(s: SumberDataResponse): SumberData {
     keberhasilan7h: s.keberhasilan_7h,
     latensiMs: s.latensi_ms,
     bisaDijalankan: s.bisa_dijalankan,
+    ...(s.keterangan ? { keterangan: s.keterangan } : {}),
+    ...(s.dataset_total === undefined
+      ? {}
+      : {
+          dataTerakhir: s.last_available_date ?? null,
+          crawl: {
+            dataset: s.dataset_total,
+            segar: s.dataset_segar ?? 0,
+            duplikat: s.dataset_duplikat ?? 0,
+            dilewati: s.dataset_dilewati ?? 0,
+            gagal: s.dataset_gagal ?? 0,
+            barisBaru: s.baris_baru ?? 0,
+          },
+        }),
   };
 }
 
@@ -161,6 +232,9 @@ export function toEksekusi(e: EksekusiResponse): EksekusiSumber {
     galat: e.galat,
     takTerpetakan: hitungan(e.ringkasan?.tak_terpetakan).map(([alias, baris]) => ({ alias, baris })),
     tidakValid: hitungan(e.ringkasan?.tidak_valid).map(([alasan, baris]) => ({ alasan, baris })),
+    duplikat: e.duplikat ?? 0,
+    dilewati: e.dilewati ?? 0,
+    alasan: e.alasan ?? null,
   };
 }
 
@@ -176,6 +250,20 @@ export function toPipeline(p: PipelineResponse): PipelineSumber {
       ketepatanWaktu: p.mutu.ketepatan_waktu,
       konsistensi: p.mutu.konsistensi,
     },
+    ...(p.crawl_7h
+      ? {
+          crawl7h: {
+            segar: p.crawl_7h.segar,
+            duplikat: p.crawl_7h.duplikat,
+            diteruskan: p.crawl_7h.diteruskan,
+            dilewati: p.crawl_7h.dilewati,
+            gagal: p.crawl_7h.gagal,
+            barisBaru: p.crawl_7h.baris_baru,
+          },
+        }
+      : {}),
+    ...(p.arsip ? { arsip: p.arsip } : {}),
+    ...(p.last_available_date === undefined ? {} : { dataTerakhir: p.last_available_date }),
   };
 }
 

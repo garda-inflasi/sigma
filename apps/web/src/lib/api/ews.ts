@@ -1,5 +1,5 @@
 /**
- * Pemetaan EWS dari representasi API Go (snake_case) ke model UI.
+ * Pemetaan EWS dari representasi API (snake_case) ke model UI.
  * Endpoint: GET /v1/ews, GET /v1/ews/aturan.
  */
 
@@ -34,6 +34,11 @@ export interface EwsAlertResponse {
   aturan_kode?: string | null;
   dieskalasi_pada?: string | null;
   selesai_pada?: string | null;
+  /** Ambang aturan yang terlewati, dalam `satuan_nilai`. */
+  nilai_ambang?: number | null;
+  sumber_data?: string | null;
+  /** Cara alert ditutup; null selama masih aktif. */
+  penutupan?: "SELESAI" | "DIABAIKAN" | null;
 }
 
 /** Satu perubahan status alert (GET /v1/ews/{id}/riwayat); oleh kosong berarti sistem. `id` string desimal. */
@@ -63,6 +68,9 @@ export interface EwsDetail extends EwsAlert {
   diakuiPada?: string;
   dieskalasiPada?: string;
   selesaiPada?: string;
+  nilaiAmbang?: number;
+  sumberData?: string;
+  diabaikan?: boolean;
 }
 
 export interface EwsAturanResponse {
@@ -129,14 +137,27 @@ export interface EvaluasiEws {
 
 export const KANAL_EWS = ["DASHBOARD", "PUSH", "EMAIL", "WHATSAPP"] as const;
 
-const SATUAN: readonly EwsAlert["satuanNilai"][] = ["%", "mm", "ton"];
+const SATUAN: readonly EwsAlert["satuanNilai"][] = ["%", "mm", "ton", "poin"];
+
+const JENIS: readonly JenisEws[] = [
+  "LONJAKAN_HARGA",
+  "KELANGKAAN_STOK",
+  "ANOMALI_CUACA",
+  "OVER_SUPPLY",
+  "ANOMALI_DATA",
+  "DEVIASI_PREDIKSI",
+  "GANGGUAN_LOGISTIK",
+];
+
+/** Jenis yang belum dikenal versi web ini tampil sebagai anomali data, bukan menjatuhkan halaman. */
+export const toJenisEws = (jenis: string): JenisEws => JENIS.find((j) => j === jenis) ?? "ANOMALI_DATA";
 
 export function toEwsAlert(r: EwsAlertResponse): EwsAlert {
   return {
     id: r.id,
     kode: r.kode ?? undefined,
     severity: r.severity,
-    jenis: r.jenis,
+    jenis: toJenisEws(r.jenis),
     judul: r.judul,
     komoditasKode: r.komoditas_kode ?? undefined,
     komoditasNama: r.komoditas_nama ?? undefined,
@@ -160,6 +181,9 @@ export function toEwsDetail(r: EwsAlertResponse): EwsDetail {
     diakuiPada: r.diakui_pada ?? undefined,
     dieskalasiPada: r.dieskalasi_pada ?? undefined,
     selesaiPada: r.selesai_pada ?? undefined,
+    nilaiAmbang: r.nilai_ambang ?? undefined,
+    sumberData: r.sumber_data ?? undefined,
+    diabaikan: r.penutupan === "DIABAIKAN" || undefined,
   };
 }
 
@@ -174,7 +198,7 @@ export function toEwsAturan(r: EwsAturanResponse): EwsAturan {
     komoditasKode: r.komoditas_kode ?? undefined,
     komoditasNama: r.komoditas_nama ?? undefined,
     kabupatenKode: r.kabupaten_kode ?? undefined,
-    jenis: r.jenis,
+    jenis: toJenisEws(r.jenis),
     waspada: r.ambang_waspada,
     siaga: r.ambang_siaga,
     kritis: r.ambang_kritis,
@@ -218,9 +242,10 @@ export function validasiAmbang(i: Pick<UbahAturanInput, "waspada" | "siaga" | "k
   return null;
 }
 
-/** Satuan ambang per jenis alert: lonjakan harga dan stok dalam %, cuaca dalam mm. */
+/** Satuan ambang per jenis alert: cuaca dalam mm, gangguan jalan dalam poin, selebihnya dalam %. */
 export function satuanAmbang(jenis: JenisEws): string {
-  return jenis === "ANOMALI_CUACA" ? "mm" : "%";
+  if (jenis === "ANOMALI_CUACA") return "mm";
+  return jenis === "GANGGUAN_LOGISTIK" ? "poin" : "%";
 }
 
 /** Kanal notifikasi yang dapat diatur pengguna (dikirim lewat outbox). */

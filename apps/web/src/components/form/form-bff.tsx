@@ -11,7 +11,8 @@ type AtributForm = Omit<
 /**
  * Elemen `<form>` aplikasi. Tidak menerima `action`/`method` (tipe dan aturan ESLint menolaknya), selalu
  * `noValidate` (validasi ditampilkan sendiri oleh form), dan mencegah kiriman native browser walaupun
- * handler-nya lupa: tidak ada reload dan tidak ada POST di riwayat. Pakai bersama `useFormBff`:
+ * handler-nya lupa: tidak ada reload dan tidak ada POST di riwayat. `method="post"` menjaga kiriman sebelum React
+ * siap, supaya isian seperti sandi tidak masuk ke URL. Pakai bersama `useFormBff`:
  *
  *   const form = useFormBff({ kirim: (n) => bffFetch(...), sukses: () => "/tujuan" });
  *   <FormBff onKirim={form.kirimDari(() => ({ email, sandi }))} sibuk={form.pending}>…</FormBff>
@@ -30,6 +31,7 @@ export function FormBff({
     // eslint-disable-next-line no-restricted-syntax -- satu-satunya <form> mentah: pembungkus ini sendiri.
     <form
       {...atribut}
+      method="post"
       noValidate
       aria-busy={sibuk || undefined}
       onSubmit={(e) => {

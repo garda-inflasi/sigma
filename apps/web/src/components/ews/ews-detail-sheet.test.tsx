@@ -57,6 +57,15 @@ function pasangApi(rujukan: string, over: Partial<EwsAlertResponse> = {}) {
  * untuk teks yang dibaca manusia, dan tautan lama berbasis kode tetap diteruskan ke server sebagai alias.
  */
 describe("EwsDetailSheet", () => {
+  it("menampilkan ambang yang terlewati, data yang diukur, dan bahwa alert diabaikan", async () => {
+    pasangApi("7", { nilai_ambang: 140, sumber_data: "OPEN_METEO", status: "SELESAI", selesai_pada: "2026-10-17T01:00:00Z", penutupan: "DIABAIKAN" });
+    renderHalaman(<EwsDetailSheet id="7" onClose={() => {}} />);
+    const dialog = within(await screen.findByRole("dialog"));
+    assert.ok(await dialog.findByText("140 mm"));
+    assert.ok(dialog.getByText("Open-Meteo"));
+    assert.ok(dialog.getByText("Diabaikan"));
+  });
+
   it("baris Aturan menampilkan kode aturan (ATR-…), bukan id desimal", async () => {
     pasangApi("7");
     renderHalaman(<EwsDetailSheet id="7" onClose={() => {}} />);

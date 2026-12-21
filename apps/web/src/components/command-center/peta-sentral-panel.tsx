@@ -17,7 +17,7 @@ import type { GeometriWilayah } from "@/lib/api/spasial";
 import type { TitikDesa } from "@/lib/api/spasial-jarak";
 import { KOMODITAS, kabupatenByKode } from "@/lib/data/reference";
 import type { MasterPasarRow, FasilitasColdStorage } from "@/lib/data/types";
-import { META_STATUS, formatDelta, type MarkerWilayah, type TitikPeta } from "@/lib/peta/aceh";
+import { META_STATUS, teksDeltaWilayah, type MarkerWilayah, type TitikPeta } from "@/lib/peta/aceh";
 import type { TitikTrenHarga } from "./tren-mini-chart";
 
 const TrenMiniChart = dynamic(() => import("./tren-mini-chart"), {
@@ -38,6 +38,7 @@ export interface PetaSentralPanelProps {
   onKomoditasChange: (kode: string) => void;
   trenData?: TitikTrenHarga[];
   trenLoading: boolean;
+  trenError?: unknown;
 }
 
 export const PetaSentralPanel = memo(function PetaSentralPanel({
@@ -53,6 +54,7 @@ export const PetaSentralPanel = memo(function PetaSentralPanel({
   onKomoditasChange,
   trenData,
   trenLoading,
+  trenError,
 }: PetaSentralPanelProps) {
   const titikLain = useMemo<TitikPeta[]>(
     () => [
@@ -133,15 +135,19 @@ export const PetaSentralPanel = memo(function PetaSentralPanel({
                         ? "waspada"
                         : markerAktif.status === "surplus"
                           ? "surplus"
-                          : "normal"
+                          : markerAktif.status === "tanpa_data"
+                            ? "netral"
+                            : "normal"
                   }
                 >
                   {META_STATUS[markerAktif.status]?.label ?? markerAktif.status}{" "}
-                  {formatDelta(markerAktif.delta)}
+                  {teksDeltaWilayah(markerAktif)}
                 </StatusBadge>
               </div>
               <p className="truncate text-[11px] text-muted-foreground">
-                Pemicu: {markerAktif.komoditas || "Stabil"}
+                {markerAktif.komoditas
+                  ? `Pemicu: ${markerAktif.komoditas}`
+                  : META_STATUS[markerAktif.status].arti}
               </p>
             </div>
             <button
@@ -183,6 +189,7 @@ export const PetaSentralPanel = memo(function PetaSentralPanel({
         <TrenMiniChart
           data={trenData}
           isLoading={trenLoading}
+          error={trenError}
           satuan={komoditasInfo?.satuan ?? "kg"}
         />
       </div>

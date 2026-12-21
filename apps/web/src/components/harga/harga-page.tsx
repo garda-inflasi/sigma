@@ -46,7 +46,7 @@ import {
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { fadeUp, stagger } from "@/lib/motion/presets";
 import { Camera, MapPin, MapPinOff } from "lucide-react";
-import type { HargaParams } from "@/lib/api/harga";
+import { HARGA_PAGE_LIMIT, type HargaParams } from "@/lib/api/harga";
 import { MODE_MOCK } from "@/lib/api/client";
 import {
   useDetailHarga,
@@ -267,7 +267,7 @@ export function HargaPage() {
     () => (status ? { status } : {}),
     [status],
   );
-  const { data, isLoading } = useEntriHarga(query);
+  const { data, isLoading, error, refetch } = useEntriHarga(query);
   const baris = useMemo(() => data && urutPrioritas(data), [data]);
   const { data: ringkasan } = useRingkasanHarga();
   const columns = useHargaColumns();
@@ -362,12 +362,17 @@ export function HargaPage() {
             di atas 25% periksa lebih dulu
           </span>
           . Ringkasan: 7 hari terakhir.
+          {baris && baris.length >= HARGA_PAGE_LIMIT
+            ? ` Tabel memuat ${formatAngka(HARGA_PAGE_LIMIT)} entri terbaru; pilih status untuk melihat yang lain.`
+            : null}
         </p>
         <DataTable
           key={status ?? "semua"}
           isiPenuh
           data={baris}
           isLoading={isLoading}
+          error={error}
+          onCoba={() => void refetch()}
           columns={columns}
           getRowId={getId}
           entityLabel="entri"
@@ -407,7 +412,13 @@ export function HargaPage() {
                     </Button>
                   ),
                 }
-              : undefined
+              : data?.length === 0
+                ? {
+                    title: "Belum ada entri harga",
+                    description:
+                      "Entri muncul di sini setelah petugas mengirim harga dari aplikasi lapangan.",
+                  }
+                : undefined
           }
         />
       </IsiPas>

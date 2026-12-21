@@ -272,6 +272,7 @@ export function CommandCenterView() {
           onKomoditasChange={setKomoditasKode}
           trenData={tren.data}
           trenLoading={tren.isLoading}
+          trenError={tren.error}
         />
 
         <LiveFeedPanel

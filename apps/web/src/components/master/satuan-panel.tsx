@@ -53,12 +53,14 @@ const actions: BulkAction<SatuanRow>[] = [
 
 /** Satuan komoditas (daftar kecil, baca-saja): kode, nama, dan jumlah komoditas yang memakainya. */
 export function SatuanPanel() {
-  const { data, isLoading } = useSatuan();
+  const { data, isLoading, error, refetch } = useSatuan();
   return (
     <DataTable
       isiPenuh
       data={data}
       isLoading={isLoading}
+      error={error}
+      onCoba={() => void refetch()}
       columns={kolom}
       getRowId={(r) => r.id}
       entityLabel="satuan"

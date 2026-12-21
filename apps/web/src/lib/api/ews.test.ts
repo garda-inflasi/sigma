@@ -138,6 +138,7 @@ describe("satuanAmbang", () => {
     assert.equal(satuanAmbang("ANOMALI_CUACA"), "mm");
     assert.equal(satuanAmbang("LONJAKAN_HARGA"), "%");
     assert.equal(satuanAmbang("KELANGKAAN_STOK"), "%");
+    assert.equal(satuanAmbang("GANGGUAN_LOGISTIK"), "poin");
   });
 });
 

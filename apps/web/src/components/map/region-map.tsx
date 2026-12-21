@@ -4,14 +4,15 @@ import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { Shimmer } from "@/components/garda/shimmer";
 import type { GeometriWilayah } from "@/lib/api/spasial";
-import type { GangguanPeta, GarisUkurPeta } from "./region-map-leaflet";
+import type { GangguanPeta } from "./region-map-leaflet";
 import {
   META_STATUS,
-  formatDelta,
+  teksDeltaWilayah,
   type MarkerWilayah,
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
+import { GAYA_GARIS, jenisTampil, type GarisUkurPeta } from "@/lib/peta/garis-rute";
 import { cn } from "@/lib/utils";
 
 const PetaLeaflet = dynamic(() => import("./region-map-leaflet"), {
@@ -24,6 +25,7 @@ const URUTAN_STATUS: StatusWilayah[] = [
   "waspada",
   "normal",
   "surplus",
+  "tanpa_data",
 ];
 
 /**
@@ -85,6 +87,8 @@ export function RegionMap({
     [titikLain, tampilPasar, tampilCold, tampilPertanian, tampilPerkampungan],
   );
 
+  const jenisGaris = jenisTampil(garisUkur);
+
   return (
     <div
       role="region"
@@ -123,7 +127,10 @@ export function RegionMap({
           aria-label="Legenda status wilayah"
           className="pointer-events-auto flex flex-wrap gap-x-2.5 gap-y-1 rounded-md border border-border bg-card/95 px-2 py-1 text-[11px] text-muted-foreground shadow-ambient-xs"
         >
-          {URUTAN_STATUS.map((s) => (
+          {URUTAN_STATUS.filter(
+            (s) =>
+              s !== "tanpa_data" || markers?.some((m) => m.status === s),
+          ).map((s) => (
             <li
               key={s}
               title={META_STATUS[s].arti}
@@ -138,6 +145,32 @@ export function RegionMap({
             </li>
           ))}
         </ul>
+        {jenisGaris.length > 0 && (
+          <ul
+            aria-label="Legenda garis rute"
+            className="pointer-events-auto flex flex-wrap gap-x-2.5 gap-y-1 rounded-md border border-border bg-card/95 px-2 py-1 text-[11px] text-muted-foreground shadow-ambient-xs"
+          >
+            {jenisGaris.map((j) => (
+              <li key={j} className="inline-flex items-center gap-1.5">
+                <svg aria-hidden width="22" height="6" viewBox="0 0 22 6">
+                  <line
+                    x1="2"
+                    y1="3"
+                    x2="20"
+                    y2="3"
+                    stroke={GAYA_GARIS[j].warna}
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray={
+                      GAYA_GARIS[j].putus && (j === "laut" ? "0.5 5" : "4 5")
+                    }
+                  />
+                </svg>
+                {GAYA_GARIS[j].label}
+              </li>
+            ))}
+          </ul>
+        )}
         {(jumlahPasar > 0 ||
           jumlahCold > 0 ||
           jumlahPertanian > 0 ||
@@ -199,7 +232,7 @@ export function RegionMap({
                 className="sr-only focus:not-sr-only focus:absolute focus:bottom-8 focus:left-2 focus:z-20 focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-2.5 focus:py-1.5 focus:text-xs focus:font-medium focus:shadow-ambient"
               >
                 {m.nama} · {META_STATUS[m.status]?.label ?? m.status} ·{" "}
-                {formatDelta(m.delta)}
+                {teksDeltaWilayah(m)}
               </button>
             </li>
           ))}

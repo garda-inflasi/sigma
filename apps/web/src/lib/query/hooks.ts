@@ -4,7 +4,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { toast } from "sonner";
 import { api, bulk } from "@/lib/api/endpoints";
 import { penggunaApi, type BulkAksi, type CreatePenggunaInput, type UpdatePenggunaInput } from "@/lib/api/pengguna";
-import type { AksiModel, SimulasiInput } from "@/lib/api/prediksi";
+import { teksPersen, type AksiModel, type SimulasiInput } from "@/lib/api/prediksi";
 import type { UbahAturanInput } from "@/lib/api/ews";
 import { bersihkanFilter, type FilterOperasional, type SaringanOperasional } from "@/lib/api/dashboard";
 import { labelKode } from "@/lib/kode";
@@ -276,7 +276,7 @@ export function useLatihModel() {
     mutationFn: (komoditasKode: string) => api.prediksi.latih(komoditasKode),
     onSuccess: (m) => {
       qc.invalidateQueries({ queryKey: qk.prediksi.all() });
-      toast.success(`Model kandidat ${m.versi} dilatih`, { description: `MAPE backtest ${m.mape.toLocaleString("id-ID")}%. Promosikan setelah ditelaah.` });
+      toast.success(`Model kandidat ${m.versi} dilatih`, { description: `MAPE backtest ${teksPersen(m.mape)}. Promosikan setelah ditelaah.` });
     },
     onError: (err) => {
       toast.error("Pelatihan model gagal", { description: err instanceof Error ? err.message : "Coba lagi beberapa saat." });

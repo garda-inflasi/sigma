@@ -14,27 +14,16 @@ import {
   META_STATUS,
   TILE_PETA,
   URL_GEOJSON_ACEH,
-  formatDelta,
+  teksDeltaWilayah,
   type MarkerWilayah,
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
+import { GAYA_GARIS, type GarisUkurPeta } from "@/lib/peta/garis-rute";
 
 type KoleksiFitur = GeoJSON.FeatureCollection<
   GeoJSON.Polygon | GeoJSON.MultiPolygon
 >;
-
-export interface RuteGarisPeta {
-  tipe: string;
-  ringkasanJalan?: string;
-  jarakKm: number;
-  durasiMenit: number;
-  terdampakGangguan?: boolean;
-  selisihKm?: number;
-  selisihMenit?: number;
-  /** GeoJSON [lng, lat][] dari engine routing */
-  coordinates: [number, number][];
-}
 
 export interface GangguanPeta {
   id: string;
@@ -49,23 +38,15 @@ export interface GangguanPeta {
   aktif: boolean;
 }
 
-export interface GarisUkurPeta {
-  asal: [number, number];
-  tujuan: [number, number];
-  label?: string;
-  rute?: RuteGarisPeta[];
-  ruteTerpilihIdx?: number;
-  ruteDiblokir?: RuteGarisPeta | null;
-  sumberRute?: string;
-}
-
 export interface PropsPetaLeaflet {
   markers: MarkerWilayah[];
   geometri?: GeometriWilayah[];
   titikLain?: TitikPeta[];
   titikCari?: { lat: number; lng: number };
+  /** Garis rute; peta bergeser ke garis itu saat garisnya berubah. */
   garisUkur?: GarisUkurPeta | null;
   gangguanJalan?: GangguanPeta[];
+  /** Menerima `pilihan` dari garis yang diklik. */
   onSelectRute?: (idx: number) => void;
   selected?: string;
   onSelect?: (kode: string) => void;
@@ -79,6 +60,19 @@ export interface PropsPetaLeaflet {
 
 const IKON_FIT =
   '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+
+/**
+ * Menampilkan garis rute secara utuh. Sisi atas lebih lebar untuk legenda dan label. Tanpa animasi: Leaflet
+ * mengabaikan permintaan kedua selama animasi zoom, padahal ukuran peta sering berubah tepat setelah rute muncul.
+ */
+function paskanGaris(peta: L.Map, batas: L.LatLngBounds) {
+  peta.fitBounds(batas, {
+    paddingTopLeft: [32, Math.min(84, Math.round(peta.getSize().y * 0.18))],
+    paddingBottomRight: [32, 24],
+    maxZoom: 12,
+    animate: false,
+  });
+}
 
 const geserHalus = () =>
   typeof window === "undefined" ||
@@ -119,11 +113,20 @@ function isiRingkas(nama: string, m?: MarkerWilayah) {
   const baris = elemen("div", "garda-peta-baris");
   baris.append(
     barisStatus(statusAman(m.status)),
-    elemen("span", "garda-peta-angka num", formatDelta(m.delta)),
+    elemen("span", "garda-peta-angka num", teksDeltaWilayah(m)),
   );
   kartu.append(baris);
   if (m.komoditas)
     kartu.append(elemen("p", "garda-peta-teks", `Pemicu: ${m.komoditas}`));
+  return kartu;
+}
+
+/** Tooltip beberapa baris; baris pertama menjadi judul. */
+function kartuBaris(baris: string[]) {
+  const kartu = elemen("div", "garda-peta-kartu");
+  baris.forEach((t, i) =>
+    kartu.append(elemen("p", i === 0 ? "garda-peta-judul" : "garda-peta-teks", t)),
+  );
   return kartu;
 }
 
@@ -201,6 +204,8 @@ export default function PetaLeaflet({
   const lapisanRef = useRef<L.GeoJSON | null>(null);
   const lewatiFokus = useRef<string | undefined>(undefined);
   const hoverRef = useRef<string | undefined>(undefined);
+  /** Batas garis rute yang terakhir ditampilkan; `ikuti` berhenti begitu pengguna menggeser peta sendiri. */
+  const bingkai = useRef<{ batas?: L.LatLngBounds; ikuti: boolean }>({ ikuti: false });
 
   // Handler terbaru dibaca lewat ref supaya lapisan tidak dibangun ulang tiap render.
   const terbaru = useRef({
@@ -306,12 +311,18 @@ export default function PetaLeaflet({
         : new ResizeObserver(() => {
             if (!el.clientWidth || !el.clientHeight) return;
             map.invalidateSize({ animate: false });
-            if (!sudahPas) {
-              sudahPas = true;
-              paskan(false);
-            }
+            const { batas, ikuti } = bingkai.current;
+            // Rincian rute yang muncul di bawah peta mengecilkan peta; rute tetap harus terlihat utuh.
+            if (batas && ikuti) paskanGaris(map, batas);
+            else if (!sudahPas) paskan(false);
+            sudahPas = true;
           });
     pengamat?.observe(el);
+    const lepas = () => {
+      bingkai.current.ikuti = false;
+    };
+    el.addEventListener("pointerdown", lepas);
+    el.addEventListener("wheel", lepas, { passive: true });
 
     map.on("click", (e: L.LeafletMouseEvent) => {
       terbaru.current.onKlikPeta?.(e.latlng.lat, e.latlng.lng);
@@ -320,6 +331,8 @@ export default function PetaLeaflet({
     setPeta(map);
     return () => {
       pengamat?.disconnect();
+      el.removeEventListener("pointerdown", lepas);
+      el.removeEventListener("wheel", lepas);
       setPeta(null);
       map.remove();
     };
@@ -569,104 +582,77 @@ export default function PetaLeaflet({
     };
   }, [peta, titikLain]);
 
-  // Garis pengukur jarak & rute jaringan jalan (utama / pengalihan / alternatif + gangguan jalan).
+  // Garis rute: jalan, jalan tertutup, pelayaran, dan perkiraan garis lurus.
   useEffect(() => {
-    if (!peta || (!garisUkur && !gangguanJalan?.length)) return;
-    const grup = L.layerGroup().addTo(peta);
-    let boundsTarget: L.Polyline | null = null;
-
-    if (garisUkur) {
-      const keLatLngs = (coords?: [number, number][]): [number, number][] =>
-        coords && coords.length >= 2
-          ? coords.map(([lng, lat]) => [lat, lng])
-          : [garisUkur.asal, garisUkur.tujuan];
-
-      if (garisUkur.ruteDiblokir?.coordinates?.length) {
-        const blocked = L.polyline(keLatLngs(garisUkur.ruteDiblokir.coordinates), {
-          color: "#dc2626",
-          weight: 3.5,
-          dashArray: "5 7",
-          opacity: 0.78,
-        }).addTo(grup);
-        blocked.bindTooltip(
-          `Jalur terdampak: ${garisUkur.ruteDiblokir.ringkasanJalan ?? "Ruas terblokir"} (${garisUkur.ruteDiblokir.jarakKm} km)`,
-          { sticky: true, className: "garda-peta-tooltip" },
-        );
-      }
-
-      const daftar = garisUkur.rute ?? [];
-      if (daftar.length > 0) {
-        const aktifIdx =
-          typeof garisUkur.ruteTerpilihIdx === "number" &&
-          garisUkur.ruteTerpilihIdx >= 0 &&
-          garisUkur.ruteTerpilihIdx < daftar.length
-            ? garisUkur.ruteTerpilihIdx
-            : 0;
-
-        daftar.forEach((opt, idx) => {
-          if (idx === aktifIdx) return;
-          const altLine = L.polyline(keLatLngs(opt.coordinates), {
-            color: opt.terdampakGangguan ? "#d97706" : "#64748b",
-            weight: 3,
-            dashArray: "7 6",
-            opacity: 0.72,
-          }).addTo(grup);
-          altLine.on("click", () => {
-            terbaru.current.onSelectRute?.(idx);
-          });
-          altLine.bindTooltip(
-            `${opt.tipe}: ${opt.jarakKm} km · ~${opt.durasiMenit} mnt${opt.ringkasanJalan ? ` (${opt.ringkasanJalan})` : ""} — klik untuk pilih`,
-            { sticky: true, className: "garda-peta-tooltip" },
-          );
-        });
-
-        const selectedOpt = daftar[aktifIdx];
-        const selectedColor =
-          selectedOpt.tipe === "Jalur Pengalihan"
-            ? "#059669"
-            : selectedOpt.terdampakGangguan
-              ? "#d97706"
-              : selectedOpt.tipe === "Jalur Alternatif"
-                ? "#4f46e5"
-                : "#0284c7";
-        const mainLine = L.polyline(keLatLngs(selectedOpt.coordinates), {
-          color: selectedColor,
-          weight: 4.5,
-          opacity: 0.95,
-        }).addTo(grup);
-        mainLine
-          .bindTooltip(
-            garisUkur.label ??
-              `${selectedOpt.tipe} · ${selectedOpt.jarakKm} km · ~${selectedOpt.durasiMenit} mnt`,
-            {
-              permanent: true,
-              direction: "center",
-              className: "garda-peta-tooltip",
-            },
-          )
-          .openTooltip();
-        boundsTarget = mainLine;
-      } else {
-        const line = L.polyline([garisUkur.asal, garisUkur.tujuan], {
-          color: "#0284c7",
-          weight: 3,
-          dashArray: "6 6",
-          opacity: 0.9,
-        }).addTo(grup);
-        if (garisUkur.label) {
-          line
-            .bindTooltip(garisUkur.label, {
-              permanent: true,
-              direction: "center",
-              className: "garda-peta-tooltip",
-            })
-            .openTooltip();
-        }
-        boundsTarget = line;
-      }
+    if (!peta) return;
+    if (!garisUkur?.garis.length) {
+      bingkai.current = { ikuti: false };
+      return;
     }
+    const grup = L.layerGroup().addTo(peta);
+    const batas = L.latLngBounds([]);
+    const jalurAktif: L.LatLng[] = [];
+    // Garis aktif digambar terakhir supaya tidak tertutup garis lain yang memakai jalan yang sama.
+    const urut = [...garisUkur.garis].sort((a, b) => Number(a.aktif) - Number(b.aktif));
+    for (const g of urut) {
+      const titik = L.GeoJSON.coordsToLatLngs(g.koordinat) as L.LatLng[];
+      if (titik.length < 2) continue;
+      titik.forEach((t) => batas.extend(t));
+      const gaya = GAYA_GARIS[g.jenis];
+      const menonjol = g.aktif || g.jenis === "terblokir";
+      if (g.aktif) {
+        jalurAktif.push(...titik);
+        L.polyline(titik, {
+          color: resolvedTheme === "dark" ? "#16171c" : "#ffffff",
+          weight: gaya.tebal + 3.5,
+          opacity: 0.85,
+          interactive: false,
+        }).addTo(grup);
+      }
+      const garis = L.polyline(titik, {
+        color: gaya.warna,
+        weight: menonjol ? gaya.tebal : 3,
+        opacity: menonjol ? 0.95 : 0.55,
+        dashArray: gaya.putus,
+      }).addTo(grup);
+      garis.getElement()?.setAttribute("data-garis", g.jenis);
+      garis.bindTooltip(() => kartuBaris(g.keterangan), {
+        sticky: true,
+        className: "garda-peta-tooltip",
+      });
+      const { pilihan } = g;
+      if (pilihan !== undefined)
+        garis.on("click", (e: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(e);
+          terbaru.current.onSelectRute?.(pilihan);
+        });
+    }
+    if (garisUkur.label && batas.isValid())
+      L.tooltip({
+        permanent: true,
+        direction: "top",
+        offset: [0, -8],
+        className: "garda-peta-tooltip garda-peta-label",
+      })
+        .setLatLng(jalurAktif[Math.floor(jalurAktif.length / 2)] ?? batas.getCenter())
+        .setContent(elemen("span", "", garisUkur.label))
+        .addTo(grup);
 
-    for (const g of gangguanJalan ?? []) {
+    // Memilih jalur lain tidak mengubah batas, jadi zoom pilihan pengguna dipertahankan.
+    if (batas.isValid() && !bingkai.current.batas?.equals(batas)) {
+      bingkai.current = { batas, ikuti: true };
+      paskanGaris(peta, batas);
+    }
+    return () => {
+      grup.remove();
+    };
+  }, [peta, garisUkur, resolvedTheme]);
+
+  // Titik gangguan jalan aktif beserta radiusnya.
+  useEffect(() => {
+    if (!peta || !gangguanJalan?.length) return;
+    const grup = L.layerGroup().addTo(peta);
+    for (const g of gangguanJalan) {
       if (!g.aktif) continue;
       const isTotal = g.tingkat === "TUTUP_TOTAL";
       L.circle([g.lat, g.lng], {
@@ -686,18 +672,22 @@ export default function PetaLeaflet({
         zIndexOffset: 750,
       }).addTo(grup);
       pin.bindTooltip(
-        `${g.judul} (${g.jenis.replaceAll("_", " ")} · ${isTotal ? "Tutup Total" : "Terhambat"})${g.ruasJalan ? ` — ${g.ruasJalan}` : ""}`,
+        () =>
+          kartuBaris(
+            [
+              g.judul,
+              `${g.jenis.replaceAll("_", " ").toLowerCase()}, ${isTotal ? "tutup total" : "terhambat"}`,
+              g.ruasJalan,
+            ].filter(Boolean),
+          ),
         { direction: "top", offset: [0, -10], className: "garda-peta-tooltip" },
       );
     }
 
-    if (boundsTarget) {
-      peta.fitBounds(boundsTarget.getBounds(), { padding: [48, 48], maxZoom: 11, animate: geserHalus() });
-    }
     return () => {
       grup.remove();
     };
-  }, [peta, garisUkur, gangguanJalan]);
+  }, [peta, gangguanJalan]);
 
   // Pin titik yang sedang dicari (geolokasi atau klik peta).
   useEffect(() => {

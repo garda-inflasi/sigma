@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   modelUsang,
+  teksPersen,
+  teksRupiah,
   toBarisModel,
   toBarisProyeksi,
   toHasilSimulasi,
@@ -115,6 +117,53 @@ describe("toBarisProyeksi", () => {
   });
 });
 
+describe("proyeksi tanpa harga terakhir", () => {
+  it("ringkasan membawa null, bukan 0", () => {
+    const baris = toBarisProyeksi({
+      komoditas_kode: "BWM",
+      komoditas_nama: "Bawang merah",
+      kabupaten_kode: "1171",
+      horizon_hari: 14,
+      harga_kini: null,
+      proyeksi: 43900,
+      perubahan_pct: null,
+      bawah_pct: null,
+      atas_pct: null,
+      model_versi: "0.2.0",
+      mape: null,
+      sumber: "SIKLUS_ML",
+    });
+
+    assert.deepEqual([baris.kini, baris.pct, baris.lo, baris.hi, baris.mape], [null, null, null, null, null]);
+    assert.equal(baris.proyeksi, 43900);
+    assert.equal(baris.demo, false);
+  });
+
+  it("detail tanpa seri, faktor, dan rekomendasi menjadi daftar kosong", () => {
+    const xai = toProyeksiXai({
+      ...respons,
+      harga_kini: null,
+      perubahan_pct: null,
+      bawah_pct: null,
+      atas_pct: null,
+      seri: null,
+      faktor: null,
+      rekomendasi: null,
+      sumber: "SIKLUS_ML",
+    });
+
+    assert.deepEqual([xai.seri, xai.faktor, xai.rekomendasi], [[], [], []]);
+    assert.equal(xai.interval, null);
+    assert.equal(xai.hargaKini, null);
+  });
+
+  it("teks angka yang belum diketahui adalah tanda pisah", () => {
+    assert.equal(teksPersen(null), "–");
+    assert.equal(teksRupiah(null), "–");
+    assert.equal(teksPersen(4.25, { signed: true }), "+4,3%");
+  });
+});
+
 describe("toBarisModel", () => {
   const model = {
     id: "123",
@@ -149,7 +198,18 @@ describe("toBarisModel", () => {
       dilatihPada: "2026-10-29T00:00:00Z",
       catatan: "Data contoh seeder.",
       demo: true,
+      terbitan: false,
     });
+  });
+
+  it("model terbitan siklus ML ditandai, angka yang belum ada tetap null", () => {
+    const baris = toBarisModel({ ...model, id: "C20261221T15Z:X:1171", kode: null, status: "PRODUKSI", sumber: "SIKLUS_ML", mape: null, drift: null, catatan: null });
+
+    assert.equal(baris.terbitan, true);
+    assert.equal(baris.demo, false);
+    assert.equal(baris.mape, null);
+    assert.equal(baris.drift, null);
+    assert.equal(baris.catatan, "");
   });
 
   it("model hasil pelatihan membawa baseline dan MAPE realisasi", () => {

@@ -183,7 +183,7 @@ export interface KecamatanResponse {
   kode: string;
   nama: string;
   kabupaten_kode: string;
-  kabupaten_nama: string;
+  kabupaten_nama?: string | null;
   kode_dagri?: string | null;
 }
 
@@ -203,7 +203,7 @@ export function toKecamatanRow(k: KecamatanResponse): KecamatanRow {
     kode: k.kode,
     nama: k.nama,
     kabupatenKode: k.kabupaten_kode,
-    kabupatenNama: formatWilayah(k.kabupaten_nama),
+    kabupatenNama: formatWilayah(k.kabupaten_nama ?? k.kabupaten_kode ?? ""),
     kodeDagri: k.kode_dagri ?? null,
   };
 }
@@ -219,10 +219,11 @@ export function toKecamatanQuery(p: KecamatanParams = {}): string {
   return queryString({ kabupaten_kode: p.kabupatenKode, q: p.q?.trim(), page: p.page, limit: p.limit });
 }
 
+/** Bidang hitungan boleh tidak ada (server lama): tabel menampilkan 0, bukan membuat halaman gagal dimuat. */
 export interface SatuanResponse {
   kode: string;
   nama: string;
-  jumlah_komoditas: number;
+  jumlah_komoditas?: number | null;
 }
 
 export interface SatuanRow {
@@ -233,17 +234,18 @@ export interface SatuanRow {
 }
 
 export function toSatuanRow(s: SatuanResponse): SatuanRow {
-  return { id: s.kode, kode: s.kode, nama: s.nama, jumlahKomoditas: s.jumlah_komoditas };
+  const kode = s.kode ?? "";
+  return { id: kode, kode, nama: s.nama ?? "", jumlahKomoditas: s.jumlah_komoditas ?? 0 };
 }
 
 export interface PedagangResponse {
   id: string | number;
-  pasar_id: string;
-  pasar_nama: string;
+  pasar_id?: string | null;
+  pasar_nama?: string | null;
   kode: string;
   nama?: string | null;
   aktif: boolean;
-  jumlah_entri: number;
+  jumlah_entri?: number | null;
 }
 
 export interface PedagangRow {
@@ -260,12 +262,12 @@ export interface PedagangRow {
 export function toPedagangRow(p: PedagangResponse): PedagangRow {
   return {
     id: String(p.id),
-    pasarId: p.pasar_id,
-    pasarNama: p.pasar_nama,
-    kode: p.kode,
+    pasarId: p.pasar_id ?? "",
+    pasarNama: p.pasar_nama ?? "",
+    kode: p.kode ?? "",
     nama: p.nama?.trim() ? p.nama : null,
-    aktif: p.aktif,
-    jumlahEntri: p.jumlah_entri,
+    aktif: p.aktif ?? false,
+    jumlahEntri: p.jumlah_entri ?? 0,
   };
 }
 
@@ -304,8 +306,8 @@ export function toKomoditasDetail(d: KomoditasDetailResponse): KomoditasDetail {
 }
 
 export interface PasarDetailResponse extends MasterPasarResponse {
-  kabupaten_nama: string;
-  jumlah_pedagang: number;
+  kabupaten_nama?: string | null;
+  jumlah_pedagang?: number | null;
 }
 
 export interface PasarDetail {
@@ -314,16 +316,16 @@ export interface PasarDetail {
 }
 
 export function toPasarDetail(d: PasarDetailResponse): PasarDetail {
-  const nama = formatWilayah(d.kabupaten_nama);
+  const nama = formatWilayah(d.kabupaten_nama ?? d.kabupaten_kode);
   return {
     pasar: toMasterPasarRow(d, new Map([[d.kabupaten_kode, nama]])),
-    jumlahPedagang: d.jumlah_pedagang,
+    jumlahPedagang: d.jumlah_pedagang ?? 0,
   };
 }
 
 export interface WilayahDetailResponse extends MasterWilayahResponse {
-  jumlah_kecamatan: number;
-  jumlah_pasar: number;
+  jumlah_kecamatan?: number | null;
+  jumlah_pasar?: number | null;
 }
 
 export interface WilayahDetail {
@@ -337,7 +339,7 @@ export function toWilayahDetail(d: WilayahDetailResponse): WilayahDetail {
   return {
     wilayah: toMasterWilayahRow(d),
     jenis: d.jenis,
-    jumlahKecamatan: d.jumlah_kecamatan,
-    jumlahPasar: d.jumlah_pasar,
+    jumlahKecamatan: d.jumlah_kecamatan ?? 0,
+    jumlahPasar: d.jumlah_pasar ?? 0,
   };
 }

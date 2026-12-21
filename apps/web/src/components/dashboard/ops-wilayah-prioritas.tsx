@@ -28,6 +28,9 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
         ),
     [data],
   );
+  const tanpaData = (data ?? []).filter(
+    (m) => m.punyaPasar && m.status === "tanpa_data",
+  ).length;
 
   return (
     <PanelPas
@@ -58,8 +61,16 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
         />
       ) : urut.length === 0 ? (
         <EmptyState
-          title="Tidak ada wilayah tertekan"
-          description="Semua wilayah berpasar berstatus normal atau surplus."
+          {...(tanpaData > 0
+            ? {
+                title: "Status wilayah belum lengkap",
+                description: `Neraca pasokan ${tanpaData} wilayah belum terisi, jadi tekanannya belum bisa dinilai.`,
+              }
+            : {
+                title: "Tidak ada wilayah tertekan",
+                description:
+                  "Semua wilayah berpasar berstatus normal atau surplus.",
+              })}
           className="py-10"
         />
       ) : (

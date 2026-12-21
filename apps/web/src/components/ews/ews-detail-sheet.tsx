@@ -22,9 +22,9 @@ import {
 import type { EwsRiwayat } from "@/lib/api/ews";
 import type { StatusEws } from "@/lib/data/types";
 import { severityMeta } from "@/lib/design/tokens";
-import { formatTanggal } from "@/lib/format";
+import { formatAngka, formatTanggal } from "@/lib/format";
 import { useEwsDetail, useEwsRiwayat } from "@/lib/query/hooks";
-import { JENIS_EWS, formatNilaiEws } from "./ews-meta";
+import { JENIS_EWS, SUMBER_DATA_EWS, formatNilaiEws } from "./ews-meta";
 
 const NADA_RIWAYAT: Record<StatusEws, TimelineEntry["tone"]> = {
   BARU: "data",
@@ -127,7 +127,20 @@ export function EwsDetailSheet({
                   <MetaItem label="Skor dampak">
                     <span className="num">{a.skorDampak}</span>
                   </MetaItem>
+                  {a.nilaiAmbang !== undefined && (
+                    <MetaItem label="Ambang terlewati">
+                      <span className="num">
+                        {formatAngka(a.nilaiAmbang)}
+                        {a.satuanNilai === "%" ? "%" : ` ${a.satuanNilai}`}
+                      </span>
+                    </MetaItem>
+                  )}
                   <MetaItem label="Sumber">{a.sumber}</MetaItem>
+                  {a.sumberData && (
+                    <MetaItem label="Data yang diukur">
+                      {SUMBER_DATA_EWS[a.sumberData] ?? a.sumberData}
+                    </MetaItem>
+                  )}
                   <MetaItem label="Dibuat">
                     <span className="num">
                       {formatTanggal(a.waktu, "d MMM yyyy HH.mm")}
@@ -148,7 +161,7 @@ export function EwsDetailSheet({
                     </MetaItem>
                   )}
                   {a.selesaiPada && (
-                    <MetaItem label="Selesai">
+                    <MetaItem label={a.diabaikan ? "Diabaikan" : "Selesai"}>
                       <span className="num">
                         {formatTanggal(a.selesaiPada, "d MMM yyyy HH.mm")}
                       </span>

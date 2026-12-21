@@ -84,7 +84,9 @@ pub fn records_to_fetch_outcome(
         let sub_key = sub_key.trim_matches('_');
         let sub_key = if sub_key.is_empty() { "nilai" } else { sub_key };
 
-        let unit = if spec.category.contains("inflasi")
+        let unit = if let Some(satuan) = rec.extras.get("satuan") {
+            satuan.as_str()
+        } else if spec.category.contains("inflasi")
             || sub_key.contains("tpt")
             || spec.category.contains("prevalensi")
         {

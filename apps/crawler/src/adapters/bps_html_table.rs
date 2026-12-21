@@ -2,7 +2,7 @@
 //!
 //! Pure Rust implementation with zero `regex` or external HTML parser crate dependency.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crawler_core::config::{
     BPS_ACEH_PROVINCE_CODE, BpsTableSourceSpec, match_aceh_bps_region, normalize_alias,
@@ -449,6 +449,121 @@ fn expand_grid(rows: &[Vec<HtmlCell>]) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Number in strict Indonesian notation (`14.490` is fourteen thousand); `None` for any other text.
+fn parse_indonesian_number(raw: &str) -> Option<f64> {
+    let text = raw.trim();
+    if !text.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+        || !text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))
+    {
+        return None;
+    }
+    text.replace('.', "").replace(',', ".").parse().ok()
+}
+
+/// Tables stacked in one sheet without `<thead>`, each under its own title and header rows
+/// year > area > measure, with the row labels repeated next to later years (BPS table 70).
+///
+/// Only the average per capita of each area is taken. The columns per expenditure bracket would add more
+/// than 100,000 values that nothing uses. `None` when the sheet does not have this shape.
+fn parse_stacked_tables(
+    grid: &[Vec<String>],
+    spec: &BpsTableSourceSpec,
+    crawl_timestamp_iso: &str,
+) -> Option<Vec<BpsExtractedRecord>> {
+    let year_of = |cell: &str| (cell.trim().len() == 4).then(|| find_year(cell)).flatten();
+    let is_year_row =
+        |row: &[String]| row.iter().filter_map(|c| year_of(c)).collect::<BTreeSet<i32>>().len() >= 2;
+    let starts: Vec<usize> = (0..grid.len()).filter(|&r| is_year_row(&grid[r])).collect();
+
+    let mut records = Vec::new();
+    for (i, &start) in starts.iter().enumerate() {
+        // The nearest title above says what the numbers mean; both words occur, the first one counts.
+        let jenis = grid[..start].iter().rev().find_map(|row| {
+            let title = row.first()?.to_lowercase();
+            match (title.find("konsumsi"), title.find("pengeluaran")) {
+                (Some(k), Some(p)) if p < k => Some("Pengeluaran"),
+                (Some(_), _) => Some("Konsumsi"),
+                (None, Some(_)) => Some("Pengeluaran"),
+                (None, None) => None,
+            }
+        })?;
+        // The label cell spans all header rows, so the data starts where it ends.
+        let label = grid[start].first().filter(|c| !c.trim().is_empty() && year_of(c).is_none())?;
+        let body = (start..grid.len()).find(|&r| grid[r].first() != Some(label))?;
+        let (areas, measures) = (grid.get(start + 1)?, &grid[body - 1]);
+
+        let mut label_col = 0;
+        let mut columns: Vec<(usize, usize, i32, &str)> = Vec::new();
+        for (c, cell) in grid[start].iter().enumerate() {
+            match year_of(cell) {
+                Some(year) => {
+                    // The source writes "Rata‑Rata" with a non-breaking hyphen.
+                    if measures[c].replace('\u{2011}', "-").to_lowercase().starts_with("rata-rata") {
+                        columns.push((c, label_col, year, areas[c].trim()));
+                    }
+                }
+                None if !cell.trim().is_empty() => label_col = c,
+                None => {}
+            }
+        }
+        if columns.is_empty() || body < start + 2 {
+            return None;
+        }
+
+        let end = starts.get(i + 1).copied().unwrap_or(grid.len());
+        let label_cols: BTreeSet<usize> = columns.iter().map(|c| c.1).collect();
+        let mut kelompok: BTreeMap<usize, String> = BTreeMap::new();
+        let mut seen: BTreeMap<(usize, String), u32> = BTreeMap::new();
+        for row in &grid[body..end] {
+            let mut names: BTreeMap<usize, String> = BTreeMap::new();
+            for &c in &label_cols {
+                let label = row[c].trim();
+                if !label.is_empty() && !label.chars().any(char::is_lowercase) {
+                    kelompok.insert(c, label.to_string());
+                }
+                // "Mie instan" is listed under two groups; without a number both would share one series.
+                let times = seen.entry((c, label.to_string())).and_modify(|n| *n += 1).or_insert(1);
+                names.insert(c, if *times > 1 { format!("{label} ({times})") } else { label.to_string() });
+            }
+            for &(c, label_col, year, area) in &columns {
+                if row[label_col].trim().is_empty() {
+                    continue;
+                }
+                let komoditi = names[&label_col].as_str();
+                let is_group = !komoditi.chars().any(char::is_lowercase);
+                // The source fills groups that have no total of their own with zero.
+                let nilai = parse_indonesian_number(&row[c]).filter(|v| !(is_group && *v == 0.0));
+                if nilai.is_none() && row[c].chars().any(char::is_alphabetic) {
+                    continue; // title or footnote stretched over the data columns
+                }
+                let satuan = if jenis == "Pengeluaran" { "Rp/kapita/minggu" } else { "satuan komoditi/kapita/minggu" };
+                records.push(BpsExtractedRecord {
+                    judul_tabel: spec.title.into(),
+                    instansi_sumber: spec.institution.into(),
+                    url_sumber: spec.url.into(),
+                    kategori_data: spec.category.into(),
+                    waktu_crawl: crawl_timestamp_iso.into(),
+                    wilayah: "Aceh".into(),
+                    kode_bps: BPS_ACEH_PROVINCE_CODE.into(),
+                    tahun: Some(year),
+                    periode: year.to_string(),
+                    kolom: format!("{jenis} > {year} > {area}"),
+                    sub_kelompok: jenis.into(),
+                    nilai,
+                    komoditi: komoditi.into(),
+                    extras: BTreeMap::from([
+                        ("provinsi".into(), "Aceh".into()),
+                        ("jenis_nilai".into(), jenis.to_lowercase()),
+                        ("kelompok".into(), kelompok.get(&label_col).cloned().unwrap_or_default()),
+                        ("satuan".into(), satuan.into()),
+                    ]),
+                });
+            }
+        }
+    }
+    (!records.is_empty()).then_some(records)
+}
+
 pub fn parse_html_table_records(
     html_text: &str,
     spec: &BpsTableSourceSpec,
@@ -504,6 +619,20 @@ pub fn parse_html_table_records(
         }
         col_headers.push(levels);
     }
+    // Columns that share one header would all be stored under the same series key: wrong data, and
+    // hundreds of thousands of records for the widest tables. Report the layout instead of guessing.
+    let distinct: BTreeSet<&Vec<String>> = col_headers.iter().skip(1).collect();
+    if n_cols > 2 && distinct.len() * 2 < n_cols - 1 {
+        let rows: Vec<Vec<HtmlCell>> = head_rows.into_iter().chain(body_rows).collect();
+        if let Some(records) = parse_stacked_tables(&expand_grid(&rows), spec, crawl_timestamp_iso) {
+            return Ok((records, rows.len()));
+        }
+        return Err(CrawlerError::UnsupportedLayout(format!(
+            "header bertingkat tanpa <thead> ({} baris x {n_cols} kolom) pada {}",
+            body_grid.len(),
+            spec.url
+        )));
+    }
 
     let mut records = Vec::new();
     for row in &body_grid {
@@ -552,4 +681,133 @@ pub fn parse_html_table_records(
         }
     }
     Ok((records, body_grid.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawler_core::config::BPS_70_TABLES;
+
+    /// Wrap a payload the way BPS pages do, split over two stream chunks.
+    fn page(payload: &str) -> String {
+        let (a, b) = payload.split_at(payload.len() / 2);
+        let chunk = |t: &str| serde_json::to_string(t).unwrap_or_default().replace('<', "\\u003c");
+        format!(
+            "<html><script>self.__next_f.push([1,{}])</script><script>self.__next_f.push([1,{}])</script></html>",
+            chunk(a),
+            chunk(b)
+        )
+    }
+
+    fn extract(html: &str) -> Result<(String, usize), CrawlerError> {
+        extract_bps_table_from_response(html, &BPS_70_TABLES[21], "2026-12-21T00:00:00Z")
+            .map(|(fmt, _, recs, _)| (fmt, recs.len()))
+    }
+
+    #[test]
+    fn line_breaks_and_quotes_in_the_note_do_not_hide_the_table() {
+        let payload = serde_json::json!({
+            "status": "OK",
+            "var": [{"val": 2250, "label": "Inflasi", "note": "<p class=\"x\">Baris 1\r\nBaris 2\n\"kutip\"</p>"}],
+            "turvar": [{"val": 1, "label": "Makanan"}],
+            "vervar": [{"val": 1, "label": "KAB ACEH TENGAH"}, {"val": 2, "label": "MEULABOH"}],
+            "tahun": [{"val": 126, "label": "2026"}],
+            "turtahun": [{"val": 1, "label": "Januari"}],
+            "datacontent": {"1225011261": 7.65}
+        });
+        // The page puts `status` first inside the object.
+        let body = payload.to_string().replacen('{', "{\"status\":\"OK\",", 1);
+        let got = extract(&page(&format!("5:[\"$\",{body}]"))).map(|(fmt, _)| fmt);
+        assert_eq!(got.ok().as_deref(), Some("bps_type2_json"));
+    }
+
+    /// Layout of table 70, reduced to two years: a second label column, two stacked tables.
+    #[test]
+    fn stacked_tables_give_one_value_per_commodity_area_and_year() {
+        let td = |v: &str, attr: &str| format!("<td{attr}>{v}</td>");
+        let sheet = |title: &str, rows: &[[&str; 14]]| {
+            let year = |y: &str| td(y, " colspan=\"6\"");
+            let areas = td("Perkotaan", " colspan=\"3\"") + &td("Perkotaan + Perdesaan", " colspan=\"3\"");
+            let measures = (td("Golongan Pengeluaran", " colspan=\"2\"") + &td("Rata\u{2011}Rata per Kapita", " rowspan=\"2\"")).repeat(4);
+            let body: String =
+                rows.iter().map(|r| format!("<tr>{}</tr>", r.iter().map(|c| td(c, "")).collect::<String>())).collect();
+            format!(
+                "<tr>{}{}</tr><tr><td>PROVINSI ACEH</td>{}</tr><tr>{}{}{}{}</tr><tr>{}</tr><tr>{measures}</tr><tr>{}</tr>{body}\
+                 <tr><td colspan=\"4\">Diolah dari Susenas 2025, BPS</td>{}</tr>",
+                td(title, " colspan=\"5\""),
+                "<td></td>".repeat(9),
+                "<td></td>".repeat(13),
+                td("Komoditi Makanan", " rowspan=\"4\""),
+                year("2018"),
+                td("Tambahan Komoditi", " rowspan=\"4\""),
+                year("2022"),
+                areas.repeat(2),
+                (td("&lt; 150 000", "") + &td("150 000", "")).repeat(4),
+                "<td></td>".repeat(10),
+            )
+        };
+        let table = format!(
+            "<table>{}{}</table>",
+            sheet(
+                "Rata-rata Konsumsi per Kapita menurut Golongan Pengeluaran, 2018-2022",
+                &[
+                    ["PADI", "9", "9", "0,000", "9", "9", "0,000", "PADI", "9", "9", "0,000", "9", "9", "0,000"],
+                    ["Tongkol, tuna", "9", "9", "1,474", "9", "9", "1,728", "Tongkol", "9", "9", "0,164", "9", "9", "0,2"],
+                    ["", "", "", "", "", "", "", "Tuna", "9", "9", "0,028", "9", "9", "-"],
+                    ["JADI", "9", "9", "0,000", "9", "9", "0,000", "JADI", "9", "9", "0,000", "9", "9", "0,000"],
+                    ["Tongkol, tuna", "9", "9", "0,1", "9", "9", "-", "Tuna", "9", "9", "0,3", "9", "9", "-"],
+                ],
+            ),
+            sheet(
+                "Rata-rata Pengeluaran per Kapita menurut Komoditi, 2018-2022",
+                &[["PADI", "9", "9", "14.490", "9", "9", "1.148.734", "PADI", "9", "9", "16.548", "9", "9", "138"]],
+            )
+        );
+        let recs = extract_bps_table_from_response(&page(&table), &BPS_70_TABLES[69], "2026-12-21T00:00:00Z")
+            .map(|(_, _, recs, _)| recs)
+            .unwrap_or_default();
+        let got: Vec<(&str, &str, f64)> =
+            recs.iter().filter_map(|r| Some((r.komoditi.as_str(), r.kolom.as_str(), r.nilai?))).collect();
+        assert_eq!(
+            got,
+            [
+                ("Tongkol, tuna", "Konsumsi > 2018 > Perkotaan", 1.474),
+                ("Tongkol, tuna", "Konsumsi > 2018 > Perkotaan + Perdesaan", 1.728),
+                ("Tongkol", "Konsumsi > 2022 > Perkotaan", 0.164),
+                ("Tongkol", "Konsumsi > 2022 > Perkotaan + Perdesaan", 0.2),
+                ("Tuna", "Konsumsi > 2022 > Perkotaan", 0.028),
+                ("Tongkol, tuna (2)", "Konsumsi > 2018 > Perkotaan", 0.1),
+                ("Tuna (2)", "Konsumsi > 2022 > Perkotaan", 0.3),
+                ("PADI", "Pengeluaran > 2018 > Perkotaan", 14_490.0),
+                ("PADI", "Pengeluaran > 2018 > Perkotaan + Perdesaan", 1_148_734.0),
+                ("PADI", "Pengeluaran > 2022 > Perkotaan", 16_548.0),
+                ("PADI", "Pengeluaran > 2022 > Perkotaan + Perdesaan", 138.0),
+            ]
+        );
+        assert_eq!(recs.iter().find(|r| r.komoditi == "Tuna (2)").map(|r| r.extras["kelompok"].as_str()), Some("JADI"));
+    }
+
+    #[test]
+    fn columns_that_cannot_be_told_apart_are_refused() {
+        // The title spans only part of the columns, and the header below it has a single year.
+        let cells = |v: &str| format!("<td>{v}</td>").repeat(8);
+        let table = format!(
+            "<table><tr><td colspan=\"3\">Konsumsi 2018-2026</td>{}</tr>\
+             <tr><td rowspan=\"2\">Komoditi</td>{}</tr><tr>{}</tr>\
+             <tr><td>Kota Banda Aceh</td>{}</tr></table>",
+            "<td></td>".repeat(6),
+            cells("2018"),
+            cells("Kota"),
+            cells("1,5")
+        );
+        let err = extract(&page(&table)).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(err.contains("header bertingkat tanpa <thead>"), "{err}");
+    }
+
+    #[test]
+    fn table_inside_the_stream_is_found_and_missing_payload_is_an_error() {
+        let table = "<TABLE><tr><th>Wilayah</th><th>2026</th></tr><tr><td>Kota Banda Aceh</td><td>1,5</td></tr></TABLE>";
+        assert_eq!(extract(&page(table)).ok(), Some(("html_table".into(), 1)));
+        assert!(extract("<html><p>pemeliharaan</p></html>").is_err());
+    }
 }

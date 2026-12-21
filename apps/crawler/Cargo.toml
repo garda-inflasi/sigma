@@ -1,6 +1,6 @@
 [package]
 name = "crawler"
-description = "Garda Inflasi Rust crawler service (9 sources, 70 BPS tables, ZSTD Parquet Zone 1 -> S3/R2, PG crawl_runs, control :8091, ops :9094, 0 MongoDB)."
+description = "Garda Inflasi Rust crawler service (9 sources, 70 BPS tables, ZSTD Parquet Zone 1 -> S3/R2, PG crawl_runs, control :8091, ops :9094)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

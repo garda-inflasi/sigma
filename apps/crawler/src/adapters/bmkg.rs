@@ -15,16 +15,21 @@ use crawler_core::validation::{
 };
 use serde_json::{Value, json};
 
-use crate::adapters::format_query_url;
-
-pub const BMKG_FORECAST_URL: &str = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
+/// `api.bmkg.go.id/publik/prakiraan-cuaca?adm4=` now answers 301 to this address.
+pub const BMKG_FORECAST_URL: &str = "https://www.bmkg.go.id/publik/cuaca";
 pub const MIN_SLOTS_PER_FULL_DAY: usize = 8;
+/// The current endpoint no longer carries `tp`; report the gap instead of storing 0 mm.
+pub const REASON_RAINFALL_NOT_PROVIDED: &str = "curah_hujan_tidak_disediakan";
 
 const BMKG_INDICATORS: &[(&str, &str, &str)] = &[
     ("curah_hujan", "curah_hujan_harian", "mm"),
     ("suhu", "suhu_rata", "C"),
     ("kelembapan", "kelembapan_rata", "%"),
 ];
+
+pub fn bmkg_forecast_url(adm4: &str) -> String {
+    format!("{BMKG_FORECAST_URL}/{adm4}")
+}
 
 fn build_series(prefix: &str, indicator: &str, unit: &str, regency_code: &str, adm4: &str) -> TimeSeriesSpec {
     TimeSeriesSpec {
@@ -37,7 +42,7 @@ fn build_series(prefix: &str, indicator: &str, unit: &str, regency_code: &str, a
         frequency: Frequency::Daily,
         commodity_code: None,
         regency_code: Some(regency_code.into()),
-        source_url: format!("{BMKG_FORECAST_URL}?adm4={adm4}"),
+        source_url: bmkg_forecast_url(adm4),
         validation_status: "BELUM_DIVERIFIKASI".into(),
     }
 }
@@ -109,6 +114,9 @@ pub fn parse_bmkg_forecast(
             .filter_map(|s| s.get("hu").and_then(Value::as_f64))
             .collect();
 
+        if rainfall.is_empty() {
+            outcome.reject(REASON_RAINFALL_NOT_PROVIDED);
+        }
         let rain_val = (rainfall.len() == slots.len()).then(|| round1(rainfall.iter().sum()));
         let temp_val = (!temps.is_empty()).then(|| round1(temps.iter().sum::<f64>() / temps.len() as f64));
         let hum_val = (!hums.is_empty()).then(|| round1(hums.iter().sum::<f64>() / hums.len() as f64));
@@ -196,10 +204,9 @@ impl SourceAdapter for BmkgForecastAdapter {
             let Some(adm4) = bmkg_adm4_for_regency(regency_code) else {
                 continue;
             };
-            let params = vec![("adm4", adm4.to_string())];
-            let full_url = format_query_url(BMKG_FORECAST_URL, &params);
+            let full_url = bmkg_forecast_url(adm4);
             combined.request_count += 1;
-            match client.get_json(BMKG_FORECAST_URL, &params).await {
+            match client.get_json(&full_url, &[]).await {
                 Ok(payload) => match parse_bmkg_forecast(&payload, adm4, regency_code, target_date, &full_url) {
                     Ok(parsed) => {
                         combined.points.extend(parsed.points);
@@ -226,6 +233,18 @@ impl SourceAdapter for BmkgForecastAdapter {
                 },
                 Err(e @ CrawlerError::RobotsDisallowed(_)) | Err(e @ CrawlerError::Cancelled) => {
                     return Err(e);
+                }
+                Err(e @ CrawlerError::AntiBotChallenge(_)) if combined.points.is_empty() => {
+                    return Ok(vec![FetchOutcome::skipped(
+                        client.redact_secrets(&e.to_string()),
+                        "minta akses API resmi ke BMKG; crawler tidak menembus verifikasi anti-bot",
+                    )]);
+                }
+                // The site started refusing automated access: keep what we have and stop asking.
+                Err(e @ CrawlerError::AntiBotChallenge(_)) => {
+                    combined.failed_count += 1;
+                    combined.warnings.push(client.redact_secrets(&format!("{regency_code}: {e}")));
+                    break;
                 }
                 Err(e) => {
                     combined.failed_count += 1;

@@ -7,7 +7,7 @@ pub mod pool;
 pub mod tx;
 
 pub use crawl::{
-    CrawlRunUpsert, RawHargaViewRow, find_failed_sources, has_duplicate_payload_sha,
+    CrawlRunUpsert, RawHargaViewRow, find_failed_sources, has_duplicate_source_sha,
     latest_successful_crawl_date, read_raw_harga_view, try_lock_crawler_job, upsert_crawl_run,
 };
 pub use migrate::{MIGRATIONS_DIR, MigrationSummary, list_migration_versions};

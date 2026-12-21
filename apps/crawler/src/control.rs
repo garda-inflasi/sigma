@@ -109,6 +109,13 @@ impl Default for InnerState {
     }
 }
 
+fn trim_logs(logs: &mut Vec<String>) {
+    if logs.len() > MAX_LOG_ENTRIES {
+        let drop_n = logs.len() - MAX_LOG_ENTRIES;
+        logs.drain(..drop_n);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CrawlerControlState {
     inner: Arc<Mutex<InnerState>>,
@@ -241,15 +248,19 @@ impl CrawlerControlState {
             });
             guard.logs.push(format!(
                 "[{}] {}/{}: {}",
-                s.status.as_str(),
+                s.status.log_label(),
                 s.source_code,
                 s.dataset_name,
                 s.message
             ));
-            if guard.logs.len() > MAX_LOG_ENTRIES {
-                let drop_n = guard.logs.len() - MAX_LOG_ENTRIES;
-                guard.logs.drain(..drop_n);
-            }
+            trim_logs(&mut guard.logs);
+        }
+    }
+
+    pub fn push_log(&self, line: String) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.logs.push(line);
+            trim_logs(&mut guard.logs);
         }
     }
 
@@ -405,8 +416,8 @@ pub fn default_control_executor(
                 .run_sources(&sources, TriggerType::Manual, None, None, None, cancel, Some(&cb))
                 .await;
             match result {
-                Ok(_) => {
-                    notify_ml_pipeline(&cfg.ml_pipeline_url).await;
+                Ok(summaries) => {
+                    state.push_log(notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await);
                     state.finish(None);
                 }
                 Err(e) => {

@@ -23,7 +23,10 @@ pub struct CrawlRunUpsert {
     pub last_available_date: Option<NaiveDate>,
     pub s3_prefix: String,
     pub schema_version: String,
+    /// SHA-256 of the stored Parquet object (lets readers prove the object is the one this run wrote).
     pub payload_sha256: String,
+    /// SHA-256 of the upstream responses, used to detect unchanged data on the next crawl.
+    pub source_sha256: String,
     pub message: String,
     pub trigger: String,
 }
@@ -63,9 +66,9 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
         INSERT INTO public.crawl_runs (
             run_id, crawler, sumber, dataset, crawl_date, mulai, selesai, status,
             jumlah_baru, jumlah_diteruskan, last_available_date, s3_prefix,
-            schema_version, payload_sha256, pesan, pemicu
+            schema_version, payload_sha256, pesan, pemicu, sumber_sha256
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         ON CONFLICT (run_id) DO UPDATE SET
             crawler = EXCLUDED.crawler,
             selesai = EXCLUDED.selesai,
@@ -75,6 +78,7 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
             last_available_date = EXCLUDED.last_available_date,
             s3_prefix = EXCLUDED.s3_prefix,
             payload_sha256 = EXCLUDED.payload_sha256,
+            sumber_sha256 = EXCLUDED.sumber_sha256,
             pesan = EXCLUDED.pesan
         "#,
     )
@@ -94,6 +98,7 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
     .bind(padded_sha)
     .bind(&row.message)
     .bind(&row.trigger)
+    .bind(&row.source_sha256)
     .execute(pool)
     .await
     .map_err(|e| KernelError::Internal(format!("upsert public.crawl_runs gagal: {e}")))?;
@@ -143,7 +148,7 @@ pub async fn latest_successful_crawl_date(
         SELECT max(crawl_date)
         FROM public.crawl_runs
         WHERE sumber = $1
-          AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+          AND status IN ('FRESH', 'STALE_CARRIED_FORWARD', 'SKIPPED_DUPLICATE')
         "#,
     )
     .bind(source_code.trim().to_ascii_uppercase())
@@ -152,26 +157,32 @@ pub async fn latest_successful_crawl_date(
     .map_err(|e| KernelError::Internal(format!("baca slot harian crawl_runs gagal: {e}")))
 }
 
-/// Check if an identical `(sumber, dataset, payload_sha256)` was already persisted recently.
-pub async fn has_duplicate_payload_sha(
+/// Check whether identical upstream data for `(sumber, dataset)` is already stored.
+///
+/// Only runs that stored rows count. An empty response must never mark later runs as duplicates.
+/// `storage_root` (`s3://<bucket>/` or a local folder) limits the check to the storage in use: after a
+/// bucket change the same data has to be stored again.
+pub async fn has_duplicate_source_sha(
     pool: &PgPool,
     source_code: &str,
     dataset_name: &str,
-    payload_sha256: &str,
+    source_sha256: &str,
+    storage_root: &str,
 ) -> Result<bool, KernelError> {
-    let padded = format!("{:<64}", &payload_sha256[..payload_sha256.len().min(64)]);
     sqlx::query_scalar(
         r#"
         SELECT EXISTS (
             SELECT 1 FROM public.crawl_runs
-            WHERE sumber = $1 AND dataset = $2 AND payload_sha256 = $3
-              AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+            WHERE sumber = $1 AND dataset = $2 AND sumber_sha256 = $3
+              AND status = 'FRESH' AND jumlah_baru > 0
+              AND starts_with(s3_prefix, $4)
         )
         "#,
     )
     .bind(source_code.trim().to_ascii_uppercase())
     .bind(dataset_name.trim().to_ascii_lowercase())
-    .bind(padded)
+    .bind(source_sha256)
+    .bind(storage_root)
     .fetch_one(pool)
     .await
     .map_err(|e| KernelError::Internal(format!("cek duplikat crawl_runs gagal: {e}")))

@@ -100,44 +100,30 @@ fn extract_query_year(url: &str) -> Option<i32> {
     None
 }
 
-fn extract_balanced_json(text: &str, start_idx: usize, open_ch: char, close_ch: char) -> Option<&str> {
-    let bytes = text.as_bytes();
-    let mut depth = 0usize;
-    let mut in_str = false;
-    let mut esc = false;
-    for (offset, &b) in bytes[start_idx..].iter().enumerate() {
-        let ch = b as char;
-        if in_str {
-            if esc {
-                esc = false;
-            } else if ch == '\\' {
-                esc = true;
-            } else if ch == '"' {
-                in_str = false;
-            }
-        } else if ch == '"' {
-            in_str = true;
-        } else if ch == open_ch {
-            depth += 1;
-        } else if ch == close_ch {
-            depth = depth.saturating_sub(1);
-            if depth == 0 {
-                return Some(&text[start_idx..=start_idx + offset]);
-            }
+/// Concatenate the text a Next.js page streams through `self.__next_f.push([1,"..."])`.
+///
+/// Every chunk is a JSON string literal, so it is decoded as one: rewriting escapes by hand turned a
+/// `\r\n` inside a table note into a raw line break and made the whole payload invalid JSON.
+fn decode_rsc_stream(html: &str) -> String {
+    const PUSH: &str = "self.__next_f.push([1,";
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(pos) = rest.find(PUSH) {
+        rest = &rest[pos + PUSH.len()..];
+        if let Some(chunk) = first_json_value::<String>(rest) {
+            out.push_str(&chunk);
         }
     }
-    None
+    out
 }
 
-fn unescape_rsc_slice(slice: &str) -> String {
-    slice
-        .replace("\\\"", "\"")
-        .replace("\\\\", "\\")
-        .replace("\\u003c", "<")
-        .replace("\\u003e", ">")
-        .replace("\\u0026", "&")
-        .replace("\\r\\n", "\n")
-        .replace("\\n", "\n")
+/// Parse the JSON value at the start of `text`, ignoring whatever follows it.
+fn first_json_value<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::Deserializer::from_str(text).into_iter::<T>().next()?.ok()
+}
+
+fn find_ascii_ci(text: &str, needle: &str) -> Option<usize> {
+    text.as_bytes().windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 /// Extract BPS Type 1 HTML `<table>`, Type 2 JSON (`datacontent`), or Type 3 regional JSON.
@@ -148,43 +134,33 @@ pub fn extract_bps_table_from_response(
 ) -> Result<(String, Value, Vec<BpsExtractedRecord>, usize), CrawlerError> {
     let fallback_year = extract_query_year(spec.url);
 
+    let stream = decode_rsc_stream(html_text);
+
     // 1. Type 2 JSON (`"status":"OK"... "datacontent":{...}`)
-    if let Some(pos) = html_text.find("\\\"status\\\":\\\"OK\\\"")
-        && let Some(brace_start) = html_text[..pos].rfind('{')
+    if let Some(pos) = stream.find("\"status\":\"OK\"")
+        && let Some(brace_start) = stream[..pos].rfind('{')
+        && let Some(val) = first_json_value::<Value>(&stream[brace_start..])
+        && val.get("datacontent").is_some()
     {
-        let unescaped = unescape_rsc_slice(&html_text[brace_start..]);
-        if unescaped.contains("\"datacontent\"")
-            && let Some(json_str) = extract_balanced_json(&unescaped, 0, '{', '}')
-            && let Ok(val) = serde_json::from_str::<Value>(json_str)
-        {
-            let (recs, total) = parse_type2_bps_json(&val, spec, crawl_timestamp_iso);
-            return Ok(("bps_type2_json".into(), val, recs, total));
-        }
+        let (recs, total) = parse_type2_bps_json(&val, spec, crawl_timestamp_iso);
+        return Ok(("bps_type2_json".into(), val, recs, total));
     }
 
     // 2. Type 3 JSON (`"data":[{"label":...,"variables":...}]`)
-    if let Some(pos) = html_text.find("\\\"data\\\":[{\\\"label\\\":") {
-        let arr_start = pos + "\\\"data\\\":".len();
-        let unescaped = unescape_rsc_slice(&html_text[arr_start..]);
-        if let Some(arr_str) = extract_balanced_json(&unescaped, 0, '[', ']')
-            && let Ok(rows) = serde_json::from_str::<Value>(arr_str)
-        {
-            let payload = serde_json::json!({ "columns": {}, "data": rows });
-            let (recs, total) = parse_type3_bps_json(&payload, spec, crawl_timestamp_iso, fallback_year);
-            return Ok(("bps_type3_json".into(), payload, recs, total));
-        }
+    if let Some(pos) = stream.find("\"data\":[{\"label\":")
+        && let Some(rows) = first_json_value::<Value>(&stream[pos + "\"data\":".len()..])
+    {
+        let payload = serde_json::json!({ "columns": {}, "data": rows });
+        let (recs, total) = parse_type3_bps_json(&payload, spec, crawl_timestamp_iso, fallback_year);
+        return Ok(("bps_type3_json".into(), payload, recs, total));
     }
 
-    // 3. Raw or escaped HTML `<table>`
-    let html_candidate = if html_text.to_lowercase().contains("<table") {
-        html_text.to_string()
-    } else if let Some(idx) = html_text.to_lowercase().find("\\u003ctable") {
-        let slice_end = html_text[idx..]
-            .to_lowercase()
-            .find("\\u003c/table\\u003e")
-            .map(|rel| idx + rel + 22)
-            .unwrap_or_else(|| html_text.len());
-        unescape_rsc_slice(&html_text[idx..slice_end.min(html_text.len())])
+    // 3. HTML `<table>`, in the page itself or inside the stream
+    let html_candidate = if let Some(start) = find_ascii_ci(html_text, "<table") {
+        &html_text[start..]
+    } else if let Some(start) = find_ascii_ci(&stream, "<table") {
+        let end = find_ascii_ci(&stream[start..], "</table>").map_or(stream.len(), |rel| start + rel + 8);
+        &stream[start..end]
     } else {
         return Err(CrawlerError::SchemaValidation(format!(
             "payload tabel BPS tidak ditemukan pada {}",
@@ -192,7 +168,7 @@ pub fn extract_bps_table_from_response(
         )));
     };
 
-    let (recs, total) = parse_html_table_records(&html_candidate, spec, crawl_timestamp_iso, fallback_year)?;
+    let (recs, total) = parse_html_table_records(html_candidate, spec, crawl_timestamp_iso, fallback_year)?;
     Ok((
         "html_table".into(),
         serde_json::json!({ "html_length": html_candidate.len() }),

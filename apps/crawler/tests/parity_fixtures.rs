@@ -66,6 +66,19 @@ fn bmkg_fixture_aggregates_only_complete_days() {
 }
 
 #[test]
+fn bmkg_current_endpoint_parses_and_reports_missing_rainfall() {
+    // Captured from https://www.bmkg.go.id/publik/cuaca/11.71.01.2001, the 301 target of the old API.
+    let payload = fixture_json("bmkg_publik_cuaca_banda_aceh.json");
+    let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
+    let parsed = parse_bmkg_forecast(&payload, "11.71.01.2001", "1171", day, "https://www.bmkg.go.id")
+        .expect("parse");
+    // Two complete days x (temperature, humidity); the endpoint no longer sends `tp` (rainfall).
+    assert_eq!(parsed.points.len(), 4);
+    assert!(parsed.points.iter().all(|p| p.series.indicator != "curah_hujan_harian"));
+    assert_eq!(parsed.rejected_counts.get("curah_hujan_tidak_disediakan"), Some(&2));
+}
+
+#[test]
 fn open_meteo_fixture_filters_null_and_negative_rain() {
     let payload = fixture_json("open_meteo_arsip_format_dokumentasi.json");
     let reg = regency_by_code("1171").expect("1171");

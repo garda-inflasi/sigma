@@ -263,6 +263,11 @@ impl SourceAdapter for BpsStatTablesAdapter {
         let (fmt, raw_payload, records, _) =
             match extract_bps_table_from_response(&html_text, spec, &crawl_iso) {
                 Ok(parsed) => parsed,
+                Err(e @ CrawlerError::UnsupportedLayout(_)) => {
+                    let mut o = FetchOutcome::skipped(e.to_string(), "tambahkan parser khusus bila tabel ini dibutuhkan");
+                    o.failed_series = self.expected_series(dataset);
+                    return Ok(vec![o]);
+                }
                 Err(e) => {
                     let mut o = FetchOutcome {
                         request_count: 1,

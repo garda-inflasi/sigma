@@ -1155,7 +1155,7 @@ impl PgDomainRepo {
             "SELECT DISTINCT ON (sumber) run_id, crawler, sumber, dataset, crawl_date,
                     status, jumlah_baru, last_available_date, s3_prefix, selesai
                FROM crawl_runs
-              ORDER BY sumber, selesai DESC NULLS LAST, created_at DESC",
+              ORDER BY sumber, (status = 'SKIPPED'), selesai DESC NULLS LAST, created_at DESC",
         )
         .fetch_all(&self.pool)
         .await

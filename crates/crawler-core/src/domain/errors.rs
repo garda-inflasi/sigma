@@ -17,6 +17,12 @@ pub enum CrawlerError {
     #[error("robots.txt melarang jalur {0}")]
     RobotsDisallowed(String),
 
+    #[error("situs meminta verifikasi anti-bot dan tidak ditembus: {0}")]
+    AntiBotChallenge(String),
+    /// The page is reachable, but its layout cannot be read without guessing.
+    #[error("tata letak belum didukung: {0}")]
+    UnsupportedLayout(String),
+
     #[error("SSRF guard menolak URL: {0}")]
     SsrfBlocked(String),
 

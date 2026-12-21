@@ -127,6 +127,7 @@ pub async fn sync_field_entries(
             s3_prefix,
             schema_version: crawler_core::SCHEMA_VERSION.into(),
             payload_sha256: sha,
+            source_sha256: String::new(),
             message: message.clone(),
             trigger: trigger.as_str().into(),
         },

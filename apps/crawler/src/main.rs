@@ -111,7 +111,7 @@ async fn run() -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string())?;
             if !no_notify_ml {
-                notify_ml_pipeline(&cfg.ml_pipeline_url).await;
+                notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await;
             }
             let json = serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())?;
             println!("{json}");

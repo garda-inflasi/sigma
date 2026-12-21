@@ -10,9 +10,9 @@ use crawler_core::domain::{
     CrawlerError, DatasetDefinition, FetchOutcome, HttpTransport, RunSummary, SourceStatus,
     TriggerType,
 };
-use crawler_core::schema::compute_payload_sha256;
-use pg_shared::{CrawlRunUpsert, has_duplicate_payload_sha, try_lock_crawler_job, upsert_crawl_run};
-use serde_json::json;
+use crawler_core::schema::compute_captures_sha256;
+use pg_shared::{CrawlRunUpsert, has_duplicate_source_sha, try_lock_crawler_job, upsert_crawl_run};
+use serde::Serialize;
 use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
 
@@ -30,24 +30,102 @@ fn wib_date(now_utc: DateTime<Utc>) -> NaiveDate {
     }
 }
 
-/// Best-effort notification to `ml-worker` (`/run`) after crawl completes.
-pub async fn notify_ml_pipeline(base_url: &str) {
+/// Body of `POST ml-worker:8092/run`: the crawl run that produced new raw data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MlTrigger {
+    pub raw_key: String,
+    pub sumber: String,
+    pub dataset: String,
+    pub run_id: String,
+}
+
+/// Sources the training cycle is built on, most important first.
+const ML_TRIGGER_PRIORITY: &[&str] = &["PIHPS", "SP2KP", "BAPANAS", "LAPANGAN", "OPEN_METEO"];
+
+/// Pick the run that justifies a training cycle, or `None` when the crawl stored nothing new.
+pub fn select_ml_trigger(summaries: &[RunSummary]) -> Option<MlTrigger> {
+    let rank = |s: &RunSummary| {
+        ML_TRIGGER_PRIORITY
+            .iter()
+            .position(|src| *src == s.source_code)
+            .unwrap_or(ML_TRIGGER_PRIORITY.len())
+    };
+    let best = summaries.iter().filter(|s| s.has_new_data()).min_by_key(|s| rank(s))?;
+    Some(MlTrigger {
+        raw_key: best.parquet_key.clone()?,
+        sumber: best.source_code.clone(),
+        dataset: best.dataset_name.clone(),
+        run_id: best.run_id.clone(),
+    })
+}
+
+/// Trigger `ml-worker` after a crawl, for manual and scheduled runs alike.
+///
+/// Best effort: the result is a log line for the operator, never a crawl failure.
+pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> String {
     let base = base_url.trim().trim_end_matches('/');
     if base.is_empty() {
-        return;
+        return "[INFO] ML tidak dipicu: ML_PIPELINE_SERVICE_URL kosong".into();
     }
+    let Some(trigger) = select_ml_trigger(summaries) else {
+        tracing::info!("ml-worker tidak dipicu: crawl tidak menghasilkan data baru");
+        return "[INFO] ML tidak dipicu: tidak ada data baru dari crawl ini".into();
+    };
     let client = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(c) => c,
         Err(e) => {
-            tracing::debug!(error = %e, "skip notify ml-worker: gagal init HTTP client");
-            return;
+            tracing::warn!(error = %e, "ml-worker tidak dipicu: gagal init HTTP client");
+            return "[INFO] ML tidak dipicu: klien HTTP gagal dibuat".into();
         }
     };
     let url = format!("{base}/run");
-    match client.post(&url).json(&json!({})).send().await {
-        Ok(resp) => tracing::info!(status = %resp.status(), %url, "ml-worker pipeline triggered"),
-        Err(e) => tracing::info!(error = %e, %url, "ml-worker auto-trigger skipped"),
+    let origin = format!("{}/{}", trigger.sumber, trigger.dataset);
+    match client.post(&url).json(&trigger).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            tracing::info!(status = %resp.status(), %url, run_id = %trigger.run_id, "ml-worker pipeline triggered");
+            format!("[INFO] ML dipicu oleh data baru {origin}")
+        }
+        Ok(resp) if resp.status() == reqwest::StatusCode::CONFLICT => {
+            tracing::info!(%url, run_id = %trigger.run_id, "ml-worker sedang berjalan; pemicu dilewati");
+            format!("[INFO] ML sedang berjalan; data baru {origin} dibaca pada siklus berikutnya")
+        }
+        Ok(resp) => {
+            tracing::warn!(status = %resp.status(), %url, run_id = %trigger.run_id, "ml-worker menolak pemicu");
+            format!("[INFO] ML menolak pemicu {origin} (HTTP {})", resp.status().as_u16())
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, %url, "ml-worker tidak terjangkau");
+            format!("[INFO] ML tidak terjangkau; data baru {origin} dibaca pada siklus terjadwal")
+        }
     }
+}
+
+/// Operator-facing run message: counts plus the first concrete failure reason.
+fn build_run_message(outcome: &FetchOutcome) -> String {
+    let mut parts = vec![format!("baru {}", outcome.points.len())];
+    if !outcome.rejected_counts.is_empty() {
+        let rej: Vec<String> = outcome.rejected_counts.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        parts.push(format!("ditolak {}", rej.join(", ")));
+    }
+    if outcome.failed_count > 0 {
+        parts.push(format!(
+            "gagal {}/{}",
+            outcome.failed_count,
+            outcome.request_count.max(outcome.failed_count)
+        ));
+    }
+    if let Some(first) = outcome.warnings.first() {
+        let label = if outcome.warnings.len() > 1 { "contoh" } else { "catatan" };
+        parts.push(format!("{label}: {first}"));
+    }
+    parts.join("; ")
+}
+
+/// Where a run's Parquet landed; empty when the run stored nothing.
+#[derive(Debug, Default)]
+struct StoredObject {
+    s3_prefix: String,
+    sha256: String,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +197,7 @@ impl CrawlOrchestrator {
         let http_cfg = PoliteHttpConfig::production(
             self.cfg.user_agent.clone(),
             self.cfg.request_delay_ms,
+            self.cfg.api_skip_robots_hosts.clone(),
             self.cfg.secrets(),
         );
         let client = PoliteHttpClient::new(http_cfg, cancel.clone())?;
@@ -144,6 +223,7 @@ impl CrawlOrchestrator {
                         carried_forward_count: 0,
                         last_available_date: None,
                         message: client.redact_secrets(&e.to_string()),
+                        parquet_key: None,
                     };
                     if let Some(cb) = on_progress {
                         cb(&src, &ds.name, idx + 1, total, Some(&s));
@@ -225,8 +305,9 @@ impl CrawlOrchestrator {
                     carried_forward_count: 0,
                     last_available_date: None,
                     message: msg.clone(),
+                    parquet_key: None,
                 };
-                self.record_pg(&summary, crawl_day, started_at, trigger, "", "").await;
+                self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
                 return summary;
             }
         };
@@ -242,45 +323,49 @@ impl CrawlOrchestrator {
                 source_code: src.into(),
                 dataset_name: ds.name.clone(),
                 crawl_date: crawl_date_str.into(),
-                status: SourceStatus::Error,
+                status: SourceStatus::Skipped,
                 new_count: 0,
                 carried_forward_count: 0,
                 last_available_date: None,
                 message: client.redact_secrets(&reason),
+                parquet_key: None,
             };
-            self.record_pg(&summary, crawl_day, started_at, trigger, "", "").await;
+            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
             return summary;
         }
 
-        // Compute deterministic payload hash for deduplication check.
-        let payload_hash = merged
-            .raw_captures
-            .first()
-            .and_then(|cap| compute_payload_sha256(&cap.payload).ok())
-            .unwrap_or_default();
+        let source_sha = if merged.raw_captures.is_empty() {
+            String::new()
+        } else {
+            compute_captures_sha256(&merged.raw_captures).unwrap_or_default()
+        };
 
-        if !payload_hash.is_empty()
+        // A partly failed run is never a duplicate: the missing regions still have to be fetched.
+        if !source_sha.is_empty()
             && !is_backfill
+            && merged.failed_count == 0
             && let Some(pool) = &self.pool
-            && let Ok(true) = has_duplicate_payload_sha(pool, src, &ds.name, &payload_hash).await
+            && let Ok(true) = has_duplicate_source_sha(pool, src, &ds.name, &source_sha, &self.writer.storage_root()).await
         {
-            let msg = "SKIPPED_DUPLICATE: payload identik sudah tersimpan";
             let summary = RunSummary {
                 run_id,
                 source_code: src.into(),
                 dataset_name: ds.name.clone(),
                 crawl_date: crawl_date_str.into(),
-                status: SourceStatus::Fresh,
+                status: SourceStatus::SkippedDuplicate,
                 new_count: 0,
                 carried_forward_count: 0,
                 last_available_date: merged.points.iter().map(|p| p.period).max(),
-                message: msg.into(),
+                message: "data sumber identik dengan yang sudah tersimpan".into(),
+                parquet_key: None,
             };
+            self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), &source_sha)
+                .await;
             return summary;
         }
 
-        let mut s3_prefix = String::new();
-        let mut final_sha = payload_hash;
+        let mut stored = StoredObject::default();
+        let mut parquet_key = None;
         let mut last_date = merged.points.iter().map(|p| p.period).max();
 
         if !merged.points.is_empty() && self.writer.has_backend() {
@@ -298,8 +383,8 @@ impl CrawlOrchestrator {
                 .await
             {
                 Ok(res) => {
-                    s3_prefix = res.s3_prefix;
-                    final_sha = res.payload_sha256;
+                    stored = StoredObject { s3_prefix: res.s3_prefix, sha256: res.payload_sha256 };
+                    parquet_key = Some(res.parquet_key);
                     last_date = res.last_available_date;
                     metrics::counter!("crawler_parquet_rows_total", "source" => src.to_string())
                         .increment(res.row_count as u64);
@@ -316,8 +401,9 @@ impl CrawlOrchestrator {
                         carried_forward_count: 0,
                         last_available_date: last_date,
                         message: msg,
+                        parquet_key: None,
                     };
-                    self.record_pg(&summary, crawl_day, started_at, trigger, "", "").await;
+                    self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "").await;
                     return summary;
                 }
             }
@@ -330,19 +416,6 @@ impl CrawlOrchestrator {
         } else {
             SourceStatus::StaleCarriedForward
         };
-        let mut message_parts = vec![format!("baru {}", merged.points.len())];
-        if !merged.rejected_counts.is_empty() {
-            let rej: Vec<String> = merged
-                .rejected_counts
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect();
-            message_parts.push(format!("ditolak {}", rej.join(", ")));
-        }
-        if !merged.warnings.is_empty() {
-            message_parts.push(format!("warn {}", merged.warnings.len()));
-        }
-
         let summary = RunSummary {
             run_id,
             source_code: src.into(),
@@ -352,9 +425,10 @@ impl CrawlOrchestrator {
             new_count: merged.points.len(),
             carried_forward_count: 0,
             last_available_date: last_date,
-            message: client.redact_secrets(&message_parts.join("; ")),
+            message: client.redact_secrets(&build_run_message(&merged)),
+            parquet_key,
         };
-        self.record_pg(&summary, crawl_day, started_at, trigger, &s3_prefix, &final_sha)
+        self.record_pg(&summary, crawl_day, started_at, trigger, stored, &source_sha)
             .await;
         summary
     }
@@ -365,8 +439,8 @@ impl CrawlOrchestrator {
         crawl_day: NaiveDate,
         started_at: DateTime<Utc>,
         trigger: TriggerType,
-        s3_prefix: &str,
-        sha256: &str,
+        stored: StoredObject,
+        source_sha: &str,
     ) {
         let Some(pool) = &self.pool else {
             return;
@@ -383,14 +457,64 @@ impl CrawlOrchestrator {
             new_count: summary.new_count as i32,
             carried_forward_count: summary.carried_forward_count as i32,
             last_available_date: summary.last_available_date,
-            s3_prefix: s3_prefix.into(),
+            s3_prefix: stored.s3_prefix,
             schema_version: crawler_core::SCHEMA_VERSION.into(),
-            payload_sha256: sha256.into(),
+            payload_sha256: stored.sha256,
+            source_sha256: source_sha.into(),
             message: summary.message.clone(),
             trigger: trigger.as_str().into(),
         };
         if let Err(e) = upsert_crawl_run(pool, &rec).await {
             tracing::warn!(error = %e, run_id = %summary.run_id, "gagal upsert public.crawl_runs");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(source: &str, status: SourceStatus, new_count: usize) -> RunSummary {
+        RunSummary {
+            run_id: format!("run-{source}"),
+            source_code: source.into(),
+            dataset_name: "ds".into(),
+            crawl_date: "2026-12-21".into(),
+            status,
+            new_count,
+            carried_forward_count: 0,
+            last_available_date: None,
+            message: String::new(),
+            parquet_key: (new_count > 0).then(|| format!("raw/{source}.parquet")),
+        }
+    }
+
+    #[test]
+    fn ml_is_triggered_only_by_new_data_and_prefers_prices() {
+        let nothing_new = [
+            run("PIHPS", SourceStatus::SkippedDuplicate, 0),
+            run("BMKG", SourceStatus::Skipped, 0),
+            run("OPEN_METEO", SourceStatus::Error, 0),
+            run("LAPANGAN", SourceStatus::Fresh, 0),
+        ];
+        assert_eq!(select_ml_trigger(&nothing_new), None);
+
+        let mixed = [run("OPEN_METEO", SourceStatus::Fresh, 9), run("PIHPS", SourceStatus::Fresh, 5)];
+        let trigger = select_ml_trigger(&mixed).map(|t| (t.sumber, t.raw_key, t.run_id));
+        assert_eq!(trigger, Some(("PIHPS".into(), "raw/PIHPS.parquet".into(), "run-PIHPS".into())));
+    }
+
+    #[test]
+    fn failed_run_message_names_the_first_reason() {
+        let outcome = FetchOutcome {
+            request_count: 23,
+            failed_count: 23,
+            warnings: vec!["1101: HTTP 301 dari https://a (dialihkan ke https://b)".into(), "1102: x".into()],
+            ..FetchOutcome::default()
+        };
+        assert_eq!(
+            build_run_message(&outcome),
+            "baru 0; gagal 23/23; contoh: 1101: HTTP 301 dari https://a (dialihkan ke https://b)"
+        );
     }
 }

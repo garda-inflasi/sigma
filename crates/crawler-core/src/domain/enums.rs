@@ -12,7 +12,10 @@ pub enum SourceStatus {
     Fresh,
     StaleCarriedForward,
     Error,
+    /// Intentionally not fetched (robots.txt, anti-bot challenge, missing API key).
     Skipped,
+    /// Fetched, but the upstream payload is identical to one already stored.
+    SkippedDuplicate,
 }
 
 impl SourceStatus {
@@ -22,15 +25,20 @@ impl SourceStatus {
             Self::StaleCarriedForward => "STALE_CARRIED_FORWARD",
             Self::Error => "ERROR",
             Self::Skipped => "SKIPPED",
+            Self::SkippedDuplicate => "SKIPPED_DUPLICATE",
         }
     }
 
-    /// Map status to the exact `public.crawl_runs.status` CHECK constraint values.
+    /// Map status to the exact `public.crawl_runs.status` CHECK constraint values (migration 000138).
     pub const fn as_pg_crawl_run_status(self) -> &'static str {
+        self.as_str()
+    }
+
+    /// Short label for progress logs; a deliberate skip must never read as an error.
+    pub const fn log_label(self) -> &'static str {
         match self {
-            Self::Fresh => "FRESH",
-            Self::StaleCarriedForward => "STALE_CARRIED_FORWARD",
-            Self::Error | Self::Skipped => "ERROR",
+            Self::Skipped => "SKIP",
+            other => other.as_str(),
         }
     }
 }

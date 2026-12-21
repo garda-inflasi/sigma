@@ -83,10 +83,10 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                         .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None)
                         .await
                     {
-                        Ok(_) => {
+                        Ok(summaries) => {
                             state.control.set_slot("harian", daily_slot.clone());
                             last_daily_slot = Some(daily_slot);
-                            notify_ml_pipeline(&state.config.ml_pipeline_url).await;
+                            notify_ml_pipeline(&state.config.ml_pipeline_url, &summaries).await;
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "crawl harian terjadwal gagal");

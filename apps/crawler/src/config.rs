@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use crawler_core::domain::CrawlerError;
-use kernel::SecretString;
+use kernel::{S3Env, SecretString};
 
 pub const DEFAULT_USER_AGENT: &str = "garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)";
 pub const DEFAULT_BAPANAS_URL: &str = "https://panelharga.badanpangan.go.id/api/front";
@@ -28,6 +28,8 @@ pub struct CrawlerConfig {
     pub djpk_base_url: String,
     pub database_url: Option<SecretString>,
     pub db_max_connections: u32,
+    /// `dev` | `staging` | `prod`, for logs.
+    pub deploy_env: &'static str,
     pub s3_endpoint: Option<String>,
     pub s3_region: String,
     pub s3_bucket: String,
@@ -147,12 +149,14 @@ impl CrawlerConfig {
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(800);
 
-        let s3_endpoint = env_nonempty(&["S3_ENDPOINT"]);
-        let s3_region = env_nonempty(&["S3_REGION"]).unwrap_or_else(|| "auto".into());
-        let s3_bucket = env_nonempty(&["S3_BUCKET"]).unwrap_or_else(|| "data-raw".into());
+        let s3 = S3Env::from_process_env().map_err(|e| CrawlerError::Config(e.to_string()))?;
+        let deploy_env = s3.env_label();
+        let s3_endpoint = Some(s3.endpoint).filter(|v| !v.is_empty());
+        let s3_region = s3.region;
+        let s3_bucket = if s3.bucket.is_empty() { "data-raw".into() } else { s3.bucket };
         let s3_raw_prefix = env_nonempty(&["S3_RAW_PREFIX"]).unwrap_or_else(|| "raw".into());
-        let s3_access_key_id = env_nonempty(&["S3_ACCESS_KEY_ID"]).map(SecretString::new);
-        let s3_secret_access_key = env_nonempty(&["S3_SECRET_ACCESS_KEY"]).map(SecretString::new);
+        let s3_access_key_id = Some(s3.access_key_id).filter(|v| !v.is_empty());
+        let s3_secret_access_key = Some(s3.secret_access_key).filter(|v| !v.is_empty());
 
         Ok(Self {
             user_agent: env_nonempty(&["INGEST_USER_AGENT"])
@@ -168,6 +172,7 @@ impl CrawlerConfig {
                 .unwrap_or_else(|| DEFAULT_DJPK_URL.into()),
             database_url,
             db_max_connections,
+            deploy_env,
             s3_endpoint,
             s3_region,
             s3_bucket,

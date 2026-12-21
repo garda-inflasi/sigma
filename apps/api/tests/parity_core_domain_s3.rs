@@ -6,7 +6,7 @@
 //! - `14` intervensi: SoD approval rejection (`DITOLAK`) + concurrent optimistic-lock conflict on `move_intervensi_tahap_tx`
 
 use chrono::Utc;
-use object_store_adapter::{ObjectStoreConfig, S3ArchiveReader};
+use object_store_adapter::S3ArchiveReader;
 use postgres_primary::{
     CreateHargaInput, PgAdminMasterOps, PgConfig, PgOps0510, PgOps1116, PgSecondaryOps,
     TelemetriBatchItem, connect_pool,
@@ -173,24 +173,10 @@ async fn harga_three_role_sod_and_rejected_audit_pg() {
 
 #[tokio::test]
 async fn lapangan_photo_live_s3_r2_roundtrip() {
-    let (Ok(endpoint), Ok(bucket), Ok(ak), Ok(sk)) = (
-        std::env::var("S3_ENDPOINT"),
-        std::env::var("S3_BUCKET"),
-        std::env::var("S3_ACCESS_KEY_ID"),
-        std::env::var("S3_SECRET_ACCESS_KEY"),
-    ) else {
+    let Some(adapter) = S3ArchiveReader::from_env().expect("pengaturan S3 tidak valid") else {
         eprintln!("SKIP: S3_* env vars not set");
         return;
     };
-    let region = std::env::var("S3_REGION").unwrap_or_else(|_| "auto".into());
-    let adapter = S3ArchiveReader::from_config(&ObjectStoreConfig {
-        endpoint,
-        region,
-        bucket,
-        access_key_id: kernel::SecretString::new(ak),
-        secret_access_key: kernel::SecretString::new(sk),
-    })
-    .expect("init S3/R2 adapter");
 
     // Minimal authentic JPEG magic bytes payload.
     let jpeg_bytes: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0xFF, 0xD9];

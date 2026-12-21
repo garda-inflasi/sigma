@@ -314,10 +314,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let email = Arc::new(email_adapter::EmailAdapter::from_env());
             let sso = Arc::new(sso_oidc::SsoOidcAdapter::from_env());
             let geoip = Arc::new(geoip::GeoIpAdapter::from_env());
-            let s3 = object_store_adapter::S3ArchiveReader::from_env()
-                .ok()
-                .flatten()
-                .map(Arc::new);
+            // A wrong bucket setting must stop the start; `None` would quietly save photos to local disk.
+            let s3 = object_store_adapter::S3ArchiveReader::from_env()?.map(Arc::new);
             let ml_client = http_api::ml_client::MlServiceClient::from_env().map(Arc::new);
             let valhalla = Arc::new(routing_valhalla::ValhallaAdapter::from_env());
             let claude = Arc::new(llm_claude::ClaudeBriefAdapter::from_env());
@@ -327,7 +325,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smtp_enabled = email.is_smtp_enabled(),
                 sso_enabled = sso.is_enabled(),
                 geoip_loaded = geoip.is_loaded(),
-                s3_enabled = s3.is_some(),
+                s3_bucket = s3.as_ref().map_or("-", |s| s.bucket()),
                 ml_http_enabled = ml_client.is_some(),
                 valhalla_enabled = valhalla.is_live_enabled(),
                 claude_enabled = claude.is_live_enabled(),

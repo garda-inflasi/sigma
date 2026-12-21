@@ -8,6 +8,28 @@
 
 name: garda-app
 
+# Penyimpanan objek per lingkungan. DEPLOY_ENV (dev|staging|prod) memilih S3_*_DEV, S3_*_STAGING, atau
+# S3_*_PROD; yang kosong memakai S3_* bersama. Aturan lengkap: crates/kernel/src/storage_env.rs.
+x-s3-env: &s3-env
+  DEPLOY_ENV: "${DEPLOY_ENV:-}"
+  S3_REGION: "${S3_REGION:-auto}"
+  S3_ENDPOINT: "${S3_ENDPOINT:-}"
+  S3_ENDPOINT_DEV: "${S3_ENDPOINT_DEV:-}"
+  S3_ENDPOINT_STAGING: "${S3_ENDPOINT_STAGING:-}"
+  S3_ENDPOINT_PROD: "${S3_ENDPOINT_PROD:-}"
+  S3_BUCKET: "${S3_BUCKET:-}"
+  S3_BUCKET_DEV: "${S3_BUCKET_DEV:-}"
+  S3_BUCKET_STAGING: "${S3_BUCKET_STAGING:-}"
+  S3_BUCKET_PROD: "${S3_BUCKET_PROD:-}"
+  S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+  S3_ACCESS_KEY_ID_DEV: "${S3_ACCESS_KEY_ID_DEV:-}"
+  S3_ACCESS_KEY_ID_STAGING: "${S3_ACCESS_KEY_ID_STAGING:-}"
+  S3_ACCESS_KEY_ID_PROD: "${S3_ACCESS_KEY_ID_PROD:-}"
+  S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+  S3_SECRET_ACCESS_KEY_DEV: "${S3_SECRET_ACCESS_KEY_DEV:-}"
+  S3_SECRET_ACCESS_KEY_STAGING: "${S3_SECRET_ACCESS_KEY_STAGING:-}"
+  S3_SECRET_ACCESS_KEY_PROD: "${S3_SECRET_ACCESS_KEY_PROD:-}"
+
 services:
   api:
     build:
@@ -23,6 +45,7 @@ services:
       - ALL
     mem_limit: 256m
     environment:
+      <<: *s3-env
       APP_ENV: "${APP_ENV:-development}"
       APP_ADDR: "0.0.0.0:8080"
       OPS_ADDR: "0.0.0.0:9090"
@@ -36,11 +59,6 @@ services:
       AES_KEY: "${AES_KEY:-0123456789abcdef0123456789abcdef}"
       ADMIN_CLIENT_KEY: "${ADMIN_CLIENT_KEY:-}"
       AUTH_RATE_LIMIT_PER_MENIT: "${AUTH_RATE_LIMIT_PER_MENIT:-}"
-      S3_ENDPOINT: "${S3_ENDPOINT:-}"
-      S3_REGION: "${S3_REGION:-auto}"
-      S3_BUCKET: "${S3_BUCKET:-}"
-      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
-      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
       ML_SERVICE_URL: "${ML_SERVICE_URL:-http://ml:8000}"
       ML_CONTROL_URL: "${ML_CONTROL_URL:-http://ml-worker:8092}"
     networks:
@@ -124,17 +142,14 @@ services:
     cap_drop:
       - ALL
     environment:
+      <<: *s3-env
       APP_ENV: "${APP_ENV:-development}"
       RUST_LOG: "${RUST_LOG:-info}"
       ML_CONTROL_ADDR: "0.0.0.0:8092"
       ML_OPS_ADDR: "0.0.0.0:9093"
       DATABASE_URL: "postgres://${POSTGRES_USER:-garda}:${POSTGRES_PASSWORD:-garda}@postgres:5432/${POSTGRES_DB:-garda_inflasi}?sslmode=disable"
       REDIS_URL: "${DOCKER_REDIS_URL:-redis://redis:6379}"
-      S3_ENDPOINT: "${S3_ENDPOINT:-}"
-      S3_REGION: "${S3_REGION:-auto}"
-      S3_BUCKET: "${S3_BUCKET:-}"
-      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
-      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_RAW_PREFIX: "${S3_RAW_PREFIX:-raw}"
     healthcheck:
       test: ["CMD", "/usr/local/bin/ml", "healthcheck"]
       interval: 15s
@@ -159,6 +174,7 @@ services:
       - ALL
     mem_limit: 192m
     environment:
+      <<: *s3-env
       APP_ENV: "${APP_ENV:-development}"
       RUST_LOG: "${RUST_LOG:-info}"
       CRAWLER_CONTROL_ADDR: "0.0.0.0:8091"
@@ -171,13 +187,10 @@ services:
       SP2KP_API_KEY: "${SP2KP_API_KEY:-}"
       INGEST_USER_AGENT: "${INGEST_USER_AGENT:-garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)}"
       INGEST_JEDA_MS: "${INGEST_JEDA_MS:-2000}"
+      # Host REST API publik resmi yang robots.txt-nya hanya untuk mesin pencari. "none" = matikan.
+      CRAWLER_API_SKIP_ROBOTS_HOSTS: "${CRAWLER_API_SKIP_ROBOTS_HOSTS:-archive-api.open-meteo.com}"
       ML_PIPELINE_SERVICE_URL: "${ML_PIPELINE_SERVICE_URL:-http://ml-worker:8092}"
-      S3_ENDPOINT: "${S3_ENDPOINT:-}"
-      S3_REGION: "${S3_REGION:-auto}"
-      S3_BUCKET: "${S3_BUCKET:-data-raw}"
       S3_RAW_PREFIX: "${S3_RAW_PREFIX:-raw}"
-      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
-      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
     healthcheck:
       test: ["CMD", "/usr/local/bin/crawler", "healthcheck"]
       interval: 15s

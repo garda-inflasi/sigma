@@ -68,7 +68,7 @@ async fn init_pool(cfg: &CrawlerConfig) -> Option<sqlx::PgPool> {
     let pool_cfg = PgPoolConfig::new("crawler", dsn.expose(), cfg.db_max_connections);
     match build_pool(&pool_cfg).await {
         Ok(pool) => {
-            tracing::info!("PostgreSQL pool crawler aktif");
+            tracing::info!(deploy_env = cfg.deploy_env, bucket = %cfg.s3_bucket, "PostgreSQL pool crawler aktif");
             Some(pool)
         }
         Err(e) => {

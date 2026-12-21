@@ -25,6 +25,7 @@ chrono.workspace = true
 clap.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
+kernel = { path = "../../crates/kernel" }
 ml-data = { path = "../../crates/ml/ml-data" }
 ml-domain = { path = "../../crates/ml/ml-domain" }
 ml-eval = { path = "../../crates/ml/ml-eval" }

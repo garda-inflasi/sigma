@@ -10,7 +10,7 @@ use kernel::{S3Env, SecretString};
 
 pub const DEFAULT_USER_AGENT: &str = "garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)";
 pub const DEFAULT_BAPANAS_URL: &str = "https://panelharga.badanpangan.go.id/api/front";
-pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/data/apbd";
+pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/csv_apbd";
 pub const DEFAULT_ML_PIPELINE_URL: &str = "http://ml-worker:8092";
 /// REST API hosts whose `robots.txt` (`Disallow: /`) keeps search engines out, not API clients.
 pub const DEFAULT_API_SKIP_ROBOTS_HOSTS: &str = "archive-api.open-meteo.com";

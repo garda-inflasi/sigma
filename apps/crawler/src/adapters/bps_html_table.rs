@@ -324,7 +324,7 @@ struct HtmlCell {
     colspan: usize,
 }
 
-fn strip_html_tags(input: &str) -> String {
+pub(crate) fn strip_html_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_tag = false;
     for ch in input.chars() {

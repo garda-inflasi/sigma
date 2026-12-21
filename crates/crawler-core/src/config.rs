@@ -6,7 +6,7 @@ pub mod source_specs;
 
 pub use bps_table_catalog::{BPS_70_TABLES, BpsTableSourceSpec};
 pub use reference_catalog::{
-    BMKG_REGIONS, BPS_ACEH_PROVINCE_CODE, BPS_TO_DJPK_REGIONS, COMMODITIES, CommoditySpec,
+    BMKG_REGIONS, BPS_ACEH_PROVINCE_CODE, COMMODITIES, CommoditySpec,
     DJPK_TO_BPS_REGIONS, INDONESIAN_MONTHS, PIHPS_COMMODITIES, PIHPS_IGNORED_ROWS,
     PIHPS_REGENCIES_WITH_DATA, PIHPS_REGIONS, REGENCIES, RegencySpec, bapanas_commodity_code,
     bmkg_adm4_for_regency, bps_region_code, match_aceh_bps_region, normalize_alias,

@@ -1,19 +1,20 @@
-//! DJPK Kemenkeu APBD portal XHR/JSON adapter plugin.
+//! DJPK Kemenkeu regional budget (APBD) from the export of the "Portal Data SIKD".
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use chrono::{Datelike, NaiveDate};
 use crawler_core::config::reference_catalog::{
-    BPS_ACEH_PROVINCE_CODE, REGENCIES, bps_to_djpk, djpk_to_bps,
+    BPS_ACEH_PROVINCE_CODE, REGENCIES, bps_to_djpk,
 };
 use crawler_core::config::source_specs::{DJPK_APBD_DATASET, to_dataset};
 use crawler_core::domain::{
     CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport,
     RawCapture, SourceAdapter, TimeSeriesSpec,
 };
-use crawler_core::validation::parse_decimal;
 use serde_json::{Value, json};
+
+use crate::adapters::bps_html_table::strip_html_tags;
 
 pub const DJPK_DEFAULT_PERIODE: i32 = 12;
 
@@ -52,71 +53,72 @@ fn build_series(region_code: &str, indicator: &str, endpoint: &str) -> TimeSerie
     }
 }
 
-pub fn parse_djpk_apbd_payload(
-    payload: &Value,
-    tahun: i32,
-    provinsi: &str,
-    pemda: &str,
-    source_url: &str,
-) -> Result<FetchOutcome, CrawlerError> {
-    let Some(region_code) = djpk_to_bps(provinsi, pemda) else {
-        let mut o = FetchOutcome::default();
-        o.reject("wilayah_djpk_tak_terpetakan");
-        return Ok(o);
-    };
-    let rows = if let Some(arr) = payload.as_array() {
-        arr
-    } else if let Some(arr) = payload
-        .get("data")
-        .or_else(|| payload.get("rows"))
-        .or_else(|| payload.get("aaData"))
-        .and_then(Value::as_array)
-    {
-        arr
-    } else {
-        return Err(CrawlerError::SchemaValidation(
-            "daftar baris APBD DJPK tidak valid".into(),
-        ));
-    };
+/// One budget line of the export: account name, budget, realisation (Rp).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApbdRow {
+    pub akun: String,
+    pub anggaran: Option<f64>,
+    pub realisasi: Option<f64>,
+}
 
-    let mut outcome = FetchOutcome::default();
+/// Read the portal's APBD export, an Excel 2003 XML workbook with full rupiah amounts.
+///
+/// The page itself only shows amounts rounded to billions, and there is no JSON API.
+pub fn parse_apbd_export(xml: &str) -> Result<Vec<ApbdRow>, CrawlerError> {
+    let unexpected = |what: &str| CrawlerError::SchemaValidation(format!("ekspor APBD DJPK: {what}"));
+    if !xml.contains("<Workbook") {
+        return Err(unexpected("isi bukan workbook XML"));
+    }
+    let mut rows = xml.split("<Row").skip(1).map(|row| {
+        row.split("<Cell")
+            .skip(1)
+            .map(|cell| {
+                let cell = cell.split("</Cell>").next().unwrap_or("");
+                strip_html_tags(cell.split_once('>').map_or("", |(_, content)| content))
+            })
+            .collect::<Vec<String>>()
+    });
+    let header: Vec<String> = rows.next().unwrap_or_default().iter().map(|h| h.to_lowercase()).collect();
+    if !matches!(header.as_slice(), [a, b, c, ..] if a == "akun" && b.starts_with("anggaran") && c == "realisasi") {
+        return Err(unexpected(&format!("kolom berubah menjadi [{}]", header.join(", "))));
+    }
+    // Amounts are plain XML numbers ("1429719545380.9"), not Indonesian notation.
+    let amount = |cell: Option<&String>| cell.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+    Ok(rows
+        .filter(|cells| cells.first().is_some_and(|akun| !akun.is_empty()))
+        .map(|cells| ApbdRow { akun: cells[0].clone(), anggaran: amount(cells.get(1)), realisasi: amount(cells.get(2)) })
+        .collect())
+}
+
+/// Budget and realisation become separate series: one must never stand in for the other.
+pub fn apbd_outcome(rows: &[ApbdRow], tahun: i32, region_code: &str, source_url: &str) -> Result<FetchOutcome, CrawlerError> {
     let period = NaiveDate::from_ymd_opt(tahun, 1, 1)
         .ok_or_else(|| CrawlerError::SchemaValidation(format!("tahun tidak valid: {tahun}")))?;
-
+    let mut outcome = FetchOutcome::default();
+    if rows.is_empty() {
+        outcome.reject("apbd_belum_tersedia");
+    }
+    let mut seen = BTreeSet::new();
     for row in rows {
-        let Some(obj) = row.as_object() else {
+        let slug = slug_indicator(&row.akun);
+        // A group with a single item repeats its name ("Belanja Pegawai"); the first line is the group total.
+        if !seen.insert(slug.clone()) {
+            outcome.reject("rincian_bernama_sama_dengan_kelompok");
             continue;
-        };
-        let raw_name = obj
-            .get("uraian")
-            .or_else(|| obj.get("akun"))
-            .or_else(|| obj.get("nama_akun"))
-            .or_else(|| obj.get("label"))
-            .and_then(Value::as_str)
-            .unwrap_or("belanja_daerah")
-            .trim();
-        let raw_val = obj
-            .get("realisasi")
-            .filter(|v| !v.is_null())
-            .or_else(|| obj.get("anggaran"))
-            .or_else(|| obj.get("nilai"));
-        let Some(val) = raw_val.and_then(parse_decimal).filter(|v| *v >= 0.0) else {
-            outcome.reject("nilai_apbd_tidak_valid");
-            continue;
-        };
-        let indicator = format!("apbd_{}", slug_indicator(raw_name));
-        let mut attrs = BTreeMap::new();
-        attrs.insert("provinsi".into(), json!(provinsi));
-        attrs.insert("pemda".into(), json!(pemda));
-        attrs.insert("tahun".into(), json!(tahun));
-        attrs.insert("uraian".into(), json!(raw_name));
-        outcome.points.push(DataPoint::fresh(
-            build_series(region_code, &indicator, source_url),
-            period,
-            val,
-            source_url,
-            attrs,
-        ));
+        }
+        for (jenis, nilai) in [("anggaran", row.anggaran), ("realisasi", row.realisasi)] {
+            let Some(nilai) = nilai else {
+                outcome.reject("nilai_apbd_tidak_valid");
+                continue;
+            };
+            let attrs = BTreeMap::from([
+                ("akun".to_string(), json!(row.akun)),
+                ("jenis_nilai".to_string(), json!(jenis)),
+                ("tahun".to_string(), json!(tahun)),
+            ]);
+            let series = build_series(region_code, &format!("apbd_{slug}_{jenis}"), source_url);
+            outcome.points.push(DataPoint::fresh(series, period, nilai, source_url, attrs));
+        }
     }
     Ok(outcome)
 }
@@ -153,37 +155,40 @@ impl DjpkKemenkeuAdapter {
                 continue;
             };
             for &tahun in years {
-                let params = vec![
+                let params = [
+                    ("type", "apbd".to_string()),
                     ("periode", DJPK_DEFAULT_PERIODE.to_string()),
+                    ("tahun", tahun.to_string()),
                     ("provinsi", provinsi.into()),
                     ("pemda", pemda.into()),
-                    ("tahun", tahun.to_string()),
                 ];
                 combined.request_count += 1;
-                match client.get_json(&self.base_url, &params).await {
-                    Ok(payload) => match parse_djpk_apbd_payload(&payload, tahun, provinsi, pemda, &self.base_url) {
-                        Ok(parsed) => {
-                            let mut cap_params = BTreeMap::new();
-                            cap_params.insert("periode".into(), json!(DJPK_DEFAULT_PERIODE));
-                            cap_params.insert("provinsi".into(), json!(provinsi));
-                            cap_params.insert("pemda".into(), json!(pemda));
-                            cap_params.insert("tahun".into(), json!(tahun));
-                            combined.raw_captures.push(RawCapture {
-                                source_code: "DJPK".into(),
-                                dataset_name: DJPK_APBD_DATASET.0.into(),
-                                endpoint: self.base_url.clone(),
-                                params: cap_params,
-                                payload,
-                                partition_year: Some(tahun),
-                                capture_date: Some(capture_date),
-                            });
-                            combined.merge(parsed);
+                match client.get_text(&self.base_url, &params).await {
+                    Ok(xml) => {
+                        let parsed = parse_apbd_export(&xml).and_then(|rows| {
+                            Ok((apbd_outcome(&rows, tahun, region_code, &self.base_url)?, rows))
+                        });
+                        match parsed {
+                            Ok((outcome, rows)) => {
+                                let lines: Vec<Value> =
+                                    rows.iter().map(|r| json!([r.akun, r.anggaran, r.realisasi])).collect();
+                                combined.raw_captures.push(RawCapture {
+                                    source_code: "DJPK".into(),
+                                    dataset_name: DJPK_APBD_DATASET.0.into(),
+                                    endpoint: self.base_url.clone(),
+                                    params: params.iter().map(|(k, v)| ((*k).to_string(), json!(v))).collect(),
+                                    payload: json!({ "kolom": ["akun", "anggaran", "realisasi"], "baris": lines }),
+                                    partition_year: Some(tahun),
+                                    capture_date: Some(capture_date),
+                                });
+                                combined.merge(outcome);
+                            }
+                            Err(e) => {
+                                combined.failed_count += 1;
+                                combined.warnings.push(format!("DJPK {region_code} {tahun}: {e}"));
+                            }
                         }
-                        Err(e) => {
-                            combined.failed_count += 1;
-                            combined.warnings.push(format!("DJPK {region_code} {tahun}: {e}"));
-                        }
-                    },
+                    }
                     Err(CrawlerError::RobotsDisallowed(msg)) => {
                         combined.request_count = combined.request_count.saturating_sub(1);
                         combined.skipped_reason = Some(format!(
@@ -221,7 +226,7 @@ impl SourceAdapter for DjpkKemenkeuAdapter {
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         self.regions
             .iter()
-            .map(|code| build_series(code, "apbd_belanja_daerah", &self.base_url))
+            .map(|code| build_series(code, "apbd_belanja_daerah_realisasi", &self.base_url))
             .collect()
     }
 
@@ -243,5 +248,81 @@ impl SourceAdapter for DjpkKemenkeuAdapter {
     ) -> Result<Vec<FetchOutcome>, CrawlerError> {
         let years: Vec<i32> = (start_date.year()..=end_date.year()).collect();
         Ok(vec![self.fetch_years(client, &years, end_date).await?])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawler_core::config::reference_catalog::{DJPK_TO_BPS_REGIONS, regency_by_code};
+
+    fn workbook(rows: &[[&str; 4]]) -> String {
+        let cell = |v: &str, t: &str| format!("<Cell><Data ss:Type=\"{t}\">{v}</Data></Cell>");
+        let body: String = rows
+            .iter()
+            .map(|r| {
+                format!("<Row>{}{}{}{}</Row>", cell(r[0], "String"), cell(r[1], "Number"), cell(r[2], "Number"), cell(r[3], "String"))
+            })
+            .collect();
+        format!(
+            "<?xml version=\"1.0\"?><Workbook xmlns:ss=\"urn:x\"><Worksheet><Table>{}{body}</Table></Worksheet></Workbook>",
+            "<Row><Cell><Data ss:Type=\"String\">Akun</Data></Cell><Cell><Data ss:Type=\"String\">Anggaran</Data></Cell>\
+             <Cell><Data ss:Type=\"String\">Realisasi</Data></Cell><Cell><Data ss:Type=\"String\">Persentase</Data></Cell></Row>"
+        )
+    }
+
+    /// Lines of the real export for Kota Banda Aceh, 2025.
+    #[test]
+    fn export_keeps_full_amounts_and_separates_budget_from_realisation() {
+        let xml = workbook(&[
+            [" Belanja Daerah", "1476360993273", "1431961040000", "96.99"],
+            [" Belanja Pegawai", "568374003483", "588587030564", "103.56"],
+            [" Belanja Pegawai", "568374003483", "588587030564", "103.56"],
+            [" Pembiayaan Daerah", "-2800000000", "14925150481.49", "207.29"],
+            [" Hibah &amp; Bantuan", "", "0", "0"],
+        ]);
+        let rows = parse_apbd_export(&xml).unwrap_or_default();
+        assert_eq!(rows.len(), 5);
+        let out = apbd_outcome(&rows, 2025, "1171", "https://djpk").unwrap_or_default();
+        let got: Vec<(&str, f64)> = out.points.iter().map(|p| (p.series.series_key.as_str(), p.value.unwrap_or(f64::NAN))).collect();
+        assert_eq!(
+            got,
+            [
+                ("apbd_belanja_daerah_anggaran:1171", 1_476_360_993_273.0),
+                ("apbd_belanja_daerah_realisasi:1171", 1_431_961_040_000.0),
+                ("apbd_belanja_pegawai_anggaran:1171", 568_374_003_483.0),
+                ("apbd_belanja_pegawai_realisasi:1171", 588_587_030_564.0),
+                ("apbd_pembiayaan_daerah_anggaran:1171", -2_800_000_000.0),
+                ("apbd_pembiayaan_daerah_realisasi:1171", 14_925_150_481.49),
+                ("apbd_hibah_bantuan_realisasi:1171", 0.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn changed_or_missing_export_is_an_error_not_empty_data() {
+        assert!(parse_apbd_export("<!DOCTYPE html><title>Portal Data SIKD</title>").is_err());
+        assert!(parse_apbd_export(&workbook(&[]).replace("Realisasi", "Pagu")).is_err());
+        let none = apbd_outcome(&[], 2027, "11", "https://djpk").unwrap_or_default();
+        assert!(none.points.is_empty() && none.rejected_counts.contains_key("apbd_belum_tersedia"));
+    }
+
+    /// Region list of the portal (`<select name="pemda">`), read on 2026-12-21.
+    #[test]
+    fn region_codes_follow_the_portal() {
+        let portal = [
+            "Provinsi Aceh", "Kab. Aceh Barat", "Kab. Aceh Besar", "Kab. Aceh Selatan", "Kab. Aceh Singkil",
+            "Kab. Aceh Tengah", "Kab. Aceh Tenggara", "Kab. Aceh Timur", "Kab. Aceh Utara", "Kab. Bireuen", "Kab. Pidie",
+            "Kab. Simeulue", "Kota Banda Aceh", "Kota Sabang", "Kota Langsa", "Kota Lhokseumawe", "Kab. Gayo Lues",
+            "Kab. Aceh Barat Daya", "Kab. Aceh Jaya", "Kab. Nagan Raya", "Kab. Aceh Tamiang", "Kab. Bener Meriah",
+            "Kab. Pidie Jaya", "Kota Subulussalam",
+        ];
+        assert_eq!(DJPK_TO_BPS_REGIONS.len(), portal.len());
+        for (i, name) in portal.iter().enumerate() {
+            let ((provinsi, pemda), code) = DJPK_TO_BPS_REGIONS[i];
+            assert_eq!((provinsi, pemda), ("01", format!("{i:02}").as_str()));
+            assert_eq!(regency_by_code(code).map_or("Provinsi Aceh", |r| r.name), *name);
+            assert_eq!(bps_to_djpk(code), Some((provinsi, pemda)));
+        }
     }
 }

@@ -586,58 +586,82 @@ impl PgAdminMasterOps {
         Ok((true, revoked_fids))
     }
 
-    /// Soft-deactivate user (preserves FK audit/price integrity), revoke all sessions,
-    /// and protect the last active `pengguna.kelola` holder.
+    /// Permanently delete a user. Account-owned rows (sessions, tokens, MFA codes, direct grants) go with it
+    /// (`ON DELETE CASCADE`) and optional trails keep their snapshot (`SET NULL`).
+    ///
+    /// Rejected without touching the account or its sessions when the target is the caller (400), is still the
+    /// recorded origin of data (`ON DELETE RESTRICT`, 409), or is the last active `pengguna.kelola` holder (409).
     pub async fn delete_user_tx(
         &self,
         target_id: Uuid,
         principal: Option<&Principal>,
     ) -> Result<(bool, Vec<Uuid>), KernelError> {
+        if principal.is_some_and(|p| is_own_account(p, target_id)) {
+            return Err(KernelError::Validation("Tidak dapat menghapus akun sendiri.".into()));
+        }
+
         let mut tx = self.pool.begin().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-        let exists: Option<String> = sqlx::query_scalar(
-            "SELECT status::text FROM pengguna WHERE id = $1 FOR UPDATE",
+        let Some(old) = sqlx::query(
+            "SELECT nama, email, peran::text AS peran, status::text AS status
+               FROM pengguna WHERE id = $1 FOR UPDATE",
         )
         .bind(target_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| KernelError::Internal(e.to_string()))?;
-        let Some(old_status) = exists else {
+        .map_err(|e| KernelError::Internal(e.to_string()))?
+        else {
             return Ok((false, vec![]));
         };
 
-        sqlx::query("UPDATE pengguna SET status = 'NONAKTIF', diupdate_pada = NOW() WHERE id = $1")
-            .bind(target_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| KernelError::Internal(e.to_string()))?;
-
-        let remaining = count_active_user_managers_tx(&mut tx).await?;
-        ensure_not_last_user_manager(remaining)?;
-
+        // Read before the delete: `refresh_tokens` cascades, and the caller still has to revoke live access tokens.
         let revoked: Vec<Uuid> = sqlx::query_scalar(
-            "UPDATE refresh_tokens SET revoked_at = NOW()
-              WHERE user_id = $1 AND revoked_at IS NULL
-              RETURNING family_id",
+            "SELECT DISTINCT family_id FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL",
         )
         .bind(target_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(|e| KernelError::Internal(e.to_string()))?;
 
+        sqlx::query("DELETE FROM pengguna WHERE id = $1")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match e {
+                // 23503 through PostgreSQL 17; `ON DELETE RESTRICT` reports 23001 from PostgreSQL 18.
+                sqlx::Error::Database(ref db_err)
+                    if matches!(db_err.code().as_deref(), Some("23503" | "23001")) =>
+                {
+                    KernelError::Conflict(
+                        "Pengguna masih tercatat sebagai pelaku data (entri harga, tugas, intervensi, brief, \
+                         atau model). Nonaktifkan akun sebagai gantinya."
+                            .into(),
+                    )
+                }
+                other => KernelError::Internal(format!("hapus pengguna: {other}")),
+            })?;
+
+        let remaining = count_active_user_managers_tx(&mut tx).await?;
+        ensure_not_last_user_manager(remaining)?;
+
         let event = AuditWriteEvent {
             aktor_id: None,
             aktor_nama: None,
             aktor_email: None,
             aktor_peran: None,
-            aksi: "HAPUS_PENGGUNA".into(),
+            aksi: "DELETE_USER".into(),
             entitas: "pengguna".into(),
             entitas_id: target_id.to_string(),
             hasil: "BERHASIL".into(),
             ip: None,
             user_agent: None,
             correlation_id: None,
-            sebelum: Some(json!({ "status": old_status })),
-            sesudah: Some(json!({ "status": "NONAKTIF" })),
+            sebelum: Some(json!({
+                "nama": old.get::<String, _>("nama"),
+                "email": old.get::<String, _>("email"),
+                "peran": old.get::<String, _>("peran"),
+                "status": old.get::<String, _>("status"),
+            })),
+            sesudah: None,
             metadata: Some(json!({ "revoked_sessions": revoked.len() })),
         }
         .with_principal(principal);
@@ -1738,6 +1762,12 @@ impl PgAdminMasterOps {
 
 fn sha256_lower(s: &str) -> String {
     security::sha256_hex(s.trim().to_ascii_lowercase().as_bytes())
+}
+
+/// Whether `target` is the caller's own account, including the real actor behind an impersonated session.
+fn is_own_account(principal: &Principal, target: Uuid) -> bool {
+    let same = |id: &str| Uuid::parse_str(id).is_ok_and(|u| u == target);
+    same(&principal.user_id) || principal.impersonation.as_ref().is_some_and(|imp| same(&imp.by.user_id))
 }
 
 async fn count_active_user_managers_tx(tx: &mut Transaction<'_, Postgres>) -> Result<usize, KernelError> {

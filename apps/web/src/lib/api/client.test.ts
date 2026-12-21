@@ -93,6 +93,47 @@ describe("apiFetchHalaman", () => {
   });
 });
 
+describe("apiFetch: penulisan ber-cookie", () => {
+  const documentAsli = Object.getOwnPropertyDescriptor(globalThis, "document");
+  afterEach(() => {
+    if (documentAsli) Object.defineProperty(globalThis, "document", documentAsli);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+
+  /** Header permintaan yang benar-benar dikirim, dengan cookie CSRF terpasang di peramban. */
+  async function headerTerkirim(init?: RequestInit): Promise<Headers> {
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { cookie: "lain=1; garda_csrf=tok%2B123" },
+    });
+    let terkirim: HeadersInit | undefined;
+    globalThis.fetch = (async (_url: string, opsi?: RequestInit) => {
+      terkirim = opsi?.headers;
+      return Response.json({ code: "200", data: null });
+    }) as typeof fetch;
+    await apiFetch("/v1/ml/crawler/run", init);
+    return new Headers(terkirim);
+  }
+
+  it("menyertakan token CSRF; tanpanya API menjawab 403", async () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      assert.equal((await headerTerkirim({ method })).get("x-csrf-token"), "tok+123", method);
+    }
+  });
+
+  it("GET tidak membawa token", async () => {
+    assert.equal((await headerTerkirim()).has("x-csrf-token"), false);
+  });
+
+  it("galat Problem Details menampilkan alasannya (detail)", async () => {
+    jawab({ title: "Konflik Data", code: "CONFLICT", detail: "Crawler sedang berjalan." }, { status: 409 });
+    await assert.rejects(apiFetch("/v1/ml/crawler/run", { method: "POST" }), {
+      status: 409,
+      message: "Crawler sedang berjalan.",
+    });
+  });
+});
+
 describe("apiFetch", () => {
   it("204 mengembalikan undefined (hapus)", async () => {
     globalThis.fetch = (async () =>

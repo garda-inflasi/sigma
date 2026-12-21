@@ -662,7 +662,7 @@
             "StaffBearer": []
           }
         ],
-        "summary": "Hapus/nonaktifkan pengguna",
+        "summary": "Hapus pengguna",
         "x-body-limit-bytes": 65536,
         "x-permission": "pengguna.kelola",
         "x-timeout-secs": 10

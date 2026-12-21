@@ -128,3 +128,29 @@ describe("userApi.resetMfa dan riwayatPeran", () => {
     assert.equal(calls[0].init.method, "GET");
   });
 });
+
+describe("userApi.remove", () => {
+  const tolak = (badan: BodyInit | null) =>
+    stubFetch(new Response(badan, { status: 409, headers: { "Content-Type": "application/problem+json" } }));
+
+  it("memanggil DELETE /users/{id}", async () => {
+    stubFetch(envelope({ id: "u-1" }));
+    assert.deepEqual(await userApi.remove("tok", "u-1"), { id: "u-1" });
+    assert.equal(calls[0].url, "http://go.test/v1/users/u-1");
+    assert.equal(calls[0].init.method, "DELETE");
+  });
+
+  it("penolakan API (Problem Details) membawa alasannya, bukan sekadar status", async () => {
+    tolak(JSON.stringify({ title: "Konflik Data", status: 409, code: "CONFLICT", detail: "Nonaktifkan akun sebagai gantinya." }));
+    await assert.rejects(userApi.remove("tok", "u-1"), {
+      status: 409,
+      code: "CONFLICT",
+      message: "Nonaktifkan akun sebagai gantinya.",
+    });
+  });
+
+  it("badan galat bukan JSON: hanya status", async () => {
+    tolak("<html>");
+    await assert.rejects(userApi.remove("tok", "u-1"), { status: 409, message: "Backend error (409)" });
+  });
+});

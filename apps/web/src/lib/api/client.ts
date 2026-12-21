@@ -46,8 +46,9 @@ async function kirimApi<T>(
     try {
       payload = await res.json();
     } catch {}
-    const msg = (payload as { message?: string } | undefined)?.message ?? `Permintaan gagal (${res.status})`;
-    throw new ApiError(res.status, msg, payload);
+    // API Rust menjawab galat sebagai Problem Details (RFC 9457): alasannya di `detail`, tanpa `message`.
+    const { message, detail } = (payload ?? {}) as { message?: string; detail?: string };
+    throw new ApiError(res.status, message ?? detail ?? `Permintaan gagal (${res.status})`, payload);
   }
   if (res.status === 204) return { data: undefined as T, res };
   const body = (await res.json()) as unknown;

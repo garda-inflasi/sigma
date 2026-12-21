@@ -108,11 +108,14 @@ fn bapanas_and_bps_html_table_parsers_work() {
     let bp = json!({
         "data": [
             {"name": "Beras Premium", "kabupaten_kode": "1171", "today": "16.000", "date": "2026-12-21"},
-            {"name": "Unknown", "today": "1000"}
+            {"name": "Unknown", "today": "1000"},
+            {"name": "Beras Medium", "today": 14000},
+            {"name": "Beras Medium", "today": 14000, "city_name": "Kota Medan"}
         ]
     });
-    let bp_out = parse_bapanas_panel(&bp, day, "https://panelharga.badanpangan.go.id", "1171").expect("parse");
-    assert_eq!(bp_out.points.len(), 1);
+    let bp_out = parse_bapanas_panel(&bp, day, "https://panelharga.badanpangan.go.id", "11").expect("parse");
+    assert_eq!(bp_out.points.len(), 2, "wilayah di luar Aceh ditolak");
+    assert_eq!(bp_out.points[1].series.regency_code.as_deref(), Some("11"), "tanpa wilayah = rata-rata provinsi");
     assert_eq!(bp_out.points[0].series.commodity_code.as_deref(), Some("BRS-PRE"));
 
     let html = r#"<table><thead><tr><th rowspan="2">Wilayah</th><th colspan="2">2025</th></tr><tr><th>Januari</th><th>Februari</th></tr></thead><tbody><tr><td>Kota Banda Aceh</td><td>117,80</td><td>-</td></tr><tr><td>Jakarta Selatan</td><td>110,00</td><td>111,00</td></tr></tbody></table>"#;

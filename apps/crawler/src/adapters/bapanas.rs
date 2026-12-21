@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use chrono::{Datelike, NaiveDate};
 use crawler_core::config::reference_catalog::{
-    REGENCIES, bapanas_commodity_code, commodity_by_code, normalize_alias, regency_by_code,
+    BPS_ACEH_PROVINCE_CODE, REGENCIES, bapanas_commodity_code, commodity_by_code, normalize_alias, regency_by_code,
 };
 use crawler_core::config::source_specs::{BAPANAS_DATASET, to_dataset};
 use crawler_core::domain::{
@@ -34,14 +34,10 @@ fn resolve_regency_code(row: &serde_json::Map<String, Value>, default_code: &str
             .and_then(Value::as_str)
             .unwrap_or(""),
     );
-    if !raw_name.is_empty() {
-        for reg in REGENCIES {
-            if normalize_alias(reg.name).ends_with(&raw_name) {
-                return Some(reg.code.to_string());
-            }
-        }
+    if raw_name.is_empty() {
+        return Some(default_code.to_string());
     }
-    regency_by_code(default_code).map(|_| default_code.to_string())
+    REGENCIES.iter().find(|reg| normalize_alias(reg.name).ends_with(&raw_name)).map(|reg| reg.code.to_string())
 }
 
 pub fn parse_bapanas_panel(
@@ -209,7 +205,8 @@ impl SourceAdapter for BapanasPanelAdapter {
                 return Ok(vec![o]);
             }
         };
-        let mut outcome = parse_bapanas_panel(&payload, target_date, &masked_url, "1171")?;
+        // The request covers the whole province, so a row without a region is the province average.
+        let mut outcome = parse_bapanas_panel(&payload, target_date, &masked_url, BPS_ACEH_PROVINCE_CODE)?;
         let mut cap_params = BTreeMap::new();
         cap_params.insert("province_id".into(), json!(ACEH_PROVINCE_ID));
         cap_params.insert("date".into(), json!(dt));

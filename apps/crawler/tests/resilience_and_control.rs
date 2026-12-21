@@ -10,6 +10,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use crawler::adapters::bps::BpsWebApiAdapter;
 use crawler::adapters::create_adapter;
 use crawler::config::{CrawlerConfig, parse_api_skip_robots_hosts};
 use crawler::control::{ControlRunExecutor, CrawlerControlState, build_control_router};
@@ -17,7 +18,8 @@ use crawler::ops::{ReadinessState, build_ops_router};
 use crawler::polite_http::{
     PoliteHttpClient, PoliteHttpConfig, parse_robots, redact_secrets, validate_outbound_url,
 };
-use crawler_core::domain::{CrawlerError, HttpTransport, RunSummary, SourceStatus};
+use crawler_core::domain::{CrawlerError, HttpTransport, RunSummary, SourceAdapter, SourceStatus};
+use kernel::SecretString;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
@@ -273,6 +275,31 @@ async fn bmkg_challenge_skips_the_dataset_after_one_request() {
     let calls = http.calls.lock().expect("lock");
     assert_eq!(calls.len(), 1, "tidak mengulang ke wilayah lain");
     assert_eq!(calls[0].0, "https://www.bmkg.go.id/publik/cuaca/11.71.01.2001");
+}
+
+/// Without a key these sources say which variable to fill and send nothing, not even to a public page.
+#[tokio::test]
+async fn sources_without_their_key_are_skipped_without_a_request() {
+    for (source, variable) in [("BPS", "BPS_API_KEY"), ("BAPANAS", "BAPANAS_API_KEY"), ("SP2KP", "SP2KP_API_KEY")] {
+        let http = FakeTransport::new(|| Ok(json!({})));
+        let out = fetch_first_dataset(source, &http).await;
+        let reason = out.skipped_reason.unwrap_or_default();
+        assert!(reason.starts_with("DILEWATI: ") && reason.contains(variable), "{source}: {reason}");
+        assert_eq!((out.points.len(), out.failed_count), (0, 0), "{source}");
+        assert!(http.calls.lock().expect("lock").is_empty(), "{source}");
+    }
+}
+
+#[tokio::test]
+async fn bps_key_without_variable_ids_names_the_missing_ones() {
+    let adapter = BpsWebApiAdapter::new(Some(SecretString::new("uji")), Default::default(), None);
+    let http = FakeTransport::new(|| Ok(json!({})));
+    let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
+    let ds = adapter.list_datasets().into_iter().find(|d| d.name == "bps_inflasi").expect("bps_inflasi");
+    let out = adapter.fetch_daily(&ds, &http, day).await.expect("fetch").remove(0);
+    let reason = out.skipped_reason.unwrap_or_default();
+    assert!(reason.contains("inflasi_yoy") && reason.contains("BPS_VARIABEL_JSON"), "{reason}");
+    assert!(http.calls.lock().expect("lock").is_empty());
 }
 
 #[tokio::test]

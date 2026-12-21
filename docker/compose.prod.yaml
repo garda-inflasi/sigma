@@ -29,6 +29,7 @@ services:
       STRICT_PROD_CHECK: "true"
       ML_SERVICE_URL: "http://ml:8000"
       ML_CONTROL_URL: "http://ml-worker:8092"
+      CRAWLER_CONTROL_URL: "http://crawler:8091"
     restart: unless-stopped
 
   worker:

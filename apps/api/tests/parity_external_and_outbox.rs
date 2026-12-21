@@ -42,6 +42,7 @@ async fn maybe_pg_pool() -> Option<PgPool> {
     connect_pool(&PgConfig::new(url)).await.ok()
 }
 
+
 #[tokio::test]
 async fn sumber_data_anti_double_run_and_bps_key_redaction_pg() {
     // 1. Secret redaction check on ConnectorConfig Debug output.
@@ -286,4 +287,101 @@ async fn ews_outbox_idempotent_delivery_to_intervensi_and_siklus_pg() {
     // Cleanup synthetic outbox & dedup rows.
     let _ = sqlx::query("DELETE FROM outbox_consumer_dedup WHERE event_id = $1").bind(event_id).execute(&pool).await;
     let _ = sqlx::query("DELETE FROM outbox WHERE event_id = $1").bind(event_id).execute(&pool).await;
+}
+
+/// Regression: the crawler page's "Crawl" went to the ML worker's `/run` (which ignores its body), and the answer
+/// was not the jobs snapshot the page stores in place of its own.
+#[tokio::test]
+#[allow(deprecated)]
+async fn crawler_run_reaches_the_crawler_and_returns_the_jobs_snapshot_pg() {
+    use axum::body::{Body, to_bytes};
+    use http::Request;
+    use tower::ServiceExt;
+
+    let Some(pool) = maybe_pg_pool().await else {
+        eprintln!("SKIP: TEST_DATABASE_URL not set");
+        return;
+    };
+
+    // Crawler that accepts one run, then reports itself busy.
+    let received: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let status = json!({ "berjalan": true, "tahap": "mengambil", "progress_pct": 40, "logs": ["mulai"] });
+    let (seen, run_state) = (received.clone(), status.clone());
+    let crawler = Router::new()
+        .route(
+            "/run",
+            post(move |Json(body): Json<Value>| {
+                let mut seen = seen.lock().unwrap();
+                seen.push(body);
+                let code = if seen.len() == 1 { StatusCode::ACCEPTED } else { StatusCode::CONFLICT };
+                let answer = (code, Json(json!({ "accepted": code == StatusCode::ACCEPTED, "state": run_state })));
+                async move { answer }
+            }),
+        )
+        .route("/status", axum::routing::get(move || async move { Json(status) }));
+    let crawler_url = spawn_mock_server(crawler).await;
+
+    // Nothing listens on the ML control URL: the crawler must not depend on it.
+    let dead = "http://127.0.0.1:1";
+    let router = |crawler_url: &str| {
+        api::build_live_router(
+            http_admin::AdminAccessConfig::default(),
+            None,
+            http_api::G1LiveDeps {
+                ml_client: Some(Arc::new(
+                    MlServiceClient::new(dead.into(), dead.into()).with_crawler_url(crawler_url),
+                )),
+                ops_17_21: Some(Arc::new(postgres_primary::PgOps1721::new(pool.clone()))),
+                ..http_api::G1LiveDeps::default()
+            },
+            None,
+            100,
+        )
+        .unwrap()
+    };
+    let run = |app: Router, body: &'static str| async move {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/v1/ml/crawler/run")
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        req.extensions_mut().insert(kernel::Principal {
+            user_id: Uuid::new_v4().to_string(),
+            role: "ADMIN_SISTEM".into(),
+            permissions: vec!["sumber.kelola".into()],
+            session_id: Some("s-crawl".into()),
+            password_change_required: false,
+            mfa_setup_required: false,
+            impersonation: None,
+            authenticated_at: Utc::now(),
+        });
+        let resp = app.oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+    };
+
+    let (code, body) = run(router(&crawler_url), r#"{"sumber":["PIHPS"],"lanjut_ml":false}"#).await;
+    assert_eq!(code, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(received.lock().unwrap()[0], json!({ "gagal_saja": false, "sumber": ["PIHPS"] }));
+    let snap = &body["data"];
+    assert_eq!(snap["crawler"]["berjalan"], true);
+    assert_eq!(snap["crawler"]["progress_pct"], 40);
+    assert_eq!(snap["crawler"]["reachable"], true);
+    assert_eq!(snap["pipeline"]["reachable"], false);
+    assert_eq!(snap["pipeline"]["berjalan"], false);
+    assert_eq!(snap["chain"]["aktif"], false);
+
+    let (code, body) = run(router(&crawler_url), "").await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert!(body["detail"].as_str().unwrap().contains("sedang berjalan"), "{body}");
+
+    let (code, body) = run(router(dead), "{}").await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!body.to_string().contains("127.0.0.1"), "internal address must not leak: {body}");
+
+    let (code, _) = run(router(&crawler_url), r#"{"sumber":["LAPANGAN"]}"#).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert_eq!(received.lock().unwrap().len(), 2, "a rejected request must not start a run");
 }

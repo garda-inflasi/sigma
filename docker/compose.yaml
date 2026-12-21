@@ -61,6 +61,7 @@ services:
       AUTH_RATE_LIMIT_PER_MENIT: "${AUTH_RATE_LIMIT_PER_MENIT:-}"
       ML_SERVICE_URL: "${ML_SERVICE_URL:-http://ml:8000}"
       ML_CONTROL_URL: "${ML_CONTROL_URL:-http://ml-worker:8092}"
+      CRAWLER_CONTROL_URL: "${CRAWLER_CONTROL_URL:-http://crawler:8091}"
     networks:
       - garda_inflasi_net
 

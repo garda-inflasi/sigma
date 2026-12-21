@@ -13,10 +13,12 @@ use futures_core::Stream;
 use http::{HeaderValue, Method, StatusCode, header};
 use http_core::{ApiError, ProblemCode, RoutePolicy, RouteTable};
 pub use redis_adapter::ML_JOBS_REDIS_CHANNEL;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::live::G1LiveDeps;
+use crate::ml_client::WorkerRunError;
 
 pub const ML_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, bool, &str)] = &[
     (Method::GET, "/v1/ml/cycles", "prediksi.lihat", 64 * 1024, 10, false, "Daftar siklus ML (Redis -> PG hot serving)"),
@@ -195,7 +197,8 @@ async fn list_freshness(deps: Option<Extension<G1LiveDeps>>) -> Response {
                         .unwrap_or("")
                         .to_ascii_uppercase();
                     let kategori = match st.as_str() {
-                        "BERHASIL" | "SEGAR" | "FRESH" | "OK" => {
+                        // An identical re-crawl confirms that the stored data is still current.
+                        "BERHASIL" | "SEGAR" | "FRESH" | "OK" | "SKIPPED_DUPLICATE" => {
                             segar += 1;
                             "SEGAR"
                         }
@@ -203,7 +206,7 @@ async fn list_freshness(deps: Option<Extension<G1LiveDeps>>) -> Response {
                             gagal += 1;
                             "GAGAL"
                         }
-                        "DILEWATI" | "SKIP" => {
+                        "DILEWATI" | "SKIP" | "SKIPPED" => {
                             dilewati += 1;
                             "DILEWATI"
                         }
@@ -253,80 +256,82 @@ async fn list_freshness(deps: Option<Extension<G1LiveDeps>>) -> Response {
     }
 }
 
+/// Worker status for the jobs snapshot: the live control-plane state, or an idle placeholder when unreachable.
+fn worker_state(live: Option<Value>, configured: bool, fallback: Value) -> Value {
+    let reachable = live.is_some();
+    let mut state = live.unwrap_or(fallback);
+    if let Some(m) = state.as_object_mut() {
+        m.insert("configured".into(), json!(configured));
+        m.insert("reachable".into(), json!(reachable));
+    }
+    state
+}
+
+/// Snapshot shared by `GET /v1/ml/jobs` and the run triggers (the web replaces its cached snapshot with either).
+async fn jobs_snapshot(live: &G1LiveDeps) -> Result<Value, Response> {
+    let Some(ref ops) = live.ops_17_21 else {
+        return Err(ApiError::new(ProblemCode::ServiceUnavailable, "adapter ML belum di-wire").into_response());
+    };
+    let jobs = ops.list_ml_jobs(50).await.map_err(|e| http_core::internal_error("ml", e))?;
+    let (crawler_live, pipeline_live) = match live.ml_client {
+        Some(ref c) => tokio::join!(c.worker_status(&c.crawler_url), c.worker_status(&c.control_url)),
+        None => (None, None),
+    };
+    let configured = live.ml_client.is_some();
+    let is_crawler = |j: &&Value| j.get("jenis").and_then(Value::as_str) == Some("CRAWLER");
+    let is_running = |j: &Value| {
+        matches!(j.get("status").and_then(Value::as_str), Some("BERJALAN" | "RUNNING" | "QUEUED"))
+    };
+    let crawler_running = jobs.iter().filter(is_crawler).any(is_running);
+    let pipeline_running = jobs.iter().filter(|j| !is_crawler(j)).any(is_running);
+
+    let mut crawler = worker_state(
+        crawler_live,
+        configured,
+        json!({
+            "berjalan": crawler_running,
+            "tahap": if crawler_running { "BERJALAN" } else { "idle" },
+            "progress_pct": 0,
+            "durasi_ms": 0,
+            "logs": [],
+            "jadwal": {
+                "harian": "Setiap hari 06:00 WIB",
+                "lapangan": "Tiap 1 jam (xx:00 WIB)"
+            },
+            "slot_terakhir": { "harian": Value::Null, "lapangan": Value::Null }
+        }),
+    );
+    crawler["hasil"] = jobs.iter().filter(is_crawler).take(20).cloned().collect();
+    let pipeline = worker_state(
+        pipeline_live,
+        configured,
+        json!({
+            "berjalan": pipeline_running,
+            "tahap": if pipeline_running { "BERJALAN" } else { "SIAGA" },
+            "progress_pct": 0,
+            "logs": [],
+            "jadwal": { "interval_jam": 1 }
+        }),
+    );
+    Ok(json!({
+        "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "crawler": crawler,
+        "pipeline": pipeline,
+        // The crawler hands over to the ML worker itself, so there is no separate chain to track; reporting one
+        // as active would hide the real progress of whichever worker is running.
+        "chain": { "aktif": false, "tahap": "SIAGA", "progress_pct": 0, "logs": [] },
+        "riwayat": jobs
+    }))
+}
+
 async fn list_jobs(deps: Option<Extension<G1LiveDeps>>) -> Response {
     let Some(Extension(live)) = deps else {
         return ApiError::new(ProblemCode::ServiceUnavailable, "adapter ML belum di-wire").into_response();
     };
-    let Some(ops) = live.ops_17_21 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter ML belum di-wire").into_response();
-    };
-    let ml_configured = live.ml_client.is_some();
-    let jobs = match ops.list_ml_jobs(50).await {
-        Ok(data) => data,
-        Err(e) => return http_core::internal_error("ml", e),
-    };
-    let now_iso = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let crawler_running = jobs.iter().any(|j| {
-        j.get("jenis").and_then(Value::as_str) == Some("CRAWLER")
-            && matches!(
-                j.get("status").and_then(Value::as_str),
-                Some("BERJALAN" | "RUNNING" | "QUEUED")
-            )
-    });
-    let pipeline_running = jobs.iter().any(|j| {
-        j.get("jenis").and_then(Value::as_str) != Some("CRAWLER")
-            && matches!(
-                j.get("status").and_then(Value::as_str),
-                Some("BERJALAN" | "RUNNING" | "QUEUED")
-            )
-    });
-    let hasil: Vec<Value> = jobs
-        .iter()
-        .filter(|j| j.get("jenis").and_then(Value::as_str) == Some("CRAWLER"))
-        .take(20)
-        .cloned()
-        .collect();
-    Json(json!({
-        "code": "OK",
-        "data": {
-            "timestamp": now_iso,
-            "crawler": {
-                "configured": ml_configured,
-                "reachable": ml_configured,
-                "berjalan": crawler_running,
-                "tahap": if crawler_running { "BERJALAN" } else { "idle" },
-                "progress_pct": 0,
-                "durasi_ms": 0,
-                "logs": [],
-                "hasil": hasil,
-                "jadwal": {
-                    "harian": "Setiap hari 06:00 WIB",
-                    "lapangan": "Tiap 1 jam (xx:00 WIB)"
-                },
-                "slot_terakhir": {
-                    "harian": Value::Null,
-                    "lapangan": Value::Null
-                }
-            },
-            "pipeline": {
-                "configured": ml_configured,
-                "reachable": ml_configured,
-                "berjalan": pipeline_running,
-                "tahap": if pipeline_running { "BERJALAN" } else { "SIAGA" },
-                "progress_pct": 0,
-                "logs": [],
-                "jadwal": { "interval_jam": 1 }
-            },
-            "chain": {
-                "aktif": crawler_running || pipeline_running,
-                "tahap": if crawler_running || pipeline_running { "BERJALAN" } else { "SIAGA" },
-                "progress_pct": 0,
-                "logs": []
-            },
-            "riwayat": jobs
-        }
-    }))
-    .into_response()
+    match jobs_snapshot(&live).await {
+        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
+        Err(resp) => resp,
+    }
 }
 
 async fn get_job(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<String>) -> Response {
@@ -340,43 +345,107 @@ async fn get_job(deps: Option<Extension<G1LiveDeps>>, Path(id): Path<String>) ->
     }
 }
 
-async fn trigger_control(deps: Option<Extension<G1LiveDeps>>, target: &'static str) -> Response {
-    let Some(Extension(live)) = deps else {
+#[derive(Debug, Clone, Copy)]
+enum Worker {
+    Crawler,
+    Pipeline,
+}
+
+/// Start a run on a worker control plane, then answer `202` with the fresh jobs snapshot.
+async fn trigger_worker(deps: Option<Extension<G1LiveDeps>>, worker: Worker, body: Value) -> Response {
+    let Some((live, client)) = deps.and_then(|Extension(d)| d.ml_client.clone().map(|c| (d, c))) else {
         return ApiError::new(
             ProblemCode::ServiceUnavailable,
             "control plane ML HTTP (ML_SERVICE_URL / ML_CONTROL_URL) belum dikonfigurasi",
         )
         .into_response();
     };
-    let Some(ref client) = live.ml_client else {
-        return ApiError::new(
-            ProblemCode::ServiceUnavailable,
-            "control plane ML HTTP (ML_SERVICE_URL / ML_CONTROL_URL) belum dikonfigurasi",
-        )
-        .into_response();
+    let (target, label, base) = match worker {
+        Worker::Crawler => ("crawler", "Crawler", &client.crawler_url),
+        Worker::Pipeline => ("pipeline", "Pipeline ML", &client.control_url),
     };
-    match client
-        .trigger_post(true, "/run", &json!({ "target": target, "source": "apiv2" }), Duration::from_secs(10))
-        .await
-    {
-        Ok(data) => {
-            emit_ml_job_event(&live, &json!({ "target": target, "status": "QUEUED", "detail": data })).await;
-            (
-                StatusCode::ACCEPTED,
-                Json(json!({ "code": "ACCEPTED", "data": data })),
-            )
-                .into_response()
+    match client.worker_run(base, &body).await {
+        Ok(detail) => {
+            emit_ml_job_event(&live, &json!({ "target": target, "status": "QUEUED", "detail": detail })).await;
+            match jobs_snapshot(&live).await {
+                Ok(data) => {
+                    (StatusCode::ACCEPTED, Json(json!({ "code": "ACCEPTED", "data": data }))).into_response()
+                }
+                Err(resp) => resp,
+            }
         }
-        Err(e) => ApiError::new(ProblemCode::ServiceUnavailable, e.to_string()).into_response(),
+        Err(WorkerRunError::Busy) => ApiError::new(
+            ProblemCode::Conflict,
+            format!("{label} sedang berjalan. Tunggu sampai selesai."),
+        )
+        .into_response(),
+        Err(WorkerRunError::Unavailable(e)) => {
+            tracing::warn!(target_worker = target, error = %e, "control plane worker gagal dihubungi");
+            ApiError::new(
+                ProblemCode::ServiceUnavailable,
+                format!("{label} tidak terjangkau. Coba lagi beberapa saat."),
+            )
+            .into_response()
+        }
     }
 }
 
-async fn run_crawler(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    trigger_control(deps, "crawler").await
+/// Field prices are synced hourly by the crawler's scheduler; there is no adapter to crawl them on demand.
+const NON_CRAWLABLE_SOURCE: &str = "LAPANGAN";
+const MAX_CRAWL_SOURCES: usize = 20;
+
+#[derive(Debug, Default, Deserialize)]
+struct RunCrawlerReq {
+    #[serde(default)]
+    sumber: Option<Vec<String>>,
+    #[serde(default)]
+    gagal_saja: bool,
+}
+
+/// Body forwarded to the crawler's `POST /run`. No `sumber` means every active source.
+fn crawler_run_body(req: RunCrawlerReq) -> Result<Value, String> {
+    let requested = req.sumber.unwrap_or_default();
+    if requested.len() > MAX_CRAWL_SOURCES {
+        return Err(format!("jumlah sumber maksimal {MAX_CRAWL_SOURCES}"));
+    }
+    let mut sources = Vec::with_capacity(requested.len());
+    for raw in &requested {
+        let code = raw.trim().to_ascii_uppercase();
+        if code.is_empty() || code.len() > 32 || !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err("kode sumber tidak valid".into());
+        }
+        if code != NON_CRAWLABLE_SOURCE && !sources.contains(&code) {
+            sources.push(code);
+        }
+    }
+    // An empty list would tell the crawler to run everything, which is not what was asked for.
+    if sources.is_empty() && !requested.is_empty() {
+        return Err("Data LAPANGAN disinkronkan otomatis tiap jam dan tidak bisa di-crawl manual.".into());
+    }
+    let mut body = json!({ "gagal_saja": req.gagal_saja });
+    if !sources.is_empty() {
+        body["sumber"] = json!(sources);
+    }
+    Ok(body)
+}
+
+async fn run_crawler(deps: Option<Extension<G1LiveDeps>>, body: Bytes) -> Response {
+    let req = if body.iter().all(u8::is_ascii_whitespace) {
+        RunCrawlerReq::default()
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(req) => req,
+            Err(_) => return ApiError::new(ProblemCode::ValidationFailed, "badan JSON tidak valid").into_response(),
+        }
+    };
+    match crawler_run_body(req) {
+        Ok(body) => trigger_worker(deps, Worker::Crawler, body).await,
+        Err(m) => ApiError::new(ProblemCode::ValidationFailed, m).into_response(),
+    }
 }
 
 async fn run_pipeline(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    trigger_control(deps, "pipeline").await
+    trigger_worker(deps, Worker::Pipeline, json!({})).await
 }
 
 pub fn routes() -> Router {
@@ -389,4 +458,37 @@ pub fn routes() -> Router {
         .route("/v1/ml/jobs/{id}", get(get_job))
         .route("/v1/ml/crawler/run", post(run_crawler))
         .route("/v1/ml/pipeline/run", post(run_pipeline))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(sumber: Option<&[&str]>, gagal_saja: bool) -> Result<Value, String> {
+        crawler_run_body(RunCrawlerReq {
+            sumber: sumber.map(|l| l.iter().map(|s| (*s).to_string()).collect()),
+            gagal_saja,
+        })
+    }
+
+    #[test]
+    fn crawler_body_forwards_the_requested_sources() {
+        assert_eq!(body(None, false).unwrap(), json!({ "gagal_saja": false }));
+        assert_eq!(
+            body(Some(&["pihps", "BPS_TABLES", "PIHPS"]), true).unwrap(),
+            json!({ "gagal_saja": true, "sumber": ["PIHPS", "BPS_TABLES"] })
+        );
+    }
+
+    #[test]
+    fn crawler_body_never_widens_to_all_sources() {
+        assert_eq!(
+            body(Some(&["LAPANGAN", "BMKG"]), false).unwrap(),
+            json!({ "gagal_saja": false, "sumber": ["BMKG"] })
+        );
+        assert!(body(Some(&["LAPANGAN"]), false).is_err());
+        assert!(body(Some(&[" "]), false).is_err());
+        assert!(body(Some(&["../run"]), false).is_err());
+        assert!(body(Some(&["A"; MAX_CRAWL_SOURCES + 1]), false).is_err());
+    }
 }

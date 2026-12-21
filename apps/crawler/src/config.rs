@@ -1,17 +1,19 @@
 //! Typed environment configuration for `crawler` with `SecretString` protection.
 //! Uses canonical `S3_*` object-storage settings aligned with `apps/ml` (`raw/` prefix).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use crawler_core::domain::CrawlerError;
-use kernel::SecretString;
+use kernel::{S3Env, SecretString};
 
 pub const DEFAULT_USER_AGENT: &str = "garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)";
 pub const DEFAULT_BAPANAS_URL: &str = "https://panelharga.badanpangan.go.id/api/front";
-pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/data/apbd";
+pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/csv_apbd";
 pub const DEFAULT_ML_PIPELINE_URL: &str = "http://ml-worker:8092";
+/// REST API hosts whose `robots.txt` (`Disallow: /`) keeps search engines out, not API clients.
+pub const DEFAULT_API_SKIP_ROBOTS_HOSTS: &str = "archive-api.open-meteo.com";
 pub const DEFAULT_CONTROL_ADDR: &str = "0.0.0.0:8091";
 pub const DEFAULT_OPS_ADDR: &str = "0.0.0.0:9094";
 
@@ -20,6 +22,7 @@ pub const DEFAULT_OPS_ADDR: &str = "0.0.0.0:9094";
 pub struct CrawlerConfig {
     pub user_agent: String,
     pub request_delay_ms: u64,
+    pub api_skip_robots_hosts: BTreeSet<String>,
     pub bps_api_key: Option<SecretString>,
     pub bps_variables: BTreeMap<String, String>,
     pub bapanas_api_key: Option<SecretString>,
@@ -28,6 +31,8 @@ pub struct CrawlerConfig {
     pub djpk_base_url: String,
     pub database_url: Option<SecretString>,
     pub db_max_connections: u32,
+    /// `dev` | `staging` | `prod`, for logs.
+    pub deploy_env: &'static str,
     pub s3_endpoint: Option<String>,
     pub s3_region: String,
     pub s3_bucket: String,
@@ -46,6 +51,7 @@ impl std::fmt::Debug for CrawlerConfig {
         f.debug_struct("CrawlerConfig")
             .field("user_agent", &self.user_agent)
             .field("request_delay_ms", &self.request_delay_ms)
+            .field("api_skip_robots_hosts", &self.api_skip_robots_hosts)
             .field("bps_api_key", &self.bps_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("bapanas_api_key", &self.bapanas_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("sp2kp_api_key", &self.sp2kp_api_key.as_ref().map(|_| "[REDACTED]"))
@@ -112,6 +118,29 @@ fn parse_bps_variables() -> Result<BTreeMap<String, String>, CrawlerError> {
         .collect())
 }
 
+/// Parse `CRAWLER_API_SKIP_ROBOTS_HOSTS`: exact host names only, `none` disables the allowlist.
+pub fn parse_api_skip_robots_hosts(raw: &str) -> Result<BTreeSet<String>, CrawlerError> {
+    let raw = raw.trim();
+    if raw.eq_ignore_ascii_case("none") {
+        return Ok(BTreeSet::new());
+    }
+    raw.split(',')
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+        .map(|h| {
+            let valid = h.contains('.')
+                && h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+            if valid {
+                Ok(h)
+            } else {
+                Err(CrawlerError::Config(format!(
+                    "CRAWLER_API_SKIP_ROBOTS_HOSTS hanya menerima nama host lengkap, bukan '{h}'"
+                )))
+            }
+        })
+        .collect()
+}
+
 fn parse_addr(val: Option<String>, default: &str, name: &str) -> Result<SocketAddr, CrawlerError> {
     let raw = val.unwrap_or_else(|| default.to_string());
     raw.parse::<SocketAddr>()
@@ -147,17 +176,23 @@ impl CrawlerConfig {
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(800);
 
-        let s3_endpoint = env_nonempty(&["S3_ENDPOINT"]);
-        let s3_region = env_nonempty(&["S3_REGION"]).unwrap_or_else(|| "auto".into());
-        let s3_bucket = env_nonempty(&["S3_BUCKET"]).unwrap_or_else(|| "data-raw".into());
+        let s3 = S3Env::from_process_env().map_err(|e| CrawlerError::Config(e.to_string()))?;
+        let deploy_env = s3.env_label();
+        let s3_endpoint = Some(s3.endpoint).filter(|v| !v.is_empty());
+        let s3_region = s3.region;
+        let s3_bucket = if s3.bucket.is_empty() { "data-raw".into() } else { s3.bucket };
         let s3_raw_prefix = env_nonempty(&["S3_RAW_PREFIX"]).unwrap_or_else(|| "raw".into());
-        let s3_access_key_id = env_nonempty(&["S3_ACCESS_KEY_ID"]).map(SecretString::new);
-        let s3_secret_access_key = env_nonempty(&["S3_SECRET_ACCESS_KEY"]).map(SecretString::new);
+        let s3_access_key_id = Some(s3.access_key_id).filter(|v| !v.is_empty());
+        let s3_secret_access_key = Some(s3.secret_access_key).filter(|v| !v.is_empty());
 
         Ok(Self {
             user_agent: env_nonempty(&["INGEST_USER_AGENT"])
                 .unwrap_or_else(|| DEFAULT_USER_AGENT.into()),
             request_delay_ms,
+            api_skip_robots_hosts: parse_api_skip_robots_hosts(
+                &env_nonempty(&["CRAWLER_API_SKIP_ROBOTS_HOSTS"])
+                    .unwrap_or_else(|| DEFAULT_API_SKIP_ROBOTS_HOSTS.into()),
+            )?,
             bps_api_key: env_nonempty(&["BPS_API_KEY"]).map(SecretString::new),
             bps_variables: parse_bps_variables()?,
             bapanas_api_key: env_nonempty(&["BAPANAS_API_KEY"]).map(SecretString::new),
@@ -168,6 +203,7 @@ impl CrawlerConfig {
                 .unwrap_or_else(|| DEFAULT_DJPK_URL.into()),
             database_url,
             db_max_connections,
+            deploy_env,
             s3_endpoint,
             s3_region,
             s3_bucket,

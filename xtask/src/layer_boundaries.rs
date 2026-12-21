@@ -285,16 +285,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_transitive_feature_unification_leak_mlv2_to_domain() {
+    fn detects_transitive_feature_unification_leak_ml_to_domain() {
         let sample = r#"{
             "packages": [
-                { "id": "mlv2", "name": "mlv2", "manifest_path": "/repo/apps/mlv2/Cargo.toml" },
+                { "id": "ml", "name": "ml", "manifest_path": "/repo/apps/ml/Cargo.toml" },
                 { "id": "infra", "name": "infra-clients", "manifest_path": "/repo/crates/infra-clients/Cargo.toml" },
                 { "id": "dom", "name": "domain", "manifest_path": "/repo/crates/domain/Cargo.toml" }
             ],
             "resolve": {
                 "nodes": [
-                    { "id": "mlv2", "deps": [{ "pkg": "infra", "dep_kinds": [{ "kind": null }] }] },
+                    { "id": "ml", "deps": [{ "pkg": "infra", "dep_kinds": [{ "kind": null }] }] },
                     { "id": "infra", "deps": [{ "pkg": "dom", "dep_kinds": [{ "kind": null }] }] },
                     { "id": "dom", "deps": [] }
                 ]
@@ -302,7 +302,7 @@ mod tests {
         }"#;
         let v = check_metadata_json(sample, RULES).expect("valid json");
         assert_eq!(v.len(), 1);
-        assert!(v[0].contains("mlv2 -> domain"));
+        assert!(v[0].contains("ml -> domain"));
     }
 
     #[test]

@@ -81,7 +81,14 @@ export interface LineageHarga {
   aksiAudit: string[];
 }
 
-export type JenisEws = "LONJAKAN_HARGA" | "KELANGKAAN_STOK" | "ANOMALI_CUACA" | "OVER_SUPPLY" | "ANOMALI_DATA";
+export type JenisEws =
+  | "LONJAKAN_HARGA"
+  | "KELANGKAAN_STOK"
+  | "ANOMALI_CUACA"
+  | "OVER_SUPPLY"
+  | "ANOMALI_DATA"
+  | "DEVIASI_PREDIKSI"
+  | "GANGGUAN_LOGISTIK";
 export type StatusEws = "BARU" | "DIAKUI" | "DIESKALASI" | "SELESAI";
 
 export interface EwsAlert {
@@ -96,7 +103,8 @@ export interface EwsAlert {
   kabupatenKode: string;
   wilayah: string;
   nilai: number;
-  satuanNilai: "%" | "mm" | "ton";
+  /** "poin": bobot gangguan jalan (tutup total 2, terbatas 1). */
+  satuanNilai: "%" | "mm" | "ton" | "poin";
   pesan: string;
   waktu: string;
   status: StatusEws;
@@ -279,12 +287,19 @@ export interface SumberData {
   jadwal: string;
   /** Waktu eksekusi terakhir; null bila sumber belum pernah dijalankan. */
   terakhir: string | null;
-  status: "BELUM_AKTIF" | "SEHAT" | "TERTUNDA" | "GAGAL" | "DIJEDA";
+  /** NONAKTIF: sengaja tidak dijalankan (opsional, atau kuncinya belum diisi); alasannya di `keterangan`. */
+  status: "BELUM_AKTIF" | "SEHAT" | "TERTUNDA" | "GAGAL" | "DIJEDA" | "NONAKTIF";
   /** Persen 0-100; null bila belum ada eksekusi untuk dihitung. */
   keberhasilan7h: number | null;
   latensiMs: number;
   /** Benar bila sumber punya konektor ingestion (tombol "Jalankan sekarang"). */
   bisaDijalankan: boolean;
+  /** Alasan status, mis. pesan galat dataset atau sebab sumber dilewati. */
+  keterangan?: string;
+  /** Tanggal data terbaru yang diterbitkan sumber (YYYY-MM-DD); null bila belum ada. */
+  dataTerakhir?: string | null;
+  /** Hasil crawl terakhir per dataset, dijumlahkan. */
+  crawl?: { dataset: number; segar: number; duplikat: number; dilewati: number; gagal: number; barisBaru: number };
 }
 
 /** Isi lapisan medallion dan mutu data (persen 0-100, null bila belum ada bahan untuk menghitung). */
@@ -300,15 +315,20 @@ export interface PipelineSumber {
     ketepatanWaktu: number | null;
     konsistensi: number | null;
   };
+  /** Hasil crawl 7 hari terakhir per status (jumlah dataset-run) dan baris barunya. */
+  crawl7h?: { segar: number; duplikat: number; diteruskan: number; dilewati: number; gagal: number; barisBaru: number };
+  /** Arsip Parquet di S3/R2. */
+  arsip?: { dataset: number; terakhir: string | null };
+  dataTerakhir?: string | null;
 }
 
-export type StatusEksekusi = "BERJALAN" | "SUKSES" | "SEBAGIAN" | "GAGAL";
+export type StatusEksekusi = "BERJALAN" | "SUKSES" | "SEBAGIAN" | "GAGAL" | "DILEWATI";
 
 /** Satu run ingestion sebuah sumber (riwayat eksekusi). */
 export interface EksekusiSumber {
   /** ID BIGINT eksekusi, string desimal. */
   id: string;
-  pemicu: "JADWAL" | "MANUAL" | "CLI" | "DEMO";
+  pemicu: "JADWAL" | "MANUAL" | "CLI" | "DEMO" | "BACKFILL";
   status: StatusEksekusi;
   mulai: string;
   selesai: string | null;
@@ -322,6 +342,11 @@ export interface EksekusiSumber {
   takTerpetakan: { alias: string; baris: number }[];
   /** Alasan baris ditolak karena nilai tidak valid, dengan jumlah baris. */
   tidakValid: { alasan: string; baris: number }[];
+  /** Dataset yang datanya sama dengan yang sudah tersimpan. */
+  duplikat?: number;
+  /** Dataset yang sengaja dilewati, dan sebab pertamanya. */
+  dilewati?: number;
+  alasan?: string | null;
 }
 
 /** Cuplikan payload mentah (bronze) yang terakhir diambil. */
@@ -565,13 +590,14 @@ export interface ProyeksiXai {
   komoditasKode: string;
   nama: string;
   horizonHari: number;
-  perubahanPct: number;
-  interval: [number, number];
-  hargaKini: number;
+  /** Null bila harga nyata terakhir belum tercatat, begitu pula `interval` dan `hargaKini`. */
+  perubahanPct: number | null;
+  interval: [number, number] | null;
+  hargaKini: number | null;
   seri: { tanggal: string; aktual?: number; proyeksi?: number; rentang?: [number, number] }[];
   faktor: FaktorXai[];
   narasi: string;
-  model: { nama: string; versi: string; mape: number; dilatih: string };
+  model: { nama: string; versi: string; mape: number | null; dilatih: string };
   rekomendasi: string[];
   /** True bila proyeksi berasal dari data contoh seed, bukan model sungguhan. */
   demo?: boolean;

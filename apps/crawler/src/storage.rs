@@ -77,6 +77,15 @@ impl Zone1ParquetWriter {
         }
     }
 
+    /// Start of every stored path: `s3://<bucket>/`, or the local folder.
+    pub fn storage_root(&self) -> String {
+        if self.s3.is_some() {
+            return format!("s3://{}/", self.bucket);
+        }
+        let base = self.local_dir.as_deref().unwrap_or_else(|| Path::new("."));
+        format!("{}/", base.display())
+    }
+
     pub fn has_backend(&self) -> bool {
         self.s3.is_some() || self.local_dir.is_some()
     }
@@ -139,15 +148,7 @@ impl Zone1ParquetWriter {
             .rsplit_once('/')
             .map(|(d, _)| d)
             .unwrap_or(&parquet_key);
-        let s3_prefix = if self.s3.is_some() {
-            format!("s3://{}/{dir_part}/", self.bucket)
-        } else {
-            let base = self
-                .local_dir
-                .as_deref()
-                .unwrap_or_else(|| Path::new("."));
-            format!("{}/{dir_part}/", base.display())
-        };
+        let s3_prefix = format!("{}{dir_part}/", self.storage_root());
 
         self.put_immutable(&parquet_key, parquet_bytes).await?;
 

@@ -136,7 +136,9 @@ dependencies = [
  "cold-storage",
  "dashboard",
  "email-adapter",
+ "ews",
  "geoip",
+ "harga",
  "http",
  "http-admin",
  "http-api",
@@ -150,7 +152,9 @@ dependencies = [
  "kpi",
  "lapangan",
  "llm-claude",
+ "master",
  "object-store-adapter",
+ "pg-shared",
  "policy-brief",
  "postgres-primary",
  "prediksi",
@@ -367,6 +371,7 @@ dependencies = [
  "hex",
  "kernel",
  "serde",
+ "serde_json",
  "sha2",
  "thiserror",
  "uuid",
@@ -572,11 +577,8 @@ dependencies = [
 name = "cold-storage"
 version = "0.2.0"
 dependencies = [
- "chrono",
  "kernel",
  "serde",
- "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -977,6 +979,7 @@ dependencies = [
  "chrono",
  "kernel",
  "serde",
+ "serde_json",
  "thiserror",
  "uuid",
 ]
@@ -1357,6 +1360,7 @@ dependencies = [
  "http",
  "http-core",
  "kernel",
+ "master",
  "postgres-primary",
  "rand 0.9.5",
  "redis-adapter",
@@ -1377,8 +1381,10 @@ dependencies = [
  "dashboard",
  "domain",
  "email-adapter",
+ "ews",
  "futures-core",
  "geoip",
+ "harga",
  "http",
  "http-core",
  "identity",
@@ -1386,7 +1392,7 @@ dependencies = [
  "kpi",
  "lapangan",
  "llm-claude",
- "ml-memory",
+ "master",
  "object-store-adapter",
  "policy-brief",
  "postgres-primary",
@@ -1400,6 +1406,7 @@ dependencies = [
  "serde_json",
  "spasial",
  "sso-oidc",
+ "thiserror",
  "tokio",
  "tracing",
  "uuid",
@@ -2003,13 +2010,12 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 name = "llm-claude"
 version = "0.2.0"
 dependencies = [
- "chrono",
  "kernel",
  "policy-brief",
  "reqwest",
  "serde_json",
+ "sha2",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2040,6 +2046,7 @@ dependencies = [
  "chrono",
  "kernel",
  "serde",
+ "serde_json",
  "thiserror",
  "uuid",
 ]
@@ -2153,6 +2160,7 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
+ "kernel",
  "metrics",
  "metrics-exporter-prometheus",
  "ml-data",
@@ -2204,6 +2212,7 @@ dependencies = [
  "bytes",
  "chrono",
  "hex",
+ "kernel",
  "ml-domain",
  "object_store",
  "parquet",
@@ -2613,6 +2622,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "kernel",
+ "serde",
  "serde_json",
  "sqlx",
  "tracing",
@@ -2663,10 +2673,7 @@ name = "policy-brief"
 version = "0.2.0"
 dependencies = [
  "chrono",
- "kernel",
  "serde",
- "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -2693,11 +2700,22 @@ version = "0.2.0"
 dependencies = [
  "backoffice",
  "chrono",
+ "cold-storage",
+ "dashboard",
+ "domain",
+ "ews",
+ "harga",
+ "intervensi",
  "kernel",
+ "kpi",
+ "master",
+ "policy-brief",
+ "prediksi",
  "security",
  "serde",
  "serde_json",
  "sha2",
+ "spasial",
  "sqlx",
  "thiserror",
  "tokio",
@@ -2730,6 +2748,7 @@ dependencies = [
  "chrono",
  "kernel",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -3102,9 +3121,12 @@ dependencies = [
 name = "routing-valhalla"
 version = "0.2.0"
 dependencies = [
+ "axum",
  "reqwest",
+ "serde",
  "serde_json",
  "spasial",
+ "tokio",
  "tracing",
 ]
 
@@ -3492,6 +3514,7 @@ dependencies = [
  "chrono",
  "kernel",
  "serde",
+ "serde_json",
  "thiserror",
  "uuid",
 ]
@@ -4639,10 +4662,12 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker"
 version = "0.2.0"
 dependencies = [
+ "async-trait",
  "axum",
  "backoffice",
  "chrono",
  "clap",
+ "email-adapter",
  "infra-clients",
  "kernel",
  "postgres-primary",
@@ -4650,10 +4675,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+ "webpush",
 ]
 
 [[package]]

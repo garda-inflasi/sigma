@@ -7,22 +7,19 @@ use ml_domain::enums::SourceStatus;
 
 #[tokio::test]
 async fn cloudflare_r2_parquet_zstd_and_cas_roundtrip() {
-    let Ok(endpoint) = std::env::var("S3_ENDPOINT") else {
-        eprintln!("skip r2_roundtrip: S3_ENDPOINT tidak disetel");
+    // Resolved like the services, so tests write to this environment's bucket and no other.
+    let env = kernel::S3Env::from_process_env().expect("pengaturan S3 tidak valid");
+    if !env.is_configured() {
+        eprintln!("skip r2_roundtrip: S3_* tidak disetel");
         return;
-    };
-    let region = std::env::var("S3_REGION").unwrap_or_else(|_| "auto".into());
-    let bucket = std::env::var("S3_BUCKET").expect("S3_BUCKET wajib disetel");
-    let access_key = std::env::var("S3_ACCESS_KEY_ID").expect("S3_ACCESS_KEY_ID wajib disetel");
-    let secret_key = std::env::var("S3_SECRET_ACCESS_KEY").expect("S3_SECRET_ACCESS_KEY wajib disetel");
-
+    }
     let store = S3ObjectStore::build(
-        &endpoint,
-        &region,
-        &bucket,
-        &access_key,
-        &secret_key,
-        endpoint.starts_with("http://"),
+        &env.endpoint,
+        &env.region,
+        &env.bucket,
+        env.access_key_id.expose(),
+        env.secret_access_key.expose(),
+        env.endpoint.starts_with("http://"),
     )
     .expect("build S3ObjectStore");
 

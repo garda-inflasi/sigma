@@ -22,7 +22,7 @@ const statusPasar = (p: MasterPasarRow): StatusPasar =>
 
 /** Tabel pasar dengan kolom kecamatan dan versi; klik baris membuka detail, ikon pensil mengajukan perubahan atau ubah langsung (Superadmin). */
 export function PasarPanel() {
-  const { data, isLoading } = useMasterPasar();
+  const { data, isLoading, error, refetch } = useMasterPasar();
   const sesi = useOptionalSession();
   const isSuperadmin = sesi?.role === "ADMIN_SISTEM";
   const bisaAjukan = useCan("master.ajukan");
@@ -155,6 +155,8 @@ export function PasarPanel() {
         isiPenuh
         data={data}
         isLoading={isLoading}
+        error={error}
+        onCoba={() => void refetch()}
         columns={kolom}
         getRowId={(r) => r.id}
         entityLabel="pasar"

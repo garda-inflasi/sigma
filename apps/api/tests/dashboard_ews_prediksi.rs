@@ -10,7 +10,7 @@ use tower::ServiceExt;
 
 fn principal_with(role: &str, perms: &[&str]) -> Principal {
     Principal {
-        user_id: "u-test".into(),
+        user_id: uuid::Uuid::nil().to_string(),
         role: role.into(),
         permissions: perms.iter().map(|s| (*s).to_string()).collect(),
         session_id: Some("s-1".into()),

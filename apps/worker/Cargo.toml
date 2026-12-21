@@ -7,10 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 axum.workspace = true
 backoffice = { path = "../../crates/contexts/backoffice" }
 chrono.workspace = true
 clap.workspace = true
+email-adapter = { path = "../../crates/adapters/email" }
 infra-clients = { path = "../../crates/infra-clients", features = ["ingestion"] }
 kernel = { path = "../../crates/kernel" }
 postgres-primary = { path = "../../crates/adapters/postgres-primary" }
@@ -22,6 +24,11 @@ tokio.workspace = true
 tokio-util = "0.7"
 tracing.workspace = true
 tracing-subscriber.workspace = true
+webpush = { path = "../../crates/adapters/webpush" }
+
+[dev-dependencies]
+sqlx.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

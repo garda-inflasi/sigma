@@ -2,6 +2,7 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  BellOff,
   BellRing,
   Check,
   ChevronsUp,
@@ -41,6 +42,7 @@ import type { EwsAlert, StatusEws } from "@/lib/data/types";
 import { severityMeta, toneClass, type Severity } from "@/lib/design/tokens";
 import { formatAngka, formatRelatif } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { pesanGalatMuat } from "@/components/garda/panel-galat";
 import { labelKode } from "@/lib/kode";
 import { dapatDitindaklanjutiEws, kritisAktif, pesanTutupMassal } from "@/lib/ews/kritis";
 import {
@@ -52,7 +54,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AturanDialog } from "./aturan-dialog";
 import { EwsDetailSheet } from "./ews-detail-sheet";
-import { JENIS_EWS, JenisIcon, formatNilaiEws } from "./ews-meta";
+import { JENIS_EWS, JenisIcon, formatNilaiEws, keteranganAlert } from "./ews-meta";
 import { NotifikasiPreferensi } from "./notifikasi-preferensi";
 import { PanelSinyalPipelineMl } from "./sinyal-pipeline-ml";
 import { PemilihSiklusMl } from "@/components/ml/siklus-ml";
@@ -97,7 +99,7 @@ const tingkatSah = (nilai: string | null): Severity | undefined =>
 
 /** Aturan ambang & kanal notifikasi dari basis data; dapat diubah oleh peran dengan `ews.atur_ambang`. */
 function AturanAmbang() {
-  const { data, isLoading } = useEwsAturan();
+  const { data, isLoading, error } = useEwsAturan();
   const bisaAtur = useCan("ews.atur_ambang");
   const evaluasi = useEvaluasiEws();
   const [diubah, setDiubah] = useState<EwsAturan | null>(null);
@@ -110,7 +112,7 @@ function AturanAmbang() {
     <IsiPas kolom="lg:grid-cols-[minmax(0,1fr)_18rem]">
       <PanelPas
         judul="Ambang peringatan"
-        deskripsi="Per komoditas dan jenis. Satuan: Δ% terhadap rata-rata jendela, atau mm hujan."
+        deskripsi="Per komoditas dan jenis. Satuan: perubahan dalam %, hujan dalam mm, atau poin gangguan jalan (tutup total 2, terbatas 1)."
         aksi={
           bisaAtur && (
             <SpringButton
@@ -169,7 +171,9 @@ function AturanAmbang() {
                     "text-center text-xs text-muted-foreground",
                   )}
                 >
-                  Belum ada aturan ambang aktif.
+                  {!data && error
+                    ? `Aturan ambang gagal dimuat. ${pesanGalatMuat(error)}`
+                    : "Belum ada aturan ambang aktif."}
                 </td>
               </tr>
             )}
@@ -186,7 +190,9 @@ function AturanAmbang() {
                 {[a.waspada, a.siaga, a.kritis].map((v, j) => (
                   <td key={j} className={cn(SEL_AMBANG, "num text-right")}>
                     {formatAngka(v)}
-                    {satuanAmbang(a.jenis)}
+                    {satuanAmbang(a.jenis) === "%"
+                      ? "%"
+                      : ` ${satuanAmbang(a.jenis)}`}
                   </td>
                 ))}
                 {bisaAtur && (
@@ -240,7 +246,7 @@ export function EwsPage() {
   const sev = params.get("severity");
   const sorot = params.get("id");
   const [tab, setTab] = useTabHalaman(TAB, "peringatan");
-  const { data, isLoading } = useEwsList();
+  const { data, isLoading, error, refetch } = useEwsList();
   const patch = (aksi: string) =>
     (aksi === "akui"
       ? "DIAKUI"
@@ -288,7 +294,7 @@ export function EwsPage() {
 
   const ringkasan: ItemRingkas[] = URUTAN_TINGKAT.map((s) => ({
     label: severityMeta[s].label,
-    nilai: isLoading ? "–" : `${ringkas[s]} aktif`,
+    nilai: data ? `${ringkas[s]} aktif` : "–",
     keterangan: ARTI_TINGKAT[s].singkat,
     tone: severityMeta[s].tone,
     arti: ARTI_TINGKAT[s].arti,
@@ -334,7 +340,7 @@ export function EwsPage() {
       },
       {
         id: "alert",
-        accessorFn: (a) => `${a.judul} ${a.pesan}`,
+        accessorFn: (a) => `${a.judul} ${keteranganAlert(a)}`,
         header: "Peringatan",
         size: 480,
         // Lebar nol + min-w-full: teks panjang terpotong mengikuti kolom, bukan melebarkan tabel.
@@ -358,10 +364,10 @@ export function EwsPage() {
                 {a.judul}
               </p>
               <p
-                title={`${a.wilayah} · ${a.pesan}`}
+                title={keteranganAlert(a)}
                 className="truncate text-xs text-muted-foreground"
               >
-                {a.wilayah} · {a.pesan}
+                {keteranganAlert(a)}
               </p>
             </div>
           </div>
@@ -484,6 +490,32 @@ export function EwsPage() {
         }),
     },
     {
+      id: "abaikan",
+      label: "Abaikan",
+      icon: BellOff,
+      perm: "ews.akui",
+      tone: "danger",
+      enabled: (r) =>
+        r.every(
+          (x) =>
+            x.status !== "SELESAI" && dapatDitindaklanjutiEws(x, MODE_MOCK),
+        ),
+      confirm: {
+        title: "Abaikan alert terpilih?",
+        description: (n) =>
+          `${n} alert ditutup tanpa tindakan, misalnya karena datanya salah. Alasan tercatat di riwayat.`,
+        actionLabel: "Abaikan",
+        alasan: { label: "Alasan", min: 3 },
+      },
+      run: (r, alasan) =>
+        mut.mutateAsync({
+          aksi: "abaikan",
+          ids: ids(r),
+          label: "Alert diabaikan",
+          alasan,
+        }),
+    },
+    {
       id: "ekspor",
       label: "Ekspor CSV",
       icon: Download,
@@ -525,9 +557,7 @@ export function EwsPage() {
                 value: "peringatan",
                 label: "Peringatan",
                 icon: <BellRing />,
-                count: isLoading
-                  ? undefined
-                  : (data?.length ?? 0) - jumlahSelesai,
+                count: data && data.length - jumlahSelesai,
               },
               {
                 value: "ambang",
@@ -551,8 +581,10 @@ export function EwsPage() {
               key={`${saring ?? "semua"}-${tampilSelesai}`}
               isiPenuh
               className="[&_table]:min-w-[640px]"
-              data={daftar}
+              data={data && daftar}
               isLoading={isLoading}
+              error={error}
+              onCoba={() => void refetch()}
               columns={columns}
               getRowId={(r) => r.id}
               entityLabel="alert"

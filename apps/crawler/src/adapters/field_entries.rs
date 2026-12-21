@@ -9,7 +9,7 @@ use crawler_core::domain::{
     CrawlerError, DataPoint, FieldSyncOutcome, Frequency, SourceStatus, TimeSeriesSpec, TriggerType,
 };
 use crawler_core::validation::validate_price;
-use pg_shared::{CrawlRunUpsert, RawHargaViewRow, read_raw_harga_view, upsert_crawl_run};
+use pg_shared::{CrawlDetails, CrawlRunUpsert, RawHargaViewRow, read_raw_harga_view, upsert_crawl_run};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -127,6 +127,8 @@ pub async fn sync_field_entries(
             s3_prefix,
             schema_version: crawler_core::SCHEMA_VERSION.into(),
             payload_sha256: sha,
+            source_sha256: String::new(),
+            details: CrawlDetails::default(),
             message: message.clone(),
             trigger: trigger.as_str().into(),
         },

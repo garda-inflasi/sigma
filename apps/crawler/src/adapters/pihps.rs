@@ -21,6 +21,7 @@ use crate::adapters::{format_query_url, split_date_chunks};
 pub const PIHPS_GRID_URL: &str = "https://www.bi.go.id/hargapangan/WebSite/TabelHarga/GetGridDataDaerah";
 pub const PIHPS_PROVINCE_ID: i32 = 1; // Aceh
 pub const PIHPS_TRADITIONAL_MARKET_TYPE: i32 = 1;
+pub const PIHPS_DAILY_REPORT_TYPE: i32 = 1;
 pub const MAX_BACKFILL_CHUNK_DAYS: i64 = 30;
 
 fn build_series(commodity_code: &str, regency_code: &str, pihps_regency_id: i32) -> TimeSeriesSpec {
@@ -151,7 +152,9 @@ impl PihpsBiAdapter {
                 ("comcat_id", String::new()),
                 ("province_id", PIHPS_PROVINCE_ID.to_string()),
                 ("regency_id", pihps_id.to_string()),
-                ("show_all", "true".to_string()),
+                ("market_id", String::new()),
+                // Without the daily report type BI answers `200 {"data":[]}` for every region.
+                ("tipe_laporan", PIHPS_DAILY_REPORT_TYPE.to_string()),
                 ("start_date", start_date.format("%Y-%m-%d").to_string()),
                 ("end_date", end_date.format("%Y-%m-%d").to_string()),
             ];

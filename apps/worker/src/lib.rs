@@ -2,6 +2,7 @@
 //! background scheduler loop, and ops router (`:9092`) for `apps/worker`.
 
 pub mod jobs;
+pub mod notifikasi;
 pub mod state;
 
 use std::collections::BTreeMap;
@@ -26,7 +27,7 @@ pub struct JobSpec {
     pub description: &'static str,
 }
 
-/// All 11 background jobs (transactional outbox relay + 10 periodic SQL jobs)
+/// All 12 background jobs (transactional outbox relay + 11 periodic jobs)
 /// mirrored from `docs/tasks-rust/21-worker-cli-migrasi.md`.
 pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "outbox_relay", default_interval: "5s", default_interval_secs: 5, description: "Transactional outbox relay (EwsAlertTriggered -> intervensi/siklus)" },
@@ -37,6 +38,7 @@ pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "audit_partisi", default_interval: "24h", default_interval_secs: 86400, description: "Buat partisi bulanan audit & retensi arsip" },
     JobSpec { name: "audit_verifikasi", default_interval: "24h", default_interval_secs: 86400, description: "Verifikasi rantai hash SHA-256 garda-audit-v1" },
     JobSpec { name: "ews", default_interval: "5m", default_interval_secs: 300, description: "Evaluasi berkala rule engine EWS -> outbox" },
+    JobSpec { name: "ews_notifikasi", default_interval: "30s", default_interval_secs: 30, description: "Kirim notifikasi EWS (Web Push dan email) dari antrean" },
     JobSpec { name: "ingestion", default_interval: "cron", default_interval_secs: 300, description: "Daemon penjadwal ingestion per sumber (WIB)" },
     JobSpec { name: "ml", default_interval: "10m", default_interval_secs: 600, description: "Sinkronisasi status job ML & freshness" },
     JobSpec { name: "prediksi", default_interval: "15m", default_interval_secs: 900, description: "Pantau freshness model & prediksi harga" },
@@ -220,15 +222,18 @@ pub async fn execute_job_once(
             ops.run_audit_verifikasi(pemicu).await
         }
         "ews" => {
-            let res = ops.run_ews_job(lock_key).await.map_err(|e| e.to_string())?;
-            if let Some(ref detail) = res
-                && let Some(r) = redis
-                && let Ok(raw) = serde_json::to_string(&json!({ "tipe": "WORKER_EWS_SYNC", "detail": detail }))
-            {
-                let _ = r.publish_event(EWS_REDIS_CHANNEL, &raw).await;
+            let hasil = ops.run_ews_job(lock_key).await.map_err(|e| e.to_string())?;
+            // Clients follow the stream: every changed alert is published once, after its transaction.
+            if let (Some(h), Some(r)) = (&hasil, redis) {
+                for p in &h.peristiwa {
+                    if let Err(err) = r.publish_event(EWS_REDIS_CHANNEL, &p.to_string()).await {
+                        tracing::warn!(error = %err, "gagal menerbitkan peristiwa EWS ke Redis");
+                    }
+                }
             }
-            Ok(res)
+            Ok(hasil.map(|h| h.ringkasan()))
         }
+        "ews_notifikasi" => notifikasi::kirim_antrean(&ops.ops_05_10()).await.map(Some),
         "ingestion" => {
             let sched_on = std::env::var("INGEST_SCHEDULER")
                 .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1"))
@@ -356,12 +361,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn job_registry_has_11_unique_jobs_and_collision_free_advisory_keys() {
-        assert_eq!(JOB_REGISTRY.len(), 11);
+    fn job_registry_has_12_unique_jobs_and_collision_free_advisory_keys() {
+        assert_eq!(JOB_REGISTRY.len(), 12);
         let keys: HashSet<i64> = JOB_REGISTRY.iter().map(|j| advisory_lock_key(j.name)).collect();
         assert_eq!(keys.len(), JOB_REGISTRY.len());
         for expected in [
             "outbox_relay",
+            "ews_notifikasi",
             "dashboard_refresh",
             "kpi_hitung",
             "siklus_evaluasi",

@@ -84,7 +84,9 @@ pub fn records_to_fetch_outcome(
         let sub_key = sub_key.trim_matches('_');
         let sub_key = if sub_key.is_empty() { "nilai" } else { sub_key };
 
-        let unit = if spec.category.contains("inflasi")
+        let unit = if let Some(satuan) = rec.extras.get("satuan") {
+            satuan.as_str()
+        } else if spec.category.contains("inflasi")
             || sub_key.contains("tpt")
             || spec.category.contains("prevalensi")
         {
@@ -263,6 +265,11 @@ impl SourceAdapter for BpsStatTablesAdapter {
         let (fmt, raw_payload, records, _) =
             match extract_bps_table_from_response(&html_text, spec, &crawl_iso) {
                 Ok(parsed) => parsed,
+                Err(e @ CrawlerError::UnsupportedLayout(_)) => {
+                    let mut o = FetchOutcome::skipped(e.to_string(), "tambahkan parser khusus bila tabel ini dibutuhkan");
+                    o.failed_series = self.expected_series(dataset);
+                    return Ok(vec![o]);
+                }
                 Err(e) => {
                     let mut o = FetchOutcome {
                         request_count: 1,

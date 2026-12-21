@@ -5,6 +5,7 @@
 
 import type { MarkerWilayah } from "@/lib/peta/aceh";
 import { formatWilayah } from "./cold-storage";
+import type { SegmenRute, StatusMesinRute } from "./spasial-jarak";
 
 export interface MarkerResponse {
   kode: string;
@@ -146,6 +147,10 @@ export interface OptimasiResponse {
     jarak_km: number;
     jam_tempuh: number;
     biaya: number;
+    sumber_jarak?: SumberJarakRencana;
+    /** Kosong bila garis tidak sempat digambar. */
+    segmen?: SegmenRencana[];
+    alasan_dampak?: string | null;
   }[];
   total_volume_ton: number;
   total_biaya: number;
@@ -158,12 +163,30 @@ export interface OptimasiResponse {
   optimasi_id: string | null;
   /** Kode tampilan rencana (OPT-000042); terisi bersama `optimasi_id`. */
   optimasi_kode?: string | null;
+  status_mesin?: StatusMesinRute;
+  keterangan_sumber?: string;
+  tarif_ton_km?: number;
+}
+
+/** Asal jarak satu rute: jaringan jalan, jalan dan kapal, atau garis lurus dengan faktor jalan. */
+export type SumberJarakRencana = "VALHALLA" | "MULTIMODA" | "ESTIMASI";
+
+export type SegmenRencana = Pick<
+  SegmenRute,
+  "moda" | "dari" | "ke" | "sumber" | "dialihkan" | "terblokir" | "geometry"
+>;
+
+export interface RuteRencana extends Rute {
+  sumberJarak: SumberJarakRencana;
+  segmen: SegmenRencana[];
+  /** Gangguan jalan yang mengenai rute ini. */
+  alasanDampak: string | null;
 }
 
 export interface RencanaOptimasi {
   komoditasNama: string;
   periode: string;
-  rute: Rute[];
+  rute: RuteRencana[];
   totalVolumeTon: number;
   totalBiaya: number;
   /** Defisit yang tidak tertutup: nama wilayah dan ton. */
@@ -175,6 +198,9 @@ export interface RencanaOptimasi {
   optimasiId: string | null;
   /** Kode tampilan rencana tersimpan; teks untuk manusia memakai `optimasiKode ?? optimasiId`. */
   optimasiKode: string | null;
+  /** Kalimat tentang asal jarak; null bila semua jarak dari jaringan jalan. */
+  keteranganSumber: string | null;
+  tarifTonKm: number | null;
 }
 
 /** Badan permintaan POST /v1/spasial/optimasi-rute (snake_case, kolom kosong dibuang). */
@@ -205,6 +231,9 @@ export function toRencanaOptimasi(r: OptimasiResponse): RencanaOptimasi {
       jarakKm: x.jarak_km,
       jamTempuh: x.jam_tempuh,
       biaya: x.biaya,
+      sumberJarak: x.sumber_jarak ?? "ESTIMASI",
+      segmen: x.segmen ?? [],
+      alasanDampak: x.alasan_dampak ?? null,
     })),
     totalVolumeTon: r.total_volume_ton,
     totalBiaya: r.total_biaya,
@@ -219,6 +248,8 @@ export function toRencanaOptimasi(r: OptimasiResponse): RencanaOptimasi {
     penghematanPersen: r.penghematan_persen,
     optimasiId: r.optimasi_id,
     optimasiKode: r.optimasi_kode ?? null,
+    keteranganSumber: r.status_mesin === "TERHUBUNG" ? null : (r.keterangan_sumber ?? null),
+    tarifTonKm: r.tarif_ton_km ?? null,
   };
 }
 

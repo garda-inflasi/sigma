@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowRight, Loader2, Save } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, Loader2, Save, Ship } from "lucide-react";
+import { useMemo, useState } from "react";
 import { PanelTitle } from "@/components/garda/page-header";
 import { SpringButton } from "@/components/garda/spring-button";
+import { RegionMap } from "@/components/map/region-map";
 import type { MarkerWilayah } from "@/lib/peta/aceh";
+import { garisRencana } from "@/lib/peta/garis-rute";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,7 +16,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { OptimasiParams, RencanaOptimasi } from "@/lib/api/spasial";
+import type {
+  GeometriWilayah,
+  OptimasiParams,
+  RencanaOptimasi,
+} from "@/lib/api/spasial";
 import { useCan } from "@/lib/auth/session-context";
 import { KOMODITAS } from "@/lib/data/reference";
 import { formatAngka, formatRupiah, formatTanggal } from "@/lib/format";
@@ -31,7 +37,13 @@ const TANPA = "__tanpa";
  * satu komoditas. Penyesuaian satu wilayah mensimulasikan skenario pasokan (what-if)
  * dan hanya berupa simulasi; rencana tanpa skenario dapat disimpan sebagai usulan rute.
  */
-export function OptimasiPanel({ markers }: { markers: MarkerWilayah[] }) {
+export function OptimasiPanel({
+  markers,
+  geometri,
+}: {
+  markers: MarkerWilayah[];
+  geometri?: GeometriWilayah[];
+}) {
   const bisaSimpan = useCan("logistik.kelola");
   const optimasi = useOptimasiRute();
 
@@ -74,7 +86,7 @@ export function OptimasiPanel({ markers }: { markers: MarkerWilayah[] }) {
     >
       <PanelTitle
         title="Optimasi rute distribusi"
-        description="Rencana biaya terendah dari wilayah surplus ke wilayah defisit menurut neraca terbaru; volume tersalur dimaksimalkan lebih dulu."
+        description="Rencana biaya terendah dari wilayah surplus ke wilayah defisit menurut neraca terbaru; volume tersalur dimaksimalkan lebih dulu. Jarak mengikuti jaringan jalan dan kapal penyeberangan."
       />
       <FormBff
         onKirim={kiriman.kirimDari(() => params(false))}
@@ -164,7 +176,7 @@ export function OptimasiPanel({ markers }: { markers: MarkerWilayah[] }) {
           {kiriman.galat.pesan}
         </p>
       )}
-      {hasil && <Hasil hasil={hasil} />}
+      {hasil && <Hasil hasil={hasil} markers={markers} geometri={geometri} />}
       <Riwayat />
     </section>
   );
@@ -214,7 +226,24 @@ function Riwayat() {
   );
 }
 
-function Hasil({ hasil }: { hasil: RencanaOptimasi }) {
+function Hasil({
+  hasil,
+  markers,
+  geometri,
+}: {
+  hasil: RencanaOptimasi;
+  markers: MarkerWilayah[];
+  geometri?: GeometriWilayah[];
+}) {
+  // Pilihan milik satu rencana: rencana baru dimulai tanpa pilihan.
+  const [pilihan, setPilihan] = useState<{ rencana: RencanaOptimasi; idx: number }>();
+  const dipilih = pilihan?.rencana === hasil ? pilihan.idx : undefined;
+  const pilih = (idx: number) =>
+    setPilihan(dipilih === idx ? undefined : { rencana: hasil, idx });
+  const garis = useMemo(() => garisRencana(hasil, dipilih), [hasil, dipilih]);
+  const tanpaGaris = hasil.rute.filter((r) => r.segmen.length === 0).length;
+  const lewatLaut = hasil.rute.some((r) => r.sumberJarak === "MULTIMODA");
+
   return (
     <div className="space-y-3" aria-live="polite">
       <p className="text-sm">
@@ -241,29 +270,72 @@ function Hasil({ hasil }: { hasil: RencanaOptimasi }) {
           </span>
         )}
       </p>
+      {hasil.keteranganSumber && (
+        <p className="text-xs text-muted-foreground">{hasil.keteranganSumber}</p>
+      )}
       {hasil.rute.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border text-sm">
-          {hasil.rute.map((r) => (
-            <li
-              key={r.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
-            >
-              <span className="flex min-w-0 items-center gap-2 font-medium">
-                {r.asal}
-                <ArrowRight
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden
-                />
-                {r.tujuan}
-              </span>
-              <span className="num ml-auto text-xs text-muted-foreground">
-                {formatAngka(r.volumeTon, 1)} ton · {formatAngka(r.jarakKm, 1)}{" "}
-                km · {formatAngka(r.jamTempuh, 1)} jam ·{" "}
-                {formatRupiah(r.biaya, { compact: true })}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <RegionMap
+            markers={markers}
+            geometri={geometri}
+            garisUkur={garis}
+            onSelectRute={pilih}
+            className="h-80 lg:h-full lg:min-h-80"
+          />
+          <ul
+            aria-label="Rute dalam rencana"
+            className="divide-y divide-border self-start rounded-lg border border-border text-sm"
+          >
+            {hasil.rute.map((r, i) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  aria-pressed={dipilih === i}
+                  onClick={() => pilih(i)}
+                  className={cn(
+                    "flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left transition-colors hover:bg-secondary/60",
+                    dipilih === i && "bg-secondary",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2 font-medium">
+                    {r.asal}
+                    <ArrowRight
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {r.tujuan}
+                    {r.sumberJarak === "MULTIMODA" && (
+                      <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                        <Ship className="size-3.5" aria-hidden />
+                        dengan kapal
+                      </span>
+                    )}
+                  </span>
+                  <span className="num ml-auto text-xs text-muted-foreground">
+                    {formatAngka(r.volumeTon, 1)} ton ·{" "}
+                    {formatAngka(r.jarakKm, 1)} km
+                    {r.sumberJarak === "ESTIMASI" && " (perkiraan)"} ·{" "}
+                    {formatAngka(r.jamTempuh, 1)} jam ·{" "}
+                    {formatRupiah(r.biaya, { compact: true })}
+                  </span>
+                  {r.alasanDampak && (
+                    <span className="basis-full text-xs text-amber-700 dark:text-amber-400">
+                      Terkena gangguan: {r.alasanDampak}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(tanpaGaris > 0 || lewatLaut) && (
+        <p className="text-xs text-muted-foreground">
+          {lewatLaut &&
+            "Jarak laut dihitung dengan tarif ton-km yang sama seperti jarak darat; tarif kapal belum termasuk. "}
+          {tanpaGaris > 0 &&
+            `Garis ${tanpaGaris} rute belum dapat digambar; jarak dan biayanya tetap dihitung.`}
+        </p>
       )}
       <Sisa judul="Defisit belum terpenuhi" items={hasil.belumTerpenuhi} />
       <Sisa judul="Surplus tak tersalurkan" items={hasil.surplusSisa} />

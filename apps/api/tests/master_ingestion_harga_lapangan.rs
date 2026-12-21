@@ -76,7 +76,7 @@ async fn master_direct_admin_route_enforces_admin_sistem_role_and_body_limits() 
         .method("POST")
         .uri("/admin/v1/master/langsung/komoditas")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from("{}"))
+        .body(Body::from(r#"{"kode":"UJI-1","nama":"Uji","kategori":"Uji","satuan":"kg","harga_acuan":1000,"shelf_life_hari":7}"#))
         .unwrap();
     req.extensions_mut().insert(Principal {
         user_id: "u-admin".into(),

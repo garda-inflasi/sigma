@@ -20,6 +20,7 @@ import {
   labelModelForecast,
   labelSatuanKontribusi,
   labelTargetMl,
+  namaKomoditasMl,
   narasiJujur,
   ringkasBlokModel,
   ringkasModelSiklus,
@@ -28,6 +29,15 @@ import {
   tanggalBisnis,
   waktuWib,
 } from "./label";
+
+describe("namaKomoditasMl", () => {
+  it("master, lalu nama sumber PIHPS, lalu cadangan, lalu kode", () => {
+    assert.equal(namaKomoditasMl("CBM-KRT"), "Cabai merah keriting");
+    assert.equal(namaKomoditasMl("CBM-BSR"), "Cabai merah besar");
+    assert.equal(namaKomoditasMl("XYZ", "Nama cadangan"), "Nama cadangan");
+    assert.equal(namaKomoditasMl("XYZ"), "XYZ");
+  });
+});
 
 describe("label target", () => {
   it("INDEKS_PANGAN selalu indeks harga pangan, tidak pernah inflasi", () => {
@@ -225,10 +235,11 @@ describe("keadaanBlok: angka hanya bila tersedia", () => {
     const salah = toLampiranMl(PREDIKSI_SIKLUS_SALAH);
     assert.equal(keadaanBlok(salah, salah.forecastRingkas).jenis, "siklus");
 
-    // Tanpa Mongo, mode staging, atau tanpa izin: bagian ML disembunyikan rapi.
+    // Penyimpanan ML mati, mode staging, atau tanpa izin: bagian ML disembunyikan rapi.
     for (const alasan of [
       "TIDAK_DIKONFIGURASI",
-      "MONGO_TIDAK_TERSEDIA",
+      "PENYIMPANAN_TIDAK_TERSEDIA",
+      "PENYIMPANAN_LAMBAT",
       "MODE_STAGING",
     ]) {
       assert.equal(

@@ -8,7 +8,6 @@ use crawler::adapters::bapanas::parse_bapanas_panel;
 use crawler::adapters::bmkg::parse_bmkg_forecast;
 use crawler::adapters::bps::{decode_bps_table_token, parse_bps_payload, strip_bps_key};
 use crawler::adapters::bps_html_table::parse_html_table_records;
-use crawler::adapters::djpk::parse_djpk_apbd_payload;
 use crawler::adapters::open_meteo::parse_open_meteo_archive;
 use crawler::adapters::pihps::parse_pihps_grid;
 use crawler::storage::Zone1ParquetWriter;
@@ -66,6 +65,19 @@ fn bmkg_fixture_aggregates_only_complete_days() {
 }
 
 #[test]
+fn bmkg_current_endpoint_parses_and_reports_missing_rainfall() {
+    // Captured from https://www.bmkg.go.id/publik/cuaca/11.71.01.2001, the 301 target of the old API.
+    let payload = fixture_json("bmkg_publik_cuaca_banda_aceh.json");
+    let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
+    let parsed = parse_bmkg_forecast(&payload, "11.71.01.2001", "1171", day, "https://www.bmkg.go.id")
+        .expect("parse");
+    // Two complete days x (temperature, humidity); the endpoint no longer sends `tp` (rainfall).
+    assert_eq!(parsed.points.len(), 4);
+    assert!(parsed.points.iter().all(|p| p.series.indicator != "curah_hujan_harian"));
+    assert_eq!(parsed.rejected_counts.get("curah_hujan_tidak_disediakan"), Some(&2));
+}
+
+#[test]
 fn open_meteo_fixture_filters_null_and_negative_rain() {
     let payload = fixture_json("open_meteo_arsip_format_dokumentasi.json");
     let reg = regency_by_code("1171").expect("1171");
@@ -91,24 +103,20 @@ fn bps_fixture_parses_and_filters_unknown_region() {
 }
 
 #[test]
-fn bapanas_djpk_and_bps_html_table_parsers_work() {
+fn bapanas_and_bps_html_table_parsers_work() {
     let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
     let bp = json!({
         "data": [
             {"name": "Beras Premium", "kabupaten_kode": "1171", "today": "16.000", "date": "2026-12-21"},
-            {"name": "Unknown", "today": "1000"}
+            {"name": "Unknown", "today": "1000"},
+            {"name": "Beras Medium", "today": 14000},
+            {"name": "Beras Medium", "today": 14000, "city_name": "Kota Medan"}
         ]
     });
-    let bp_out = parse_bapanas_panel(&bp, day, "https://panelharga.badanpangan.go.id", "1171").expect("parse");
-    assert_eq!(bp_out.points.len(), 1);
+    let bp_out = parse_bapanas_panel(&bp, day, "https://panelharga.badanpangan.go.id", "11").expect("parse");
+    assert_eq!(bp_out.points.len(), 2, "wilayah di luar Aceh ditolak");
+    assert_eq!(bp_out.points[1].series.regency_code.as_deref(), Some("11"), "tanpa wilayah = rata-rata provinsi");
     assert_eq!(bp_out.points[0].series.commodity_code.as_deref(), Some("BRS-PRE"));
-
-    let djpk = json!({
-        "data": [{"uraian": "Belanja Pegawai", "realisasi": "1.500.000,50"}]
-    });
-    let djpk_out = parse_djpk_apbd_payload(&djpk, 2025, "01", "09", "https://djpk.kemenkeu.go.id").expect("parse");
-    assert_eq!(djpk_out.points.len(), 1);
-    assert_eq!(djpk_out.points[0].series.regency_code.as_deref(), Some("1171"));
 
     let html = r#"<table><thead><tr><th rowspan="2">Wilayah</th><th colspan="2">2025</th></tr><tr><th>Januari</th><th>Februari</th></tr></thead><tbody><tr><td>Kota Banda Aceh</td><td>117,80</td><td>-</td></tr><tr><td>Jakarta Selatan</td><td>110,00</td><td>111,00</td></tr></tbody></table>"#;
     let (recs, total) = parse_html_table_records(html, &BPS_70_TABLES[0], "2026-12-21T00:00:00Z", Some(2025)).expect("html");

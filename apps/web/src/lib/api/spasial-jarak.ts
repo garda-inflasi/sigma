@@ -36,8 +36,8 @@ export interface FasilitasTerdekat {
   jarak_jalan_km: number;
   estimasi_menit_tempuh?: number;
   menit_tempuh?: number;
-  kapasitas_ton?: number;
-  status?: string;
+  kapasitas_ton?: number | null;
+  status?: string | null;
 }
 
 export type JenisGangguanJalan =
@@ -55,16 +55,16 @@ export interface GangguanJalanItem {
   judul: string;
   jenis: JenisGangguanJalan;
   tingkat: TingkatGangguanJalan;
-  kabupaten_kode?: string;
-  kabupaten_nama?: string;
+  kabupaten_kode?: string | null;
+  kabupaten_nama?: string | null;
   ruas_jalan: string;
   lat: number;
   lng: number;
   radius_m: number;
   keterangan: string;
   aktif: boolean;
-  mulai?: string;
-  perkiraan_selesai?: string;
+  mulai?: string | null;
+  perkiraan_selesai?: string | null;
 }
 
 export interface CreateGangguanInput {
@@ -108,29 +108,111 @@ export interface OpsiRuteJalan {
   terdampak_gangguan: boolean;
   selisih_km?: number;
   selisih_menit?: number;
+  /** Gangguan yang mengenai jalur ini. */
+  alasan?: string;
   geometry: GeoJSONLineString;
 }
 
+/** Data lintas kapal pada satu ruas laut. */
+export interface PenyeberanganRute {
+  kode: string;
+  nama_kapal: string;
+  jenis_kapal: "RORO" | "KMP" | "PERINTIS";
+  waktu_tunggu_menit: number;
+  waktu_bongkar_muat_menit: number;
+  /** Keberangkatan per arah per hari; di bawah 1 berarti beberapa kali seminggu. */
+  frekuensi_harian: number;
+  /** Rata-rata jeda antarkeberangkatan; tidak termasuk dalam waktu tempuh. */
+  jeda_jadwal_jam: number;
+  /** Nama kolom yang berupa perkiraan, bukan angka terbitan resmi. */
+  kolom_estimasi: string[];
+  /** URL sumber data. */
+  sumber: string;
+  keterangan: string;
+}
+
+/** Satu ruas perjalanan, urut dari asal ke tujuan. */
+export interface SegmenRute {
+  urutan: number;
+  moda: "DARAT" | "LAUT";
+  dari: string;
+  ke: string;
+  jarak_km: number;
+  durasi_menit: number;
+  /** VALHALLA_OSM, ESTIMASI_HAVERSINE, atau DATA_PENYEBERANGAN. */
+  sumber: string;
+  ringkasan: string;
+  dialihkan: boolean;
+  /** Ruas tertutup dan tidak punya jalan lain. */
+  terblokir: boolean;
+  penyeberangan?: PenyeberanganRute;
+  geometry: GeoJSONLineString;
+}
+
+export interface RincianWaktu {
+  darat_asal_menit: number;
+  tunggu_menit: number;
+  layar_menit: number;
+  bongkar_muat_menit: number;
+  /** Darat di antara dua pelayaran. */
+  darat_antara_menit: number;
+  darat_tujuan_menit: number;
+  total_menit: number;
+}
+
+export type StatusAlternatif =
+  | "TIDAK_PERLU"
+  | "TERSEDIA"
+  | "TIDAK_ADA"
+  | "GAGAL_DIHITUNG";
+
+export type StatusMesinRute =
+  | "TERHUBUNG"
+  | "TIDAK_AKTIF"
+  | "TIDAK_MERESPONS"
+  | "TANPA_RUTE";
+
+/** `GET /v1/spasial/jarak`; server mengirim null untuk nilai yang tidak ada. */
 export interface JarakSpasialResult {
-  asal_kode?: string;
-  tujuan_kode?: string;
+  asal_kode?: string | null;
+  asal_nama?: string | null;
+  tujuan_kode?: string | null;
+  tujuan_nama?: string | null;
   asal_lat: number;
   asal_lng: number;
-  tujuan_lat?: number;
-  tujuan_lng?: number;
+  tujuan_lat?: number | null;
+  tujuan_lng?: number | null;
   faktor_jalan: number;
-  jarak_lurus_km?: number;
-  jarak_jalan_km?: number;
-  jam_tempuh?: number;
-  estimasi_menit_tempuh?: number;
-  menit_tempuh?: number;
-  risiko_food_loss?: "RENDAH" | "SEDANG" | "TINGGI";
-  sumber_rute?: string;
-  profil_kendaraan?: string;
+  jarak_lurus_km?: number | null;
+  jarak_jalan_km?: number | null;
+  jam_tempuh?: number | null;
+  estimasi_menit_tempuh?: number | null;
+  menit_tempuh?: number | null;
+  risiko_food_loss?: "RENDAH" | "SEDANG" | "TINGGI" | null;
+  /** MULTIMODA: beda pulau, sebagian perjalanan memakai kapal. */
+  moda?: "DARAT" | "MULTIMODA" | null;
+  sumber_rute?: string | null;
+  status_mesin?: StatusMesinRute | null;
+  /** Kalimat tentang asal angka, terutama bila hanya perkiraan. */
+  keterangan_sumber?: string | null;
+  profil_kendaraan?: string | null;
   jalur_utama_diblokir?: boolean;
+  /** Jalur yang dapat dipakai, terbaik dulu; kosong bila jalur utama tertutup tanpa pengganti. */
   rute?: OpsiRuteJalan[];
+  /** Jalur tercepat bila semua jalan terbuka. */
+  rute_utama?: OpsiRuteJalan | null;
   rute_diblokir?: OpsiRuteJalan | null;
+  rute_terdampak?: OpsiRuteJalan | null;
+  rute_alternatif?: OpsiRuteJalan | null;
+  status_alternatif?: StatusAlternatif | null;
+  pesan_alternatif?: string | null;
+  alasan_dampak?: string | null;
+  delta_km?: number | null;
+  delta_menit?: number | null;
   gangguan_terkait?: GangguanJalanItem[];
+  /** Ruas jalur terbaik (`rute[0]`). */
+  segmen?: SegmenRute[];
+  rincian_waktu?: RincianWaktu | null;
   pasar_terdekat: FasilitasTerdekat[];
   cold_storage_terdekat: FasilitasTerdekat[];
 }
@@ -291,6 +373,229 @@ function titikDekatSegmenMock(
   return minKm * 1000;
 }
 
+type TitikMock = { lat: number; lng: number };
+
+/** Lintas kapal untuk mode simulasi; angkanya sama dengan tabel `rute_penyeberangan`. */
+const MOCK_LINTAS = [
+  {
+    pulau: (t: TitikMock) => t.lat > 5.77 && t.lng > 95.15,
+    kode: "ULEE-LHEUE--BALOHAN",
+    daratan: { nama: "Pelabuhan Ulee Lheue, Banda Aceh", lat: 5.5648, lng: 95.2945 },
+    seberang: { nama: "Pelabuhan Balohan, Sabang", lat: 5.82646, lng: 95.34741 },
+    km: 33.3,
+    layar: 120,
+    frekuensi: 4,
+    kapal: "KMP BRR, KMP Aceh Hebat 2",
+    jenis: "RORO" as const,
+  },
+  {
+    pulau: (t: TitikMock) => t.lat < 2.95 && t.lng < 96.6,
+    kode: "LABUHAN-HAJI--SINABANG",
+    daratan: { nama: "Pelabuhan Labuhan Haji, Aceh Selatan", lat: 3.54608, lng: 96.99909 },
+    seberang: { nama: "Pelabuhan Kolok, Sinabang", lat: 2.45605, lng: 96.4029 },
+    km: 148.2,
+    layar: 540,
+    frekuensi: 0.14,
+    kapal: "KMP Teluk Sinabang",
+    jenis: "KMP" as const,
+  },
+];
+
+const bulat1 = (v: number) => Math.round(v * 10) / 10;
+
+function ruasDaratMock(
+  a: TitikMock & { nama: string },
+  b: TitikMock & { nama: string },
+  faktor: number,
+  geser: number,
+): Omit<SegmenRute, "urutan"> {
+  const dLat = b.lat - a.lat;
+  const dLng = b.lng - a.lng;
+  const km = estimasiJalanKm(haversineKm(a.lat, a.lng, b.lat, b.lng), faktor);
+  return {
+    moda: "DARAT",
+    dari: a.nama,
+    ke: b.nama,
+    jarak_km: km,
+    durasi_menit: estimasiMenitTempuh(km),
+    sumber: "SIMULASI_JARINGAN_JALAN",
+    ringkasan: "Jalan Lintas Utama Aceh",
+    dialihkan: false,
+    terblokir: false,
+    geometry: {
+      type: "LineString",
+      coordinates: buatJejakMock(a.lat, a.lng, b.lat, b.lng, -dLng * geser, dLat * geser),
+    },
+  };
+}
+
+/** Perjalanan simulasi dari satu titik ke titik lain, lewat kapal bila berbeda pulau. */
+function segmenMock(asal: TitikMock, tujuan: TitikMock, faktor: number): SegmenRute[] {
+  const dari = MOCK_LINTAS.find((l) => l.pulau(asal));
+  const ke = MOCK_LINTAS.find((l) => l.pulau(tujuan));
+  const lintas = dari === ke ? [] : [dari && { l: dari, pulang: true }, ke && { l: ke, pulang: false }];
+  const hasil: Omit<SegmenRute, "urutan">[] = [];
+  let posisi = { nama: "Titik asal", ...asal };
+  for (const x of lintas) {
+    if (!x) continue;
+    const { l, pulang } = x;
+    const [naik, turun] = pulang ? [l.seberang, l.daratan] : [l.daratan, l.seberang];
+    hasil.push(ruasDaratMock(posisi, naik, faktor, 0.08), {
+      moda: "LAUT",
+      dari: naik.nama,
+      ke: turun.nama,
+      jarak_km: l.km,
+      durasi_menit: l.layar,
+      sumber: "DATA_PENYEBERANGAN",
+      ringkasan: l.kapal,
+      dialihkan: false,
+      terblokir: false,
+      penyeberangan: {
+        kode: l.kode,
+        nama_kapal: l.kapal,
+        jenis_kapal: l.jenis,
+        waktu_tunggu_menit: 60,
+        waktu_bongkar_muat_menit: 60,
+        frekuensi_harian: l.frekuensi,
+        jeda_jadwal_jam: bulat1(24 / l.frekuensi),
+        kolom_estimasi: ["waktu_tunggu_pelabuhan_menit", "waktu_bongkar_muat_menit"],
+        sumber: "https://jdih.acehprov.go.id/dih/view/44da31d2-e367-4ce1-a457-9919809ad04d",
+        keterangan: "Waktu tunggu dan bongkar muat adalah asumsi perencanaan.",
+      },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [naik.lng, naik.lat],
+          [turun.lng, turun.lat],
+        ],
+      },
+    });
+    posisi = turun;
+  }
+  hasil.push(ruasDaratMock(posisi, { nama: "Titik tujuan", ...tujuan }, faktor, 0.08));
+  return hasil.map((s, i) => ({ ...s, urutan: i + 1 }));
+}
+
+function rincianMock(segmen: SegmenRute[]): RincianWaktu {
+  const darat = segmen.filter((s) => s.moda === "DARAT").map((s) => s.durasi_menit);
+  const laut = segmen.filter((s) => s.moda === "LAUT");
+  const jumlah = (v: number[]) => v.reduce((a, b) => a + b, 0);
+  const r = {
+    darat_asal_menit: darat[0] ?? 0,
+    tunggu_menit: laut.length * 60,
+    layar_menit: jumlah(laut.map((s) => s.durasi_menit)),
+    bongkar_muat_menit: laut.length * 60,
+    darat_antara_menit: jumlah(darat.slice(1, -1)),
+    darat_tujuan_menit: darat.length > 1 ? darat[darat.length - 1] : 0,
+  };
+  return { ...r, total_menit: jumlah(Object.values(r)) };
+}
+
+/** Rute simulasi: jalur utama dan alternatif, atau pengalihan bila gangguan aktif menutup jalur utama. */
+function hitungJarakMock(
+  asal: TitikMock,
+  tujuan: TitikMock,
+  faktor: number,
+): Partial<JarakSpasialResult> {
+  const segmen = segmenMock(asal, tujuan, faktor);
+  const multimoda = segmen.length > 1;
+  const rincian = rincianMock(segmen);
+  const opsi = (
+    tipe: OpsiRuteJalan["tipe"],
+    ruas: SegmenRute[],
+    menit: number,
+    ringkasan: string,
+  ): OpsiRuteJalan => ({
+    tipe,
+    ringkasan_jalan: ringkasan,
+    jarak_km: bulat1(ruas.reduce((a, s) => a + s.jarak_km, 0)),
+    durasi_menit: menit,
+    risiko_food_loss: risikoFoodLossDariMenit(menit),
+    terdampak_gangguan: false,
+    geometry: {
+      type: "LineString",
+      coordinates: ruas.flatMap((s) => s.geometry.coordinates),
+    },
+  });
+
+  const utama = opsi(
+    "Jalur Utama",
+    segmen,
+    rincian.total_menit,
+    multimoda ? "Darat dan kapal penyeberangan" : "Jalan Lintas Utama Aceh",
+  );
+  const kena = MOCK_GANGGUAN_STORE.filter(
+    (g) =>
+      g.aktif &&
+      segmen.some(
+        (s) =>
+          s.moda === "DARAT" &&
+          titikDekatSegmenMock(g.lat, g.lng, s.geometry.coordinates) <= Math.max(g.radius_m, 1500),
+      ),
+  );
+  const diblokir = kena.some((g) => g.tingkat === "TUTUP_TOTAL");
+  const alasan = kena.length
+    ? kena.map((g) => `${g.judul}${g.ruas_jalan ? ` di ${g.ruas_jalan}` : ""}`).join("; ")
+    : null;
+
+  // Jalan lain dibuat dengan membelokkan ruas darat ke sisi sebaliknya dan memanjangkannya.
+  const ruasLain = segmen.map((s) => {
+    if (s.moda === "LAUT") return s;
+    const [a, b] = [s.geometry.coordinates[0], s.geometry.coordinates[3]];
+    const km = bulat1(s.jarak_km * 1.16);
+    const dLat = b[1] - a[1];
+    const dLng = b[0] - a[0];
+    return {
+      ...s,
+      jarak_km: km,
+      durasi_menit: Math.max(s.durasi_menit + 8, Math.round(s.durasi_menit * 1.18)),
+      ringkasan: "Koridor Penghubung Kabupaten",
+      dialihkan: diblokir,
+      geometry: {
+        type: "LineString" as const,
+        coordinates: buatJejakMock(a[1], a[0], b[1], b[0], dLng * 0.18, -dLat * 0.18),
+      },
+    };
+  });
+  const rincianLain = rincianMock(ruasLain);
+  const lain = opsi(
+    diblokir ? "Jalur Pengalihan" : "Jalur Alternatif",
+    ruasLain,
+    rincianLain.total_menit,
+    "Koridor Penghubung Kabupaten",
+  );
+  lain.selisih_km = bulat1(lain.jarak_km - utama.jarak_km);
+  lain.selisih_menit = lain.durasi_menit - utama.durasi_menit;
+  if (alasan) {
+    utama.alasan = alasan;
+    utama.terdampak_gangguan = true;
+  }
+
+  const terdampak: OpsiRuteJalan | null = diblokir ? { ...utama, tipe: "Jalur Terdampak" } : null;
+  const rute = diblokir ? [lain] : multimoda ? [utama] : [utama, lain];
+  return {
+    jarak_jalan_km: rute[0].jarak_km,
+    jam_tempuh: bulat1(rute[0].durasi_menit / 60),
+    estimasi_menit_tempuh: rute[0].durasi_menit,
+    menit_tempuh: rute[0].durasi_menit,
+    risiko_food_loss: rute[0].risiko_food_loss,
+    moda: multimoda ? "MULTIMODA" : "DARAT",
+    jalur_utama_diblokir: diblokir,
+    rute,
+    rute_utama: utama,
+    rute_diblokir: terdampak,
+    rute_terdampak: terdampak,
+    rute_alternatif: diblokir ? lain : null,
+    status_alternatif: diblokir ? "TERSEDIA" : "TIDAK_PERLU",
+    alasan_dampak: alasan,
+    delta_km: diblokir ? lain.selisih_km : null,
+    delta_menit: diblokir ? lain.selisih_menit : null,
+    gangguan_terkait: kena,
+    segmen: diblokir ? ruasLain : segmen,
+    rincian_waktu: diblokir ? rincianLain : rincian,
+  };
+}
+
 export async function hitungJarakSpasial(params: {
   asalKode?: string;
   tujuanKode?: string;
@@ -304,123 +609,33 @@ export async function hitungJarakSpasial(params: {
   const faktor = params.faktorJalan ?? 1.28;
   const profil = params.profil ?? "truck";
   if (MODE_MOCK) {
-    const hasDest =
-      typeof params.tujuanLat === "number" && typeof params.tujuanLng === "number";
-    const lurus = hasDest
-      ? Math.round(
-          haversineKm(
-            params.asalLat,
-            params.asalLng,
-            params.tujuanLat!,
-            params.tujuanLng!,
-          ) * 10,
-        ) / 10
-      : undefined;
-    const jalan = lurus !== undefined ? estimasiJalanKm(lurus, faktor) : undefined;
-    const menit = jalan !== undefined ? estimasiMenitTempuh(jalan) : undefined;
-    const dLat = hasDest ? params.tujuanLat! - params.asalLat : 0;
-    const dLng = hasDest ? params.tujuanLng! - params.asalLng : 0;
-    const span = Math.max(Math.hypot(dLat, dLng), 0.04);
-
-    let rute: OpsiRuteJalan[] | undefined;
-    let ruteDiblokir: OpsiRuteJalan | null = null;
-    let diblokir = false;
-    let gangguanTerkait: GangguanJalanItem[] = [];
-
-    if (hasDest && jalan !== undefined && menit !== undefined) {
-      const utamaCoords = buatJejakMock(
-        params.asalLat,
-        params.asalLng,
-        params.tujuanLat!,
-        params.tujuanLng!,
-        -dLng * 0.08,
-        dLat * 0.08,
-      );
-      const altCoords = buatJejakMock(
-        params.asalLat,
-        params.asalLng,
-        params.tujuanLat!,
-        params.tujuanLng!,
-        dLng * 0.14 + span * 0.04,
-        -dLat * 0.14 - span * 0.04,
-      );
-      const altKm = Math.round(jalan * 1.16 * 10) / 10;
-      const altMenit = Math.max(menit + 8, Math.round(menit * 1.18));
-
-      const utamaOpt: OpsiRuteJalan = {
-        tipe: "Jalur Utama",
-        ringkasan_jalan: "Jalan Lintas Utama Aceh",
-        jarak_km: jalan,
-        durasi_menit: menit,
-        risiko_food_loss: risikoFoodLossDariMenit(menit),
-        terdampak_gangguan: false,
-        geometry: { type: "LineString", coordinates: utamaCoords },
-      };
-      const altOpt: OpsiRuteJalan = {
-        tipe: "Jalur Alternatif",
-        ringkasan_jalan: "Koridor Penghubung Kabupaten",
-        jarak_km: altKm,
-        durasi_menit: altMenit,
-        risiko_food_loss: risikoFoodLossDariMenit(altMenit),
-        terdampak_gangguan: false,
-        geometry: { type: "LineString", coordinates: altCoords },
-      };
-
-      const aktif = MOCK_GANGGUAN_STORE.filter((g) => g.aktif);
-      const kenaUtama = aktif.filter(
-        (g) => titikDekatSegmenMock(g.lat, g.lng, utamaCoords) <= Math.max(g.radius_m, 1500),
-      );
-      const tutupTotal = kenaUtama.filter((g) => g.tingkat === "TUTUP_TOTAL");
-      if (tutupTotal.length > 0) {
-        diblokir = true;
-        gangguanTerkait = kenaUtama;
-        ruteDiblokir = { ...utamaOpt, tipe: "Jalur Terdampak", terdampak_gangguan: true };
-        rute = [
-          {
-            ...altOpt,
-            tipe: "Jalur Pengalihan",
-            selisih_km: Math.round((altKm - jalan) * 10) / 10,
-            selisih_menit: altMenit - menit,
-          },
-        ];
-      } else {
-        if (kenaUtama.length > 0) {
-          utamaOpt.terdampak_gangguan = true;
-          gangguanTerkait = kenaUtama;
-        }
-        rute = [utamaOpt, altOpt];
-      }
-    }
-
-    const utama = rute?.[0];
+    const { asalLat, asalLng, tujuanLat, tujuanLng } = params;
+    const adaTujuan = typeof tujuanLat === "number" && typeof tujuanLng === "number";
     return mockDelay(
       {
         asal_kode: params.asalKode,
         tujuan_kode: params.tujuanKode,
-        asal_lat: params.asalLat,
-        asal_lng: params.asalLng,
-        tujuan_lat: params.tujuanLat,
-        tujuan_lng: params.tujuanLng,
+        asal_lat: asalLat,
+        asal_lng: asalLng,
+        tujuan_lat: tujuanLat,
+        tujuan_lng: tujuanLng,
         faktor_jalan: faktor,
-        jarak_lurus_km: lurus,
-        jarak_jalan_km: utama?.jarak_km ?? jalan,
-        jam_tempuh:
-          (utama?.durasi_menit ?? menit) !== undefined
-            ? Math.round(((utama?.durasi_menit ?? menit)! / 60) * 10) / 10
-            : undefined,
-        estimasi_menit_tempuh: utama?.durasi_menit ?? menit,
-        menit_tempuh: utama?.durasi_menit ?? menit,
-        risiko_food_loss:
-          utama?.risiko_food_loss ??
-          (menit !== undefined ? risikoFoodLossDariMenit(menit) : undefined),
+        jarak_lurus_km: adaTujuan
+          ? bulat1(haversineKm(asalLat, asalLng, tujuanLat, tujuanLng))
+          : null,
         sumber_rute: "SIMULASI_JARINGAN_JALAN",
+        status_mesin: "TIDAK_AKTIF",
+        keterangan_sumber: "Data simulasi untuk mode tanpa server; bukan jalan sebenarnya.",
         profil_kendaraan: profil,
-        jalur_utama_diblokir: diblokir,
-        rute,
-        rute_diblokir: ruteDiblokir,
-        gangguan_terkait: gangguanTerkait,
         pasar_terdekat: [],
         cold_storage_terdekat: [],
+        ...(adaTujuan
+          ? hitungJarakMock(
+              { lat: asalLat, lng: asalLng },
+              { lat: tujuanLat, lng: tujuanLng },
+              faktor,
+            )
+          : {}),
       },
       60,
       140,

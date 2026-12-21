@@ -34,7 +34,10 @@ afterEach(() => {
 
 // Timer happy-dom/Radix/Sonner yang tersisa menahan proses Node hidup sesudah tes selesai; menutup window
 // membatalkan semuanya supaya `node --test` keluar sendiri.
+// Jeda singkat lebih dulu: di mesin yang sibuk, timer penutup dialog Radix menyala sesudah window dilepas dan
+// menggagalkan berkas dengan "window is not defined".
 after(async () => {
+  await new Promise((selesai) => setTimeout(selesai, 50));
   await GlobalRegistrator.unregister();
 });
 

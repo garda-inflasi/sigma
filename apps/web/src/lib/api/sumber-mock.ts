@@ -10,5 +10,6 @@ export function mockSumberDetail(s: SumberData): SumberDetailData {
     robotsTxtPatuh: true,
     atribusi: `Sumber: ${s.penyedia}`,
     urlDasar: null,
+    dataset: [],
   };
 }

@@ -1,6 +1,8 @@
 //! Pure Early Warning System (EWS) bounded context: deterministic threshold rule engine,
 //! alert lifecycle transitions, outbox event contract (`intervensi`/`siklus`), and SSE scope filter.
 
+pub mod mesin;
+
 use chrono::{DateTime, Utc};
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};

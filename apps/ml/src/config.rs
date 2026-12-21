@@ -1,7 +1,7 @@
 //! Typed runtime configuration for `apps/mlv2` with `SecretString` anti-leak protection.
 //!
 //! Stack: PostgreSQL + Redis/Valkey + S3/MinIO (Cloudflare R2 compatible; single-bucket prefixes).
-//! No MongoDB and no `pgvector` configuration.
+//! No `pgvector` configuration.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -57,6 +57,8 @@ pub struct S3Config {
     pub secure: bool,
     pub access_key_id: SecretString,
     pub secret_access_key: SecretString,
+    /// `dev` | `staging` | `prod`, for logs.
+    pub deploy_env: &'static str,
     pub bucket_raw: String,
     pub bucket_silver: String,
     pub bucket_gold: String,
@@ -127,14 +129,16 @@ impl MlConfig {
 
         let redis_url = get_opt("REDIS_URL").unwrap_or_default();
 
-        let s3_endpoint = get_opt("S3_ENDPOINT").unwrap_or_default();
-        let s3_region = get_opt("S3_REGION").unwrap_or_else(|| "auto".into());
+        let s3 = kernel::S3Env::resolve(|key| env.get(key).cloned()).map_err(|e| e.to_string())?;
+        let deploy_env = s3.env_label();
+        let s3_endpoint = s3.endpoint;
+        let s3_region = s3.region;
         let s3_secure = s3_endpoint.starts_with("https://");
 
-        let access_key = get_opt("S3_ACCESS_KEY_ID").unwrap_or_default();
-        let secret_key = get_opt("S3_SECRET_ACCESS_KEY").unwrap_or_default();
+        let access_key = s3.access_key_id.expose().to_string();
+        let secret_key = s3.secret_access_key.expose().to_string();
 
-        let default_bucket = get_opt("S3_BUCKET");
+        let default_bucket = Some(s3.bucket).filter(|b| !b.is_empty());
         let bucket_raw = default_bucket
             .clone()
             .unwrap_or_else(|| "data-raw".into());
@@ -173,11 +177,15 @@ impl MlConfig {
                 secure: s3_secure,
                 access_key_id: SecretString::new(access_key),
                 secret_access_key: SecretString::new(secret_key),
+                deploy_env,
                 bucket_raw,
                 bucket_silver,
                 bucket_gold,
                 bucket_models,
-                prefix_raw: S3_PREFIX_RAW.into(),
+                prefix_raw: get_opt("S3_RAW_PREFIX")
+                    .map(|p| p.trim_matches('/').to_string())
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| S3_PREFIX_RAW.into()),
                 prefix_silver: S3_PREFIX_SILVER.into(),
                 prefix_gold_delta: S3_PREFIX_GOLD_DELTA.into(),
                 prefix_gold_snapshots: S3_PREFIX_GOLD_SNAPSHOTS.into(),

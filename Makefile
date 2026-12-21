@@ -119,10 +119,10 @@ gen-module: ## Generate a new module scaffold: make gen-module name=<module>
 	@if [ -z "$(name)" ]; then echo "Usage: make gen-module name=<module>"; exit 1; fi
 	@bash scripts/gen-module.sh $(name)
 
-# Migrasi dijalankan cmd/migrate (library goose), program yang sama dengan service
-# `migrate` di Docker; tidak perlu memasang CLI goose.
-db/migrate: ## Terapkan migrasi database
-	cd apps/api && MIGRATIONS_DIR=../../db/migrations go run ./cmd/migrate up
+# Migrasi dijalankan `api migrate` dari image api, sama seperti saat deploy. Pakai akun pemilik basis data:
+# akun aplikasi (DB_APP_USER) tidak berhak mengubah skema.
+db/migrate: ## Terapkan migrasi database ke garda-postgres lokal
+	@bash scripts/db/migrate-local.sh
 
 db/migrate/down: ## Batalkan satu migrasi terakhir
 	cd apps/api && MIGRATIONS_DIR=../../db/migrations go run ./cmd/migrate down

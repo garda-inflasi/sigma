@@ -6,7 +6,8 @@ pub mod ports;
 pub mod service;
 
 pub use domain::{
-    AturanSiklus, EvaluationOutcome, KodeSiklus, SinyalSiklus, evaluate_cycle,
+    Alasan, AturanSiklus, HasilAturan, Indikator, Keputusan, KodeSiklus, PemicuAlasan, SiklusAktif, format_angka,
+    putuskan,
 };
-pub use ports::{MlFreshnessSnapshot, MlTriggerPort, SiklusRepository};
+pub use ports::{MlFreshnessSnapshot, MlTriggerPort};
 pub use service::SiklusService;

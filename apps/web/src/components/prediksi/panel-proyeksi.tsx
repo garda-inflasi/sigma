@@ -27,6 +27,7 @@ import { Istilah } from "@/components/garda/istilah";
 import { MetaGrid, MetaItem } from "@/components/garda/inspector";
 import { SpringButton } from "@/components/garda/spring-button";
 import { StatusBadge } from "@/components/garda/status-badge";
+import { teksPersen, teksRupiah } from "@/lib/api/prediksi";
 import { useCan } from "@/lib/auth/session-context";
 import type { ProyeksiXai } from "@/lib/data/types";
 import { garda } from "@/lib/design/tokens";
@@ -34,6 +35,73 @@ import { formatPersen, formatRupiah, formatTanggal } from "@/lib/format";
 import { ease } from "@/lib/motion/presets";
 import { useUnduhProyeksi } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
+
+/** Kalimat arah harga; tanpa harga terakhir hanya nilai proyeksinya yang disebut. */
+export function ArahProyeksi({
+  nama,
+  pct,
+  akhir,
+}: {
+  nama: string;
+  pct: number | null;
+  akhir: number | undefined;
+}) {
+  if (pct === null)
+    return (
+      <>
+        {nama} diproyeksi{" "}
+        <span className="num">{teksRupiah(akhir ?? null)}</span>
+      </>
+    );
+  if (pct === 0) return <>{nama} diproyeksi tetap</>;
+  return (
+    <>
+      {nama} diproyeksi {pct > 0 ? "naik" : "turun"}{" "}
+      <span
+        className={cn(
+          "num",
+          pct > 0
+            ? "text-defisit-ink dark:text-rose-300"
+            : "text-surplus-ink dark:text-blue-300",
+        )}
+      >
+        {formatPersen(Math.abs(pct))}
+      </span>
+    </>
+  );
+}
+
+/** Rentang keyakinan terhadap harga kini, atau alasan rentang itu tidak bisa dihitung. */
+export function RentangProyeksi({
+  interval,
+  hargaKini,
+}: Pick<ProyeksiXai, "interval" | "hargaKini">) {
+  if (hargaKini === null)
+    return (
+      <>
+        Harga terakhir belum tercatat, jadi perubahannya belum dapat dihitung.
+      </>
+    );
+  return (
+    <>
+      {interval && (
+        <>
+          Rentang keyakinan 80%:{" "}
+          <span className="num">
+            {formatPersen(interval[0], { signed: true })}
+          </span>{" "}
+          hingga{" "}
+          <span className="num">
+            {formatPersen(interval[1], { signed: true })}
+          </span>
+          ,{" "}
+        </>
+      )}
+      {interval ? "dari" : "Dari"} harga kini{" "}
+      <span className="num">{formatRupiah(hargaKini)}</span>/kg
+    </>
+  );
+}
 
 /** Grafik proyeksi utama dengan pita ketidakpastian dan aksi tindak lanjut (human-in-the-loop). */
 export function PanelProyeksi({
@@ -48,7 +116,9 @@ export function PanelProyeksi({
   aksiModel?: ReactNode;
   catatan?: string | null;
 }) {
-  const naik = data.perubahanPct >= 0;
+  const pct = data.perubahanPct;
+  const naik = (pct ?? 0) >= 0;
+  const akhir = data.seri.findLast((s) => s.proyeksi !== undefined)?.proyeksi;
   const warna = naik ? garda.status.defisit.base : garda.status.surplus.base;
   // Titik proyeksi berjarak mingguan: sumbu waktu menjaga 14 hari ke depan tampil sesuai skalanya.
   const seri = useMemo(
@@ -73,30 +143,14 @@ export function PanelProyeksi({
     >
       <div className="shrink-0">
         <p className="font-display text-display-sm leading-snug font-semibold text-navy-900 dark:text-white">
-          {data.nama} diproyeksi {naik ? "naik" : "turun"}{" "}
-          <span
-            className={cn(
-              "num",
-              naik
-                ? "text-defisit-ink dark:text-rose-300"
-                : "text-surplus-ink dark:text-blue-300",
-            )}
-          >
-            {formatPersen(Math.abs(data.perubahanPct))}
-          </span>{" "}
-          dalam {data.horizonHari} hari
+          <ArahProyeksi nama={data.nama} pct={pct} akhir={akhir} /> dalam{" "}
+          {data.horizonHari} hari
         </p>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
-          Rentang keyakinan 80%:{" "}
-          <span className="num">
-            {formatPersen(data.interval[0], { signed: true })}
-          </span>{" "}
-          hingga{" "}
-          <span className="num">
-            {formatPersen(data.interval[1], { signed: true })}
-          </span>
-          , dari harga kini{" "}
-          <span className="num">{formatRupiah(data.hargaKini)}</span>/kg
+          <RentangProyeksi
+            interval={data.interval}
+            hargaKini={data.hargaKini}
+          />
         </p>
       </div>
 
@@ -287,6 +341,11 @@ export function PanelPenjelasan({ data }: { data: ProyeksiXai }) {
       <div className="space-y-4">
         <p className="text-[13px] leading-relaxed">{data.narasi}</p>
 
+        {data.faktor.length === 0 && (
+          <p className="text-[13px] text-muted-foreground">
+            Model ini tidak menghasilkan rincian faktor.
+          </p>
+        )}
         <ul aria-label="Faktor proyeksi" className="space-y-3">
           {data.faktor.map((f, i) => {
             const naik = f.kontribusi >= 0;
@@ -358,7 +417,7 @@ export function PanelPenjelasan({ data }: { data: ProyeksiXai }) {
             </MetaItem>
             <MetaItem label="Rata-rata meleset">
               <Istilah kunci="mape">
-                <span className="num">{formatPersen(data.model.mape)}</span>
+                <span className="num">{teksPersen(data.model.mape)}</span>
               </Istilah>
             </MetaItem>
             <MetaItem label="Dilatih ulang">

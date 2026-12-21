@@ -599,7 +599,7 @@ export function CrawlerPage() {
               title: "Belum ada catatan run crawler",
               description:
                 freshness.data?.alasan ??
-                "Jalankan worker crawler atau tekan tombol Crawl untuk mengisi koleksi crawl_runs di MongoDB ml_predictions.",
+                "Tekan tombol Crawl untuk mengambil data. Riwayatnya dicatat di PostgreSQL dan datanya disimpan di R2.",
             }}
           />
         ) : (
@@ -627,7 +627,7 @@ export function CrawlerPage() {
               title: "Belum ada riwayat siklus ML",
               description:
                 cycles.data?.alasan ??
-                "Picu ML pipeline setelah crawler selesai untuk menghasilkan siklus baru di MongoDB ml_predictions.",
+                "Picu ML pipeline setelah crawler selesai untuk menghasilkan siklus baru.",
             }}
           />
         )}

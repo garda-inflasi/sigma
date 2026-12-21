@@ -47,6 +47,27 @@ pub fn commodity_by_code(code: &str) -> Option<&'static CommoditySpec> {
     COMMODITIES.iter().find(|c| c.code == code)
 }
 
+/// Code of the same product in the application master table (`public.komoditas`).
+///
+/// `None` when the master has no such product. `MYK` is one of those: the sources quote packaged cooking oil
+/// here, the master `MYK` is bulk oil, and the two prices must not be mixed.
+pub fn master_commodity_code(crawler_code: &str) -> Option<&'static str> {
+    Some(match crawler_code {
+        "BRS-PRE" => "BRS-PRM",
+        "BRS-MED" => "BRS-MED",
+        "CBM-KRT" => "CBM-KRT",
+        "CBR-MRH" => "CBR-RWT",
+        "BWM" => "BWM",
+        "BWP" => "BWP",
+        "DGG-AYM" => "DAG-AYM",
+        "DGG-SPI" => "DAG-SPI",
+        "TLR-AYM" => "TLR",
+        "GLA" => "GLA",
+        "TMT" => "TMT",
+        _ => return None,
+    })
+}
+
 pub const REGENCIES: &[RegencySpec] = &[
     RegencySpec { code: "1101", name: "Kab. Simeulue", lat: 2.48, lon: 96.36 },
     RegencySpec { code: "1102", name: "Kab. Aceh Singkil", lat: 2.28, lon: 97.79 },
@@ -175,15 +196,15 @@ pub const BMKG_REGIONS: &[(&str, &str)] = &[
     ("11.07.16.2001", "1109"),
     ("11.11.13.2001", "1110"),
     ("11.08.02.2001", "1111"),
-    ("11.12.01.2001", "1112"),
+    ("11.12.02.2001", "1112"),
     ("11.13.01.2001", "1113"),
     ("11.16.05.2001", "1114"),
-    ("11.15.01.2001", "1115"),
+    ("11.15.01.2003", "1115"),
     ("11.14.01.2001", "1116"),
     ("11.17.05.2001", "1117"),
     ("11.18.01.2001", "1118"),
     ("11.71.01.2001", "1171"),
-    ("11.72.01.2001", "1172"),
+    ("11.72.01.2007", "1172"),
     ("11.74.03.2001", "1173"),
     ("11.73.01.2002", "1174"),
     ("11.75.01.2001", "1175"),
@@ -219,72 +240,41 @@ pub fn bapanas_commodity_code(alias: &str) -> Option<&'static str> {
         .map(|(_, v)| *v)
 }
 
+/// DJPK `(provinsi, pemda)` codes, in the order of the region list on the APBD portal.
+///
+/// DJPK numbers regions in its own order, unrelated to BPS: `09` is Bireuen and `12` is Kota Banda Aceh.
 pub const DJPK_TO_BPS_REGIONS: &[((&str, &str), &str)] = &[
     (("01", "00"), "11"),
-    (("01", "12"), "1101"),
-    (("01", "10"), "1102"),
-    (("01", "02"), "1103"),
-    (("01", "03"), "1104"),
-    (("01", "04"), "1105"),
-    (("01", "05"), "1106"),
     (("01", "01"), "1107"),
-    (("01", "06"), "1108"),
-    (("01", "07"), "1109"),
-    (("01", "11"), "1110"),
+    (("01", "02"), "1108"),
+    (("01", "03"), "1103"),
+    (("01", "04"), "1102"),
+    (("01", "05"), "1106"),
+    (("01", "06"), "1104"),
+    (("01", "07"), "1105"),
     (("01", "08"), "1111"),
-    (("01", "13"), "1112"),
-    (("01", "14"), "1113"),
-    (("01", "17"), "1114"),
-    (("01", "16"), "1115"),
-    (("01", "15"), "1116"),
-    (("01", "18"), "1117"),
-    (("01", "19"), "1118"),
-    (("01", "09"), "1171"),
-    (("01", "51"), "1172"),
-    (("01", "53"), "1173"),
-    (("01", "52"), "1174"),
-    (("01", "54"), "1175"),
+    (("01", "09"), "1110"),
+    (("01", "10"), "1109"),
+    (("01", "11"), "1101"),
+    (("01", "12"), "1171"),
+    (("01", "13"), "1172"),
+    (("01", "14"), "1173"),
+    (("01", "15"), "1174"),
+    (("01", "16"), "1113"),
+    (("01", "17"), "1112"),
+    (("01", "18"), "1116"),
+    (("01", "19"), "1115"),
+    (("01", "20"), "1114"),
+    (("01", "21"), "1117"),
+    (("01", "22"), "1118"),
+    (("01", "23"), "1175"),
 ];
-
-pub const BPS_TO_DJPK_REGIONS: &[(&str, (&str, &str))] = &[
-    ("11", ("01", "00")),
-    ("1101", ("01", "12")),
-    ("1102", ("01", "10")),
-    ("1103", ("01", "02")),
-    ("1104", ("01", "03")),
-    ("1105", ("01", "04")),
-    ("1106", ("01", "05")),
-    ("1107", ("01", "01")),
-    ("1108", ("01", "06")),
-    ("1109", ("01", "07")),
-    ("1110", ("01", "11")),
-    ("1111", ("01", "08")),
-    ("1112", ("01", "13")),
-    ("1113", ("01", "14")),
-    ("1114", ("01", "17")),
-    ("1115", ("01", "16")),
-    ("1116", ("01", "15")),
-    ("1117", ("01", "18")),
-    ("1118", ("01", "19")),
-    ("1171", ("01", "09")),
-    ("1172", ("01", "51")),
-    ("1173", ("01", "53")),
-    ("1174", ("01", "52")),
-    ("1175", ("01", "54")),
-];
-
-pub fn djpk_to_bps(provinsi: &str, pemda: &str) -> Option<&'static str> {
-    DJPK_TO_BPS_REGIONS
-        .iter()
-        .find(|((p, m), _)| *p == provinsi && *m == pemda)
-        .map(|(_, code)| *code)
-}
 
 pub fn bps_to_djpk(bps_code: &str) -> Option<(&'static str, &'static str)> {
-    BPS_TO_DJPK_REGIONS
+    DJPK_TO_BPS_REGIONS
         .iter()
-        .find(|(code, _)| *code == bps_code)
-        .map(|(_, pair)| *pair)
+        .find(|(_, code)| *code == bps_code)
+        .map(|(pair, _)| *pair)
 }
 
 pub const INDONESIAN_MONTHS: &[(&str, u32)] = &[

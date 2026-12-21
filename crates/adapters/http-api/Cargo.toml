@@ -16,6 +16,9 @@ domain = { path = "../../domain" }
 email-adapter = { path = "../email" }
 futures-core = "0.3"
 geoip = { path = "../geoip" }
+ews = { path = "../../contexts/ews" }
+harga = { path = "../../contexts/harga" }
+master = { path = "../../contexts/master" }
 http.workspace = true
 http-core = { path = "../http-core" }
 identity = { path = "../../contexts/identity" }
@@ -23,7 +26,6 @@ kernel = { path = "../../kernel" }
 kpi = { path = "../../contexts/kpi" }
 lapangan = { path = "../../contexts/lapangan" }
 llm-claude = { path = "../llm-claude" }
-ml-memory = { path = "../../ml/ml-memory" }
 object-store-adapter = { path = "../object-store" }
 policy-brief = { path = "../../contexts/policy-brief" }
 postgres-primary = { path = "../postgres-primary" }
@@ -37,6 +39,7 @@ serde.workspace = true
 serde_json.workspace = true
 spasial = { path = "../../contexts/spasial" }
 sso-oidc = { path = "../sso-oidc" }
+thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true

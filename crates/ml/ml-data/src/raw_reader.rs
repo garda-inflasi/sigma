@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
-use ml_domain::constants::{OFFICIAL_PRICE_SOURCES, field_status_weight};
+use ml_domain::constants::{FIELD_CONSUMER_TYPE, OFFICIAL_PRICE_SOURCES, field_status_weight};
 use ml_domain::entities::CrawlRunMetadata;
 
 use crate::schemas::{RawPriceRecord, SilverPriceRow};
@@ -15,7 +15,7 @@ use crate::schemas::{RawPriceRecord, SilverPriceRow};
 /// Rules enforced:
 /// 1. Only genuine observations (`is_carried_forward == false` and `nilai > 0`, finite).
 /// 2. Excludes forecasts (`jenis_data == "PRAKIRAAN"`).
-/// 3. Excludes demo seed entries (`HRG-D*`) and rejected field entries.
+/// 3. Excludes demo seed entries (`HRG-D*`), rejected field entries, and producer (non-consumer) prices.
 /// 4. Applies incremental watermark (`periode > watermark`) when provided.
 /// 5. Keeps latest `crawled_at` vintage per `(kunci_seri, periode)` (revisions replace older snapshots).
 /// 6. Prefers official sources in order `PIHPS -> SP2KP -> BAPANAS`.
@@ -47,6 +47,10 @@ pub fn filter_and_dedup_raw_prices(
             continue;
         }
         if rec.sumber == "LAPANGAN" {
+            // Series keys read `<komoditas>:<kabupaten>:<tipe>:E<id>`; producer prices sit at another level.
+            if rec.kunci_seri.split(':').nth(2).is_some_and(|tipe| tipe != FIELD_CONSUMER_TYPE) {
+                continue;
+            }
             let status = rec.status_validasi.as_deref().unwrap_or("");
             if field_status_weight(status).is_none() {
                 continue;
@@ -169,6 +173,11 @@ mod tests {
             mk(RecArgs { id: "rej", sumber: "LAPANGAN", day: 13, nilai: Some(45_000.0), hour: 6, carried: false, jenis: "HISTORIS", validasi: Some("DITOLAK") }),
             // Valid submitted field entry — kept with weight 0.3.
             mk(RecArgs { id: "sub", sumber: "LAPANGAN", day: 13, nilai: Some(44_000.0), hour: 8, carried: false, jenis: "HISTORIS", validasi: Some("DIAJUKAN") }),
+            // Producer price — excluded, it is not a consumer price level.
+            RawPriceRecord {
+                kunci_seri: "CBM-KRT:1171:PRODUSEN:E9".into(),
+                ..mk(RecArgs { id: "prod", sumber: "LAPANGAN", day: 14, nilai: Some(30_000.0), hour: 8, carried: false, jenis: "HISTORIS", validasi: Some("DIPUBLIKASI") })
+            },
             // Below watermark — excluded.
             mk(RecArgs { id: "before_wm", sumber: "PIHPS", day: 5, nilai: Some(39_000.0), hour: 6, carried: false, jenis: "HISTORIS", validasi: None }),
         ];

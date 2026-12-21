@@ -39,6 +39,8 @@ interface ApiErrorResponse {
   error?: boolean;
   code?: string;
   message?: string;
+  /** API Rust menjawab galat sebagai Problem Details (RFC 9457): alasannya di `detail`, tanpa `message`. */
+  detail?: string;
   /** Galat 423 ACCOUNT_LOCKED memuat `sisa_detik` di sini. */
   data?: { sisa_detik?: number } | null;
 }
@@ -53,6 +55,11 @@ export class BffApiError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Alasan galat dari API untuk ditampilkan; status saja bila badannya kosong atau bukan JSON. */
+function pesanGalat(badan: ApiErrorResponse | undefined, status: number): string {
+  return badan?.message || badan?.detail || `Backend error (${status})`;
 }
 
 /**
@@ -112,7 +119,7 @@ export async function apiFetch<T>(
           : undefined;
     throw new BffApiError(
       res.status,
-      errorBody?.message || `Backend error (${res.status})`,
+      pesanGalat(errorBody, res.status),
       errorBody?.code,
       detik,
     );
@@ -694,7 +701,7 @@ export const userApi = {
       }
       throw new BffApiError(
         res.status,
-        errorBody?.message || `Backend error (${res.status})`,
+        pesanGalat(errorBody, res.status),
         errorBody?.code,
       );
     }

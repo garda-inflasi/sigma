@@ -3,7 +3,13 @@
  * memakai `[lng, lat]`: konversi hanya lewat `lngLatKeLatLng` atau `L.geoJSON` supaya sumbu tidak pernah tertukar.
  */
 
-export type StatusWilayah = "defisit" | "waspada" | "surplus" | "normal";
+/** `tanpa_data`: neraca wilayah itu belum terisi, jadi statusnya tidak diketahui (bukan "normal"). */
+export type StatusWilayah =
+  | "defisit"
+  | "waspada"
+  | "surplus"
+  | "normal"
+  | "tanpa_data";
 
 export interface MarkerWilayah {
   kode: string;
@@ -111,6 +117,12 @@ export const META_STATUS: Record<
     warna: "#3b82f6",
     urutan: 3,
   },
+  tanpa_data: {
+    label: "Belum ada data",
+    arti: "Neraca pasokan wilayah ini belum terisi, jadi statusnya belum diketahui.",
+    warna: "#94a3b8",
+    urutan: 4,
+  },
 };
 
 export const lngLatKeLatLng = ([lng, lat]: readonly [
@@ -122,6 +134,13 @@ export const lngLatKeLatLng = ([lng, lat]: readonly [
 export function diDalamBatasAceh(lat: number, lng: number): boolean {
   const [[minLat, minLng], [maxLat, maxLng]] = BATAS_ACEH;
   return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+}
+
+/** Perubahan harga satu wilayah untuk ditampilkan; "–" bila belum ada data. */
+export function teksDeltaWilayah(
+  m: Pick<MarkerWilayah, "status" | "delta">,
+): string {
+  return m.status === "tanpa_data" ? "–" : formatDelta(m.delta);
 }
 
 /** Perubahan harga bertanda untuk kartu peta, mis. "+12,4%". */

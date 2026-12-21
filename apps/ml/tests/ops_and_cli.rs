@@ -26,6 +26,13 @@ fn config_supports_r2_single_bucket_with_zone_prefixes_and_redacts_secrets() {
     assert_eq!(cfg.s3.region, "auto");
     assert_eq!(cfg.s3.bucket_raw, "sp-bucket");
     assert_eq!(cfg.s3.bucket_models, "sp-bucket");
+
+    env.insert("S3_BUCKET_STAGING".into(), "garda-staging".into());
+    env.insert("DEPLOY_ENV".into(), "staging".into());
+    let staging = MlConfig::from_env_map(&env).expect("staging");
+    assert_eq!((staging.s3.bucket_raw.as_str(), staging.s3.bucket_models.as_str()), ("garda-staging", "garda-staging"));
+    env.insert("DEPLOY_ENV".into(), "prod".into());
+    assert!(MlConfig::from_env_map(&env).is_err(), "prod tanpa S3_BUCKET_PROD tidak boleh memakai bucket lain");
     assert_eq!(cfg.s3.prefix_raw, "raw");
     assert_eq!(cfg.s3.prefix_models, "models");
     assert_eq!(cfg.s3.prefix_memory, "memory");

@@ -31,6 +31,8 @@ pub trait AsyncObjectStore: Send + Sync {
     async fn put_bytes(&self, key: &str, bytes: Bytes) -> Result<String, DomainError>;
     async fn get_bytes(&self, key: &str) -> Result<StoredObject, DomainError>;
     async fn delete_key(&self, key: &str) -> Result<(), DomainError>;
+    /// List object keys directly inside `prefix` (one folder level).
+    async fn list_keys(&self, prefix: &str) -> Result<Vec<String>, DomainError>;
     /// Atomically replace a manifest only if its current ETag matches (prevents concurrent overwrite).
     async fn put_manifest_cas(
         &self,
@@ -129,6 +131,16 @@ impl AsyncObjectStore for S3ObjectStore {
             .map_err(|e| DomainError::Storage(format!("gagal hapus '{key}': {e}")))
     }
 
+    async fn list_keys(&self, prefix: &str) -> Result<Vec<String>, DomainError> {
+        let path = ObjectPath::from(prefix.trim_matches('/'));
+        let listing = self
+            .inner
+            .list_with_delimiter(Some(&path))
+            .await
+            .map_err(|e| DomainError::Storage(format!("gagal membaca isi '{prefix}': {e}")))?;
+        Ok(listing.objects.into_iter().map(|o| o.location.to_string()).collect())
+    }
+
     async fn put_manifest_cas(
         &self,
         key: &str,
@@ -186,6 +198,16 @@ impl AsyncObjectStore for InMemoryObjectStore {
     async fn delete_key(&self, key: &str) -> Result<(), DomainError> {
         self.data.write().await.remove(key);
         Ok(())
+    }
+
+    async fn list_keys(&self, prefix: &str) -> Result<Vec<String>, DomainError> {
+        let root = format!("{}/", prefix.trim_matches('/'));
+        let map = self.data.read().await;
+        Ok(map
+            .keys()
+            .filter(|k| k.strip_prefix(&root).is_some_and(|rest| !rest.contains('/')))
+            .cloned()
+            .collect())
     }
 
     async fn put_manifest_cas(

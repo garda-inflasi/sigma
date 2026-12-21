@@ -28,6 +28,7 @@ import type {
   BlokForecastRingkasMl,
   BlokModelMl,
 } from "@/lib/api/ml";
+import { teksPersen } from "@/lib/api/prediksi";
 import { useCan } from "@/lib/auth/session-context";
 import { KABUPATEN } from "@/lib/data/reference";
 import { formatPersen, formatRupiah } from "@/lib/format";
@@ -57,7 +58,7 @@ import { AksiTindakLanjut } from "./panel-proyeksi";
 export const KABUPATEN_ML_BAWAAN = "1171";
 
 export interface PrediksiMl {
-  /** true bila halaman memakai hasil training (mode Prod, izin, dan Mongo tersedia). */
+  /** true bila halaman memakai hasil training (mode Prod, izin, dan penyimpanan tersedia). */
   aktif: boolean;
   cycleId: string | undefined;
   forecast: KeadaanBlok<BlokForecastMl>;
@@ -137,7 +138,7 @@ export function itemRingkasanMl(
   const t14 = item ? titikHorizon(item.kurva, 14) : undefined;
   const pct = t14?.perubahanP50Pct ?? null;
   const satuan = item ? akhiranSatuan(item.satuan) : "";
-  const perlu = baris.filter((b) => b.pct > 5).length;
+  const perlu = baris.filter((b) => (b.pct ?? 0) > 5).length;
   return [
     {
       label: item
@@ -184,7 +185,7 @@ export function itemRingkasanMl(
         ? "Belum ada forecast"
         : item.model.adalahBaseline
           ? "Belum ada model yang mengalahkan baseline"
-          : `MAPE ${formatPersen(item.metrik.mape ?? 0)} vs baseline ${formatPersen(item.metrik.mapeBaseline ?? 0)}`,
+          : `MAPE ${teksPersen(item.metrik.mape)} vs baseline ${teksPersen(item.metrik.mapeBaseline)}`,
       tone: "netral",
       arti: GLOSARIUM.persistensi,
       onClick: opsi.bukaModel,

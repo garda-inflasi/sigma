@@ -1,13 +1,14 @@
 //! Polite async HTTP client (`reqwest` + `rustls`) enforcing:
 //! - SSRF guard (blocks non-HTTP(S), loopback, RFC1918 private, link-local, metadata `169.254.169.254`)
-//! - `robots.txt` parsing & TTL caching per origin
+//! - `robots.txt` parsing & TTL caching per origin (explicit allowlist for official JSON APIs only)
+//! - Anti-bot challenge detection: reported, never bypassed
 //! - Per-host minimum interval throttling (incl. BMKG 1100 ms floor)
 //! - Exponential backoff retry + jitter for 429/5xx/transient transport errors
 //! - 3-state per-host circuit breaker (`Closed` / `Open` / `HalfOpen`)
 //! - `CancellationToken` graceful cancellation
 //! - Secret redaction (`key=`, `api_key=`, `token=`, `/key/<secret>`, plus registered secrets)
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,7 +27,7 @@ const CIRCUIT_FAILURE_THRESHOLD: u32 = 3;
 const CIRCUIT_OPEN_DURATION: Duration = Duration::from_secs(30);
 
 fn min_host_delay_ms(host: &str) -> u64 {
-    if host.eq_ignore_ascii_case("api.bmkg.go.id") {
+    if host.eq_ignore_ascii_case("api.bmkg.go.id") || host.eq_ignore_ascii_case("www.bmkg.go.id") {
         1100
     } else {
         0
@@ -238,6 +239,20 @@ impl CircuitState {
     }
 }
 
+/// What the caller expects back; only JSON API calls may use the robots allowlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestKind {
+    JsonApi,
+    Page,
+}
+
+fn is_antibot_challenge(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get("cf-mitigated")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("challenge"))
+}
+
 #[derive(Debug, Clone)]
 pub struct PoliteHttpConfig {
     pub user_agent: String,
@@ -245,19 +260,28 @@ pub struct PoliteHttpConfig {
     pub max_attempts: u32,
     pub timeout: Duration,
     pub respect_robots_txt: bool,
+    /// Official public JSON API hosts whose `robots.txt` only addresses search-engine indexing.
+    /// Applies to JSON calls (`get_json`); HTML pages on the same host still obey `robots.txt`.
+    pub api_hosts_skip_robots: BTreeSet<String>,
     pub allow_private_for_test: bool,
     pub circuit_open_duration: Duration,
     pub secrets: Vec<String>,
 }
 
 impl PoliteHttpConfig {
-    pub fn production(user_agent: String, delay_ms: u64, secrets: Vec<String>) -> Self {
+    pub fn production(
+        user_agent: String,
+        delay_ms: u64,
+        api_hosts_skip_robots: BTreeSet<String>,
+        secrets: Vec<String>,
+    ) -> Self {
         Self {
             user_agent,
             delay_ms,
             max_attempts: 3,
             timeout: Duration::from_secs(25),
             respect_robots_txt: true,
+            api_hosts_skip_robots,
             allow_private_for_test: false,
             circuit_open_duration: CIRCUIT_OPEN_DURATION,
             secrets,
@@ -282,6 +306,7 @@ impl std::fmt::Debug for PoliteHttpClient {
             .field("delay_ms", &self.cfg.delay_ms)
             .field("max_attempts", &self.cfg.max_attempts)
             .field("respect_robots_txt", &self.cfg.respect_robots_txt)
+            .field("api_hosts_skip_robots", &self.cfg.api_hosts_skip_robots)
             .finish()
     }
 }
@@ -370,7 +395,12 @@ impl PoliteHttpClient {
         Ok(policy)
     }
 
-    async fn send_get(&self, raw_url: &str, params: &[(&str, String)]) -> Result<reqwest::Response, CrawlerError> {
+    async fn send_get(
+        &self,
+        raw_url: &str,
+        params: &[(&str, String)],
+        kind: RequestKind,
+    ) -> Result<reqwest::Response, CrawlerError> {
         let mut url = validate_outbound_url(raw_url, self.cfg.allow_private_for_test)?;
         if !params.is_empty() {
             let mut pairs = url.query_pairs_mut();
@@ -388,7 +418,11 @@ impl PoliteHttpClient {
                 .check(&host)?;
         }
 
-        let policy = self.get_robots_policy(&url).await?;
+        let policy = if kind == RequestKind::JsonApi && self.cfg.api_hosts_skip_robots.contains(&host) {
+            RobotsPolicy::default()
+        } else {
+            self.get_robots_policy(&url).await?
+        };
         let path_and_query = match url.query() {
             Some(q) => format!("{}?{q}", url.path()),
             None => url.path().to_string(),
@@ -408,6 +442,12 @@ impl PoliteHttpClient {
             match self.http.get(url.clone()).send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
+                    if is_antibot_challenge(&resp) {
+                        return Err(CrawlerError::AntiBotChallenge(format!(
+                            "HTTP {status} dari {}",
+                            self.redact_secrets(url.as_str())
+                        )));
+                    }
                     if status == 429 || status >= 500 {
                         let retry_after = resp
                             .headers()
@@ -446,8 +486,15 @@ impl PoliteHttpClient {
                         .or_insert_with(CircuitState::new)
                         .record_success();
                     if resp.status().is_redirection() || status >= 400 {
+                        // Redirects are not followed (SSRF guard), so name the new address instead.
+                        let moved_to = resp
+                            .headers()
+                            .get("location")
+                            .and_then(|v| v.to_str().ok())
+                            .map(|l| format!(" (dialihkan ke {})", self.redact_secrets(l)))
+                            .unwrap_or_default();
                         return Err(CrawlerError::HttpFetch(format!(
-                            "HTTP {status} dari {}",
+                            "HTTP {status} dari {}{moved_to}",
                             self.redact_secrets(url.as_str())
                         )));
                     }
@@ -487,21 +534,24 @@ impl PoliteHttpClient {
 #[async_trait]
 impl HttpTransport for PoliteHttpClient {
     async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError> {
-        let resp = self.send_get(url, params).await?;
+        let resp = self.send_get(url, params, RequestKind::JsonApi).await?;
+        let content_type =
+            resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("tanpa tipe").to_string();
         let text = resp
             .text()
             .await
             .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))?;
         serde_json::from_str(&text).map_err(|_| {
-            CrawlerError::SchemaValidation(format!(
-                "respons bukan JSON sah dari {}",
-                self.redact_secrets(url)
-            ))
+            // The start of the body tells a changed page from a maintenance notice or a login form.
+            let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+            CrawlerError::SchemaValidation(self.redact_secrets(&format!(
+                "respons bukan JSON sah dari {url} ({content_type}), awal isi: {start}"
+            )))
         })
     }
 
     async fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String, CrawlerError> {
-        let resp = self.send_get(url, params).await?;
+        let resp = self.send_get(url, params, RequestKind::Page).await?;
         resp.text()
             .await
             .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))

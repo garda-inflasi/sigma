@@ -7,14 +7,17 @@ import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveCont
 import { toast } from "sonner";
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
 import { PanelTitle } from "@/components/garda/page-header";
+import { PanelGalat } from "@/components/garda/panel-galat";
 import { Segmented } from "@/components/garda/segmented";
 import { PanelSkeleton, Shimmer } from "@/components/garda/shimmer";
 import { SpringButton } from "@/components/garda/spring-button";
 import { StatusBadge } from "@/components/garda/status-badge";
+import { ArahProyeksi, RentangProyeksi } from "@/components/prediksi/panel-proyeksi";
+import { teksPersen } from "@/lib/api/prediksi";
 import { useCan } from "@/lib/auth/session-context";
 import { KOMODITAS } from "@/lib/data/reference";
 import { garda } from "@/lib/design/tokens";
-import { formatPersen, formatRupiah, formatTanggal } from "@/lib/format";
+import { formatRupiah, formatTanggal } from "@/lib/format";
 import { ease } from "@/lib/motion/presets";
 import { useUnduhProyeksi, useXai } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
@@ -26,15 +29,18 @@ const komoditasPilot = KOMODITAS.filter((k) => k.pilot);
  * narasi, kartu model, dan aksi human-in-the-loop.
  */
 export function XaiPanel({ kode, onKodeChange, className }: { kode: string; onKodeChange: (k: string) => void; className?: string }) {
-  const { data, isLoading, isFetching } = useXai(kode);
+  const { data, isFetching, isError, error, refetch } = useXai(kode);
   const router = useRouter();
   const bisaKelola = useCan("intervensi.kelola");
   const bisaSetujui = useCan("intervensi.setujui");
   const bisaUnduh = useCan("prediksi.lihat");
   const unduh = useUnduhProyeksi();
 
-  if (isLoading || !data) return <PanelSkeleton className={className} />;
-  const naik = data.perubahanPct >= 0;
+  if (!data && isError)
+    return <PanelGalat judul="Proyeksi harga gagal dimuat." error={error} onCoba={() => void refetch()} className={className} />;
+  if (!data) return <PanelSkeleton className={className} />;
+  const naik = (data.perubahanPct ?? 0) >= 0;
+  const akhir = data.seri.findLast((s) => s.proyeksi !== undefined)?.proyeksi;
   const maxK = Math.max(...data.faktor.map((f) => Math.abs(f.kontribusi)), 0.1);
   const hariIni = data.seri.find((s) => s.proyeksi !== undefined && s.aktual !== undefined)?.tanggal;
 
@@ -57,11 +63,10 @@ export function XaiPanel({ kode, onKodeChange, className }: { kode: string; onKo
       <div className={cn("mt-3 grid grid-cols-1 gap-3 transition-opacity lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]", isFetching && "opacity-70")}>
         <div className="flex min-w-0 flex-col lg:min-h-0">
           <p className="font-display text-display-sm leading-snug font-semibold text-navy-900 dark:text-white">
-            {data.nama} diproyeksi {naik ? "naik" : "turun"}{" "}
-            <span className={cn("num", naik ? "text-defisit-ink dark:text-rose-300" : "text-surplus-ink dark:text-blue-300")}>{formatPersen(Math.abs(data.perubahanPct))}</span> dalam {data.horizonHari} hari
+            <ArahProyeksi nama={data.nama} pct={data.perubahanPct} akhir={akhir} /> dalam {data.horizonHari} hari
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Rentang keyakinan 80%: <span className="num">{formatPersen(data.interval[0], { signed: true })}</span> hingga <span className="num">{formatPersen(data.interval[1], { signed: true })}</span>, dari harga kini <span className="num">{formatRupiah(data.hargaKini)}</span>/kg
+            <RentangProyeksi interval={data.interval} hargaKini={data.hargaKini} />
           </p>
           <div className="mt-2 h-56 lg:h-auto lg:min-h-0 lg:flex-1">
             <ResponsiveContainer width="100%" height="100%">
@@ -124,7 +129,7 @@ export function XaiPanel({ kode, onKodeChange, className }: { kode: string; onKo
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
             <div><dt className="text-xs text-muted-foreground">Model</dt><dd className="mt-0.5 font-medium">{data.model.nama}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Versi</dt><dd className="num mt-0.5">{data.model.versi}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">MAPE 30 hari</dt><dd className="num mt-0.5">{formatPersen(data.model.mape)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">MAPE 30 hari</dt><dd className="num mt-0.5">{teksPersen(data.model.mape)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Dilatih ulang</dt><dd className="mt-0.5">{formatTanggal(data.model.dilatih)}</dd></div>
           </dl>
           <div className="flex flex-wrap gap-2">

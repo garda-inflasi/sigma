@@ -1,6 +1,7 @@
 //! Stateless HTTP inference & simulation API (`:8000`).
 //!
-//! Full contract parity with `apps/ml/src/garda_ml/entrypoints/inference_api.py`.
+//! Full contract parity with `apps/ml/src/garda_ml/entrypoints/inference_api.py`, plus `/refresh` and `/evaluate`.
+//! The service holds no database: the caller sends the real series and stores what comes back.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,6 +67,31 @@ pub struct PredictRequest {
     #[serde(default = "default_horizons")]
     pub horizon: Vec<u32>,
     pub seri: Vec<PredictSeriesItem>,
+}
+
+/// `POST /refresh`: new projections for the series of an already trained model.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RefreshRequest {
+    #[serde(default)]
+    pub komoditas_kode: String,
+    #[serde(default = "default_horizons")]
+    pub horizon: Vec<u32>,
+    #[serde(default)]
+    pub seri: Vec<PredictSeriesItem>,
+}
+
+/// One due projection next to the price that was actually observed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EvaluationPair {
+    pub id: String,
+    pub nilai: f64,
+    pub realisasi: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct EvaluateRequest {
+    #[serde(default)]
+    pub pasangan: Vec<EvaluationPair>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -576,6 +602,8 @@ pub fn build_inference_router() -> Router {
         .route("/health", get(health_handler))
         .route("/train", post(train_handler))
         .route("/predict", post(predict_handler))
+        .route("/refresh", post(refresh_handler))
+        .route("/evaluate", post(evaluate_handler))
         .layer(DefaultBodyLimit::max(INFERENCE_MAX_BODY_BYTES))
 }
 
@@ -636,23 +664,16 @@ async fn train_handler(body: Bytes) -> Response {
         .into_response()
 }
 
-async fn predict_handler(body: Bytes) -> Response {
-    let req: PredictRequest = match serde_json::from_slice(&body) {
-        Ok(r) => r,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
-    };
-    if req.seri.len() > INFERENCE_MAX_SERIES {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("maksimal {INFERENCE_MAX_SERIES} seri") })),
-        )
-            .into_response();
-    }
-    let horizons = match validate_horizons(&req.horizon) {
-        Ok(h) => h,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
-    };
+fn rejected(message: impl std::fmt::Display) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": message.to_string() }))).into_response()
+}
 
+/// Forecast every series; one with too little history is reported as skipped instead of failing the batch.
+fn predict_batch(req: PredictRequest) -> Result<Value, String> {
+    if req.seri.len() > INFERENCE_MAX_SERIES {
+        return Err(format!("maksimal {INFERENCE_MAX_SERIES} seri"));
+    }
+    let horizons = validate_horizons(&req.horizon).map_err(|e| e.to_string())?;
     let mut results = Vec::with_capacity(req.seri.len());
     for item in req.seri {
         match predict_series(&item.titik, &item.algoritma, &item.params, &item.galat_rmse, &horizons) {
@@ -666,23 +687,76 @@ async fn predict_handler(body: Bytes) -> Response {
             Err(DomainError::InsufficientHistory(msg)) => {
                 results.push(json!({ "id": item.id, "status": "DILEWATI", "alasan": msg }));
             }
-            Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({ "error": format!("seri {}: {e}", item.id) })),
-                )
-                    .into_response();
-            }
+            Err(e) => return Err(format!("seri {}: {e}", item.id)),
         }
     }
+    Ok(json!({
+        "versi_layanan": ml_domain::VERSION,
+        "komoditas_kode": req.komoditas_kode,
+        "seri": results,
+    }))
+}
 
-    (
-        StatusCode::OK,
-        Json(json!({
-            "versi_layanan": ml_domain::VERSION,
-            "komoditas_kode": req.komoditas_kode,
-            "seri": results,
-        })),
-    )
-        .into_response()
+async fn predict_handler(body: Bytes) -> Response {
+    match serde_json::from_slice(&body).map_err(|e| e.to_string()).and_then(predict_batch) {
+        Ok(answer) => Json(answer).into_response(),
+        Err(e) => rejected(e),
+    }
+}
+
+/// Same answer as `/predict` plus `proyeksi`, the number of projections produced. No series means no projection:
+/// the service never makes up a history.
+async fn refresh_handler(body: Bytes) -> Response {
+    let req: RefreshRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return rejected(e),
+    };
+    let batch = PredictRequest { komoditas_kode: req.komoditas_kode, horizon: req.horizon, seri: req.seri };
+    match predict_batch(batch) {
+        Ok(mut answer) => {
+            let count: usize = answer["seri"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s["ramalan"].as_array().map(Vec::len))
+                .sum();
+            answer["proyeksi"] = json!(count);
+            if count == 0 {
+                answer["pesan"] = json!("Tidak ada seri dengan riwayat harga yang cukup untuk diproyeksikan.");
+            }
+            Json(answer).into_response()
+        }
+        Err(e) => rejected(e),
+    }
+}
+
+/// Signed percentage error of due projections against the observed prices, and their MAPE.
+async fn evaluate_handler(body: Bytes) -> Response {
+    let req: EvaluateRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return rejected(e),
+    };
+    if let Some(bad) = req
+        .pasangan
+        .iter()
+        .find(|p| !(p.nilai.is_finite() && p.nilai > 0.0 && p.realisasi.is_finite() && p.realisasi > 0.0))
+    {
+        return rejected(format!("pasangan {}: nilai dan realisasi harus positif", bad.id));
+    }
+    let round_2 = |v: f64| (v * 100.0).round() / 100.0;
+    let errors: Vec<f64> =
+        req.pasangan.iter().map(|p| (p.nilai - p.realisasi) / p.realisasi * 100.0).collect();
+    let mape = (!errors.is_empty())
+        .then(|| round_2(errors.iter().map(|e| e.abs()).sum::<f64>() / errors.len() as f64));
+    let results: Vec<Value> = req
+        .pasangan
+        .iter()
+        .zip(&errors)
+        .map(|(p, e)| json!({ "id": p.id, "galat_pct": round_2(*e) }))
+        .collect();
+    let mut answer = json!({ "dievaluasi": results.len(), "mape": mape, "hasil": results });
+    if errors.is_empty() {
+        answer["pesan"] = json!("Belum ada proyeksi jatuh tempo yang punya harga realisasi.");
+    }
+    Json(answer).into_response()
 }

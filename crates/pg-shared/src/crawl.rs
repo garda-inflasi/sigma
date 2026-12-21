@@ -3,8 +3,11 @@
 //! - `ml.v_raw_harga` read-only field price reader (respects `pg-app`/`pg-ml` isolation)
 //! - Transaction-scoped advisory lock helper using canonical `garda.job.<name>` keys
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel::{KernelError, canonical_job_lock_string};
+use serde::Serialize;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 /// Strongly-typed metadata row matching `public.crawl_runs` CHECK constraints.
@@ -23,9 +26,26 @@ pub struct CrawlRunUpsert {
     pub last_available_date: Option<NaiveDate>,
     pub s3_prefix: String,
     pub schema_version: String,
+    /// SHA-256 of the stored Parquet object (lets readers prove the object is the one this run wrote).
     pub payload_sha256: String,
+    /// SHA-256 of the upstream responses, used to detect unchanged data on the next crawl.
+    pub source_sha256: String,
     pub message: String,
     pub trigger: String,
+    pub details: CrawlDetails,
+}
+
+/// Row counts of `crawl_runs.rincian`, read by the data quality page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CrawlDetails {
+    /// Rows stored in the application tables.
+    pub silver: u64,
+    /// Rows whose commodity is not in the master, per source code.
+    #[serde(rename = "tak_terpetakan")]
+    pub unmapped: BTreeMap<String, u64>,
+    /// Rows the source sent that could not be used, per reason.
+    #[serde(rename = "tidak_valid")]
+    pub rejected: BTreeMap<String, u64>,
 }
 
 /// Sanitized field entry row read from PostgreSQL view `ml.v_raw_harga`.
@@ -57,15 +77,17 @@ pub async fn try_lock_crawler_job(
 
 /// Idempotently upsert one run metadata row into `public.crawl_runs`.
 pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(), KernelError> {
+    let details = serde_json::to_value(&row.details)
+        .map_err(|e| KernelError::Internal(format!("rincian crawl_runs gagal: {e}")))?;
     let padded_sha = format!("{:<64}", &row.payload_sha256[..row.payload_sha256.len().min(64)]);
     sqlx::query(
         r#"
         INSERT INTO public.crawl_runs (
             run_id, crawler, sumber, dataset, crawl_date, mulai, selesai, status,
             jumlah_baru, jumlah_diteruskan, last_available_date, s3_prefix,
-            schema_version, payload_sha256, pesan, pemicu
+            schema_version, payload_sha256, pesan, pemicu, sumber_sha256, rincian
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         ON CONFLICT (run_id) DO UPDATE SET
             crawler = EXCLUDED.crawler,
             selesai = EXCLUDED.selesai,
@@ -75,7 +97,9 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
             last_available_date = EXCLUDED.last_available_date,
             s3_prefix = EXCLUDED.s3_prefix,
             payload_sha256 = EXCLUDED.payload_sha256,
-            pesan = EXCLUDED.pesan
+            sumber_sha256 = EXCLUDED.sumber_sha256,
+            pesan = EXCLUDED.pesan,
+            rincian = EXCLUDED.rincian
         "#,
     )
     .bind(&row.run_id)
@@ -94,6 +118,8 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
     .bind(padded_sha)
     .bind(&row.message)
     .bind(&row.trigger)
+    .bind(&row.source_sha256)
+    .bind(details)
     .execute(pool)
     .await
     .map_err(|e| KernelError::Internal(format!("upsert public.crawl_runs gagal: {e}")))?;
@@ -133,6 +159,14 @@ pub async fn find_failed_sources(
         .collect())
 }
 
+/// Crawler sources whose catalogue entry is paused; they are neither scheduled nor part of a run of every source.
+pub async fn paused_sources(pool: &PgPool) -> Result<Vec<String>, KernelError> {
+    sqlx::query_scalar("SELECT DISTINCT unnest(sumber_crawl) FROM sumber_data WHERE status = 'DIJEDA'")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| KernelError::Internal(format!("baca sumber dijeda gagal: {e}")))
+}
+
 /// Read the latest non-error WIB crawl date for `source_code` (restores daily scheduler slot).
 pub async fn latest_successful_crawl_date(
     pool: &PgPool,
@@ -143,7 +177,7 @@ pub async fn latest_successful_crawl_date(
         SELECT max(crawl_date)
         FROM public.crawl_runs
         WHERE sumber = $1
-          AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+          AND status IN ('FRESH', 'STALE_CARRIED_FORWARD', 'SKIPPED_DUPLICATE')
         "#,
     )
     .bind(source_code.trim().to_ascii_uppercase())
@@ -152,26 +186,32 @@ pub async fn latest_successful_crawl_date(
     .map_err(|e| KernelError::Internal(format!("baca slot harian crawl_runs gagal: {e}")))
 }
 
-/// Check if an identical `(sumber, dataset, payload_sha256)` was already persisted recently.
-pub async fn has_duplicate_payload_sha(
+/// Check whether identical upstream data for `(sumber, dataset)` is already stored.
+///
+/// Only runs that stored rows count. An empty response must never mark later runs as duplicates.
+/// `storage_root` (`s3://<bucket>/` or a local folder) limits the check to the storage in use: after a
+/// bucket change the same data has to be stored again.
+pub async fn has_duplicate_source_sha(
     pool: &PgPool,
     source_code: &str,
     dataset_name: &str,
-    payload_sha256: &str,
+    source_sha256: &str,
+    storage_root: &str,
 ) -> Result<bool, KernelError> {
-    let padded = format!("{:<64}", &payload_sha256[..payload_sha256.len().min(64)]);
     sqlx::query_scalar(
         r#"
         SELECT EXISTS (
             SELECT 1 FROM public.crawl_runs
-            WHERE sumber = $1 AND dataset = $2 AND payload_sha256 = $3
-              AND status IN ('FRESH', 'STALE_CARRIED_FORWARD')
+            WHERE sumber = $1 AND dataset = $2 AND sumber_sha256 = $3
+              AND status = 'FRESH' AND jumlah_baru > 0
+              AND starts_with(s3_prefix, $4)
         )
         "#,
     )
     .bind(source_code.trim().to_ascii_uppercase())
     .bind(dataset_name.trim().to_ascii_lowercase())
-    .bind(padded)
+    .bind(source_sha256)
+    .bind(storage_root)
     .fetch_one(pool)
     .await
     .map_err(|e| KernelError::Internal(format!("cek duplikat crawl_runs gagal: {e}")))

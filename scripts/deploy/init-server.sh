@@ -158,6 +158,18 @@ SEED_ADMIN_PASSWORD=\$(openssl rand -base64 18 | tr -d '/+=')
 # Penyimpanan lampiran lapangan
 LAPANGAN_UPLOAD_DIR=/app/uploads
 
+# Penyimpanan objek (R2). Isi sebelum deploy pertama; tiap lingkungan punya bucket dan token sendiri.
+# DEPLOY_ENV: staging | prod
+DEPLOY_ENV=
+S3_ENDPOINT=
+S3_REGION=auto
+S3_BUCKET_STAGING=
+S3_ACCESS_KEY_ID_STAGING=
+S3_SECRET_ACCESS_KEY_STAGING=
+S3_BUCKET_PROD=
+S3_ACCESS_KEY_ID_PROD=
+S3_SECRET_ACCESS_KEY_PROD=
+
 # Layanan ML internal & scheduler
 ML_SERVICE_URL=http://ml:8000
 EWS_EVAL_INTERVAL=15m

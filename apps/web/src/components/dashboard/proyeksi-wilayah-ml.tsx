@@ -63,7 +63,7 @@ export function useOperasionalMl(enabled = true) {
   );
 }
 
-/** Tab proyeksi operasional tampil bila lampiran tersedia (bukan karena Mongo mati, mode staging, atau tanpa izin). */
+/** Tab proyeksi operasional tampil bila lampiran tersedia (bukan karena hasil training tidak terbaca, mode staging, atau tanpa izin). */
 export function adaProyeksiOps(lampiran: LampiranMl | undefined): boolean {
   return keadaanBlok(lampiran, lampiran?.forecastRingkas).jenis !== "sembunyi";
 }

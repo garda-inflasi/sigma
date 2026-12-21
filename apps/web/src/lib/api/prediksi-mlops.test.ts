@@ -35,6 +35,21 @@ describe("ringkasSegarkan", () => {
   });
 });
 
+describe("pesan server", () => {
+  it("dipakai apa adanya: siklus baru dimulai atau tidak ada yang dievaluasi", () => {
+    const pesan =
+      "Siklus ML baru dimulai; proyeksi diperbarui setelah selesai.";
+    assert.equal(
+      ringkasSegarkan(
+        { proyeksi: 0, siklus_dimulai: true, pesan },
+        "Cabai merah keriting",
+      ),
+      pesan,
+    );
+    assert.equal(ringkasEvaluasi({ dievaluasi: 0, pesan }), pesan);
+  });
+});
+
 describe("ringkasEvaluasi", () => {
   it("nol dijelaskan sebagai keadaan wajar, bukan galat", () => {
     assert.match(
@@ -60,6 +75,13 @@ describe("alasanTakBisaSegarkan", () => {
     assert.match(
       alasanTakBisaSegarkan([model({})], "CBM-KRT", false) ?? "",
       /Layanan ML/,
+    );
+  });
+
+  it("model terbitan siklus bisa disegarkan walau layanan pelatihan mati", () => {
+    assert.equal(
+      alasanTakBisaSegarkan([model({ terbitan: true })], "CBM-KRT", false),
+      null,
     );
   });
 

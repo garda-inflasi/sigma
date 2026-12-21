@@ -99,7 +99,9 @@ export const LiveFeedPanel = memo(function LiveFeedPanel({
                 </span>
               </div>
               <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                {k.wilayah} · {formatRelatif(k.waktu)}
+                {k.wilayah}
+                {k.komoditasNama ? ` · ${k.komoditasNama}` : ""} ·{" "}
+                {formatRelatif(k.waktu)}
               </p>
             </Link>
           ))}

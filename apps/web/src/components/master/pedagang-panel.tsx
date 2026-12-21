@@ -48,7 +48,7 @@ export function PedagangPanel() {
     }),
     [state.filter.pasar, state.filter.status, state.search],
   );
-  const { data, isLoading, isPlaceholderData } = usePedagangHalaman({
+  const { data, isLoading, isPlaceholderData, error, refetch } = usePedagangHalaman({
     ...params,
     page: state.page,
     limit: state.limit,
@@ -140,6 +140,8 @@ export function PedagangPanel() {
       isiPenuh
       data={data?.rows}
       isLoading={isLoading}
+      error={error}
+      onCoba={() => void refetch()}
       columns={kolom}
       getRowId={(r) => r.id}
       entityLabel="pedagang"

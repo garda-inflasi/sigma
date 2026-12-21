@@ -20,7 +20,7 @@ import { UsulanDialog } from "./usulan-dialog";
 
 /** Tabel komoditas: klik baris membuka detail; aksi massal status (ajukan/setujui/arsipkan) dan ekspor CSV. */
 export function KomoditasPanel() {
-  const { data, isLoading } = useMasterKomoditas();
+  const { data, isLoading, error, refetch } = useMasterKomoditas();
   const bulk = useBulkMasterKomoditas();
   const sesi = useOptionalSession();
   const isSuperadmin = sesi?.role === "ADMIN_SISTEM";
@@ -187,6 +187,8 @@ export function KomoditasPanel() {
         isiPenuh
         data={data}
         isLoading={isLoading}
+        error={error}
+        onCoba={() => void refetch()}
         columns={kolom}
         getRowId={(r) => r.id}
         entityLabel="komoditas"

@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::SCHEMA_VERSION;
-use crate::domain::entities::DataPoint;
+use crate::domain::entities::{DataPoint, RawCapture};
 use crate::domain::errors::CrawlerError;
 
 /// Exact 18-column Arrow schema matching Python `parquet_raw_writer.py`.
@@ -304,13 +304,16 @@ pub fn decode_parquet_zstd(raw: Vec<u8>) -> Result<Vec<RawParquetRow>, CrawlerEr
     Ok(out)
 }
 
+/// Per-request values that change even when the upstream data does not.
+const VOLATILE_KEYS: &[&str] = &["waktu_crawl", "generationtime_ms"];
+
 /// Strip volatile keys (e.g. `waktu_crawl`) and sort object keys deterministically.
 pub fn canonicalize_json(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
             let mut sorted: BTreeMap<String, Value> = BTreeMap::new();
             for (k, v) in map {
-                if k == "waktu_crawl" {
+                if VOLATILE_KEYS.contains(&k.as_str()) {
                     continue;
                 }
                 sorted.insert(k.clone(), canonicalize_json(v));
@@ -334,6 +337,22 @@ pub fn compute_payload_sha256(payload: &Value) -> Result<String, CrawlerError> {
     let encoded = serde_json::to_vec(&canonical)
         .map_err(|e| CrawlerError::Serialization(format!("canonical JSON gagal: {e}")))?;
     Ok(sha256_hex(&encoded))
+}
+
+/// Hash every upstream response of one dataset run.
+///
+/// All captures count: hashing only the first one makes a run look unchanged whenever the first
+/// region is empty or unchanged, no matter what the other regions returned.
+pub fn compute_captures_sha256(captures: &[RawCapture]) -> Result<String, CrawlerError> {
+    let mut hasher = Sha256::new();
+    for capture in captures {
+        // One capture at a time: a large response must not be held in memory three times over.
+        let encoded = serde_json::to_vec(&canonicalize_json(&capture.payload))
+            .map_err(|e| CrawlerError::Serialization(format!("canonical JSON gagal: {e}")))?;
+        hasher.update((encoded.len() as u64).to_le_bytes());
+        hasher.update(&encoded);
+    }
+    Ok(hex::encode(hasher.finalize()))
 }
 
 pub fn compute_params_hash(params: &BTreeMap<String, Value>) -> Result<String, CrawlerError> {

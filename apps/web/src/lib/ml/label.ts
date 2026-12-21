@@ -125,9 +125,9 @@ export function labelSatuanKontribusi(
 const ALASAN: Record<string, string> = {
   TIDAK_DIKONFIGURASI: "Pipeline ML belum dikonfigurasi di server.",
   KONFIGURASI_TIDAK_VALID: "Konfigurasi pipeline ML di server tidak valid.",
-  MONGO_TIDAK_TERSEDIA:
+  PENYIMPANAN_TIDAK_TERSEDIA:
     "Penyimpanan hasil training sedang tidak dapat dihubungi.",
-  MONGO_LAMBAT: "Penyimpanan hasil training terlalu lambat menjawab.",
+  PENYIMPANAN_LAMBAT: "Penyimpanan hasil training terlalu lambat menjawab.",
   BELUM_ADA_SIKLUS: "Belum ada siklus training yang selesai.",
   CYCLE_ID_TIDAK_VALID: "Kode siklus tidak valid.",
   SIKLUS_TIDAK_DITEMUKAN: "Siklus tidak ditemukan.",
@@ -148,8 +148,8 @@ export const labelAlasanMl = (alasan: string | null | undefined) =>
 const ALASAN_SEMBUNYI = new Set([
   "TIDAK_DIKONFIGURASI",
   "KONFIGURASI_TIDAK_VALID",
-  "MONGO_TIDAK_TERSEDIA",
-  "MONGO_LAMBAT",
+  "PENYIMPANAN_TIDAK_TERSEDIA",
+  "PENYIMPANAN_LAMBAT",
   "MODE_STAGING",
   "TIDAK_ADA_LAMPIRAN",
   "TANPA_IZIN",
@@ -171,7 +171,7 @@ export type KeadaanBlok<B> =
 
 /**
  * Keputusan tampil satu blok. Hanya `tampil` yang boleh berisi angka (aturan 1 §5.3). `sembunyi` bila hasil
- * training tidak bisa dibaca (tanpa Mongo, mode staging, tanpa izin), `siklus` bila `cycle_id` pilihan tidak
+ * training tidak bisa dibaca (penyimpanan mati, mode staging, tanpa izin), `siklus` bila `cycle_id` pilihan tidak
  * dapat dipakai, dan `kosong` bila siklus tidak punya data untuk blok atau wilayah ini.
  */
 export function keadaanBlok<B extends MetaBlokMl>(
@@ -294,11 +294,19 @@ export function namaWilayahMl(kode: string | null | undefined): string {
   return KABUPATEN.find((k) => k.kode === kode)?.nama ?? `Wilayah ${kode}`;
 }
 
+/** Komoditas PIHPS yang belum ada di master: nama dari sumbernya. */
+const NAMA_LUAR_MASTER: Record<string, string> = {
+  "MYK-KMS": "Minyak goreng kemasan",
+  "CBM-BSR": "Cabai merah besar",
+  "CBR-HJU": "Cabai rawit hijau",
+};
+
 export const namaKomoditasMl = (
   kode: string | null | undefined,
   cadangan?: string,
 ) =>
-  (kode && KOMODITAS.find((k) => k.kode === kode)?.nama) ||
+  (kode &&
+    (KOMODITAS.find((k) => k.kode === kode)?.nama ?? NAMA_LUAR_MASTER[kode])) ||
   cadangan ||
   kode ||
   "Komoditas";

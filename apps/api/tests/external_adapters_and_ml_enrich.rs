@@ -17,9 +17,6 @@ use http_admin::AdminAccessConfig;
 use http_api::G1LiveDeps;
 use http_api::ml_client::MlServiceClient;
 use http_api::ml_enrich::ml_enrich_middleware;
-use kernel::SecretString;
-use llm_claude::{ClaudeBriefAdapter, DEFAULT_ANTHROPIC_ENDPOINT};
-use policy_brief::BriefFacts;
 use routing_valhalla::ValhallaAdapter;
 use serde_json::{Value, json};
 use spasial::Koordinat;
@@ -155,27 +152,4 @@ async fn valhalla_and_claude_adapters_redact_and_fallback_cleanly() {
         )
         .await;
     assert_eq!(d.sumber, "haversine_fallback");
-
-    let claude = ClaudeBriefAdapter::new(
-        Some(SecretString::new("sk-ant-TEST-SECRET-DO-NOT-LOG")),
-        "claude-sonnet-4-20250514".into(),
-        DEFAULT_ANTHROPIC_ENDPOINT.into(),
-    );
-    assert!(!format!("{claude:?}").contains("sk-ant-TEST-SECRET-DO-NOT-LOG"));
-    let claude_offline = ClaudeBriefAdapter::new(
-        Some(SecretString::new("sk-ant-TEST-SECRET")),
-        "claude-sonnet-4-20250514".into(),
-        "http://127.0.0.1:1/v1/messages".into(),
-    );
-    let (brief, model) = claude_offline
-        .generate_async(&BriefFacts {
-            periode: "2026-12".into(),
-            wilayah: "Aceh".into(),
-            komoditas_utama: "Beras".into(),
-            inflasi_mtm_pct: 0.8,
-            jumlah_alert_kritis: 1,
-        })
-        .await;
-    assert_eq!(model, "template_fallback");
-    assert!(!brief.isi_markdown.is_empty());
 }

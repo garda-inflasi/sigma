@@ -31,7 +31,12 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
 import type { SumberData } from "@/lib/data/types";
-import { formatAngka, formatPersen, formatRelatif } from "@/lib/format";
+import {
+  formatAngka,
+  formatPersen,
+  formatRelatif,
+  formatTanggal,
+} from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { ease, fadeUp, stagger } from "@/lib/motion/presets";
 import {
@@ -101,6 +106,11 @@ const SEL_RINGKASAN: {
     keterangan: "Belum pernah jalan",
     arti: "Sumber sudah terdaftar tetapi belum pernah dijalankan.",
   },
+  {
+    status: "NONAKTIF",
+    keterangan: "Sengaja dilewati",
+    arti: "Sumber opsional atau menunggu kunci akses. Bukan kegagalan; alasannya ada di tabel.",
+  },
 ];
 
 const urutKesehatan = (a: SumberData, b: SumberData) =>
@@ -109,7 +119,7 @@ const urutKesehatan = (a: SumberData, b: SumberData) =>
   a.nama.localeCompare(b.nama, "id");
 
 export function SumberPage() {
-  const { data, isLoading } = useSumberData();
+  const { data, isLoading, error, refetch } = useSumberData();
   const bulk = useSumberBulk();
   const { data: pipeline } = useSumberPipeline();
   const bolehKelola = useCan("sumber.kelola");
@@ -123,14 +133,14 @@ export function SumberPage() {
   );
   const detail = rows.find((r) => r.id === detailId) ?? null;
   const aktif = rows.filter(
-    (r) => r.status !== "BELUM_AKTIF" && r.status !== "DIJEDA",
+    (r) => !["BELUM_AKTIF", "DIJEDA", "NONAKTIF"].includes(r.status),
   ).length;
 
   const ringkasan: ItemRingkas[] = SEL_RINGKASAN.map((c) => ({
     label: STATUS_SUMBER[c.status].label,
-    nilai: isLoading
-      ? "–"
-      : `${rows.filter((r) => r.status === c.status).length} sumber`,
+    nilai: data
+      ? `${rows.filter((r) => r.status === c.status).length} sumber`
+      : "–",
     keterangan: c.keterangan,
     tone: STATUS_SUMBER[c.status].tone,
     arti: c.arti,
@@ -221,12 +231,37 @@ export function SumberPage() {
               >
                 {v === null ? "—" : formatPersen(v)}
               </span>
-              <span className="num block text-xs text-muted-foreground">
-                {s.latensiMs ? `${formatAngka(s.latensiMs)} ms` : "—"}
-              </span>
+              {s.latensiMs > 0 && (
+                <span className="num block text-xs text-muted-foreground">
+                  {formatAngka(s.latensiMs)} ms
+                </span>
+              )}
             </div>
           );
         },
+      },
+      {
+        id: "data",
+        accessorFn: (s) => s.dataTerakhir ?? "",
+        header: "Data sampai",
+        cell: ({ row: { original: s } }) => (
+          <div className="whitespace-nowrap">
+            <span
+              className={cn("num block", !s.dataTerakhir && "text-muted-foreground")}
+            >
+              {s.dataTerakhir ? formatTanggal(s.dataTerakhir) : "—"}
+            </span>
+            {s.crawl && s.crawl.dataset > 0 && (
+              <span className="num block text-xs text-muted-foreground">
+                {s.crawl.barisBaru > 0
+                  ? `${formatAngka(s.crawl.barisBaru)} baris baru`
+                  : s.crawl.duplikat > 0
+                    ? "Tidak berubah"
+                    : "Tidak ada baris baru"}
+              </span>
+            )}
+          </div>
+        ),
       },
     ],
     [bolehKelola],
@@ -270,8 +305,10 @@ export function SumberPage() {
             <DataTable
               key={saring ?? "semua"}
               isiPenuh
-              data={tampil}
+              data={data && tampil}
               isLoading={isLoading}
+              error={error}
+              onCoba={() => void refetch()}
               columns={kolom}
               getRowId={(r) => r.id}
               entityLabel="sumber"
@@ -384,8 +421,8 @@ export function SumberPage() {
               title="Pipeline data"
               description={
                 pipeline?.demo
-                  ? "Jumlah baris per lapisan dari eksekusi ingestion; termasuk eksekusi contoh (data demo)"
-                  : "Jumlah baris per lapisan dari eksekusi ingestion"
+                  ? "Jumlah baris per lapisan dari hasil crawl; termasuk baris contoh (data demo)"
+                  : "Jumlah baris per lapisan dari hasil crawl"
               }
             />
             <DiagramAlur
@@ -401,14 +438,14 @@ export function SumberPage() {
                   judul: "Bronze",
                   icon: Layers,
                   tone: "waspada",
-                  deskripsi: "Mentah + lineage",
+                  deskripsi: "Parquet mentah di S3/R2",
                   metrik: pipeline ? formatAngka(pipeline.bronze) : "—",
                 },
                 {
                   judul: "Silver",
                   icon: ScanSearch,
                   tone: "data",
-                  deskripsi: "Bersih & ternormalisasi",
+                  deskripsi: "Harga, cuaca & inflasi di PostgreSQL",
                   metrik: pipeline ? formatAngka(pipeline.silver) : "—",
                 },
                 {
@@ -427,6 +464,37 @@ export function SumberPage() {
                 },
               ]}
             />
+            {pipeline?.crawl7h && (
+              <ul
+                aria-label="Hasil crawl 7 hari terakhir"
+                className="flex flex-wrap gap-2 text-[13px]"
+              >
+                {(
+                  [
+                    ["Data baru", pipeline.crawl7h.segar, "normal"],
+                    ["Tidak berubah", pipeline.crawl7h.duplikat, "normal"],
+                    ["Belum ada data baru", pipeline.crawl7h.diteruskan, "waspada"],
+                    ["Dilewati", pipeline.crawl7h.dilewati, "netral"],
+                    ["Gagal", pipeline.crawl7h.gagal, "defisit"],
+                  ] as const
+                ).map(([label, n, tone]) => (
+                  <li key={label}>
+                    <StatusBadge tone={n > 0 ? tone : "netral"}>
+                      {label}: {formatAngka(n)}
+                    </StatusBadge>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {pipeline?.arsip && (
+              <p className="text-[13px] text-muted-foreground">
+                {pipeline.arsip.terakhir
+                  ? `Arsip Parquet memuat ${formatAngka(pipeline.arsip.dataset)} dataset, terakhir ditulis ${formatRelatif(pipeline.arsip.terakhir)}.`
+                  : "Arsip Parquet masih kosong. Jalankan crawl untuk mengisinya."}
+                {pipeline.dataTerakhir &&
+                  ` Data terbaru bertanggal ${formatTanggal(pipeline.dataTerakhir)}.`}
+              </p>
+            )}
           </section>
           <motion.div
             variants={stagger(0.06)}
@@ -468,7 +536,7 @@ export function SumberPage() {
                     )}
                   </div>
                   <p className="mt-1.5 text-xs text-muted-foreground">
-                    {v === null ? "Belum ada eksekusi untuk dihitung" : m.d}
+                    {v === null ? "Belum ada data 7 hari terakhir untuk dihitung" : m.d}
                   </p>
                 </motion.div>
               );

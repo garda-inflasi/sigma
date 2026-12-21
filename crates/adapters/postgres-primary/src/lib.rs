@@ -2,16 +2,32 @@
 //! `REPEATABLE READ READ ONLY` helper, and live G1 repositories (`eksekutif`, `kpi`,
 //! `siklus`, `master`). ZERO MongoDB or `pgvector`.
 
+pub mod audit_ops;
 pub mod audit_tx;
+pub mod brief_ops;
+pub mod cold_storage_ops;
 pub mod auth_ops;
+pub mod dashboard_ops;
 pub mod domain;
+pub mod ews_ops;
 pub mod g1;
+pub mod harga_ops;
 pub mod iam_master_ops;
+pub mod intervensi_ops;
+pub mod kpi_ops;
+pub mod lapangan_ops;
+pub mod master_ops;
 pub mod ops_05_10;
 pub mod ops_11_16;
 pub mod ops_17_21;
 pub mod ops_ingestion_medallion;
 pub mod ops_secondary;
+pub mod ml_terbit_ops;
+pub mod prediksi_ops;
+mod rujukan;
+pub mod rute_ops;
+mod siklus_engine;
+pub mod sumber_ops;
 pub mod worker_ops;
 
 use std::time::Duration;
@@ -20,18 +36,30 @@ use kernel::KernelError;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
 
-pub use audit_tx::{
-    AuditIntegrityReport, AuditWriteEvent, attach_impersonation_metadata, record_audit_tx,
-    verify_audit_chain_live,
-};
+pub use audit_ops::{AuditIntegrityReport, AuditListQuery, verify_audit_chain_live};
+pub use brief_ops::DrafBrief;
+pub use cold_storage_ops::{AksiLot, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas};
+pub use audit_tx::{AuditWriteEvent, attach_impersonation_metadata, record_audit_tx};
 pub use auth_ops::{PgAuthOps, RefreshRotationResult};
-pub use domain::{AuditListQuery, PgDomainRepo, UserListQuery};
+pub use dashboard_ops::Wilayah;
+pub use domain::{PgDomainRepo, UserListQuery};
 pub use iam_master_ops::{PgAdminMasterOps, check_audit_log_privileges, verify_catalog_against_db};
-pub use ops_05_10::{CreateHargaInput, KpiRawRow, PgOps0510, redact_config_json};
-pub use ops_11_16::{GangguanInput, PgOps1116, TelemetriBatchItem};
+pub use ews_ops::{
+    AturanUpdate, EwsFilter, HasilAksiEws, HasilAturan, HasilEvaluasi, HasilKirim, MAKS_PERCOBAAN_NOTIFIKASI, PesanEws,
+};
+pub use harga_ops::{CreateHargaInput, HargaFilter, HasilBulkHarga, HasilKirimHarga, MAKS_LIMIT_HARGA};
+pub use intervensi_ops::{AksiKartu, KartuBaru, Pelaku};
+pub use master_ops::{LokasiFilter, PedagangFilter, PerubahanFilter, UsulanBaru};
+pub use ops_05_10::{PgOps0510, redact_config_json};
+pub use ops_11_16::{GangguanInput, PgOps1116};
 pub use ops_17_21::PgOps1721;
 pub use ops_ingestion_medallion::PgMedallionOps;
 pub use ops_secondary::{CakupanPeran, PgSecondaryOps};
+pub use ml_terbit_ops::PgMlTerbitOps;
+pub use prediksi_ops::PgPrediksiOps;
+pub use rujukan::Rujukan;
+pub use rute_ops::{GangguanUbah, NeracaKomoditas, RencanaBaru, RuteRencana, SaldoWilayah};
+pub use sumber_ops::{AksiSumber, RekapCrawl, SumberJalan};
 pub use worker_ops::{
     AUDIT_MAINTENANCE_LOCK_KEY, MigrationEntry, MigrationReport, OutboxRelayReport, PgWorkerOps,
     derive_lock_key, enqueue_outbox_tx, extract_goose_up_sql, outbox_retry_backoff_secs,
@@ -39,8 +67,8 @@ pub use worker_ops::{
 };
 pub use g1::{
     AturanSiklusRow, EksekutifResponse, FiskalBlock, InflasiBlock, InstrumenItem,
-    IntervensiHitung, KabupatenRow, KecamatanRow, KomoditasRow, KpiIndikatorRow, KpiNilaiRow,
-    KpiTargetRow, LokasiSpasialRow, NeracaBlock, NeracaItem, PasarRow, PedagangRow,
+    IntervensiHitung, KabupatenRow, KomoditasRow, KpiIndikatorRow, KpiNilaiRow,
+    KpiTargetRow, NeracaBlock, NeracaItem, PasarRow,
     PenyumbangItem, PgG1Repo, SasaranBlock, SiklusAktifResponse, TitikSeriItem,
 };
 

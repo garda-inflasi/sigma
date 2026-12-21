@@ -29,7 +29,13 @@ import type {
 } from "@/lib/data/types";
 import type { Tone } from "@/lib/design/tokens";
 import { useCan } from "@/lib/auth/session-context";
-import { formatAngka, formatPersen, formatRelatif } from "@/lib/format";
+import type { DatasetCrawl } from "@/lib/api/sumber";
+import {
+  formatAngka,
+  formatPersen,
+  formatRelatif,
+  formatTanggal,
+} from "@/lib/format";
 import {
   useSumberDetail,
   useSumberEksekusi,
@@ -44,13 +50,28 @@ const STATUS_EKSEKUSI: Record<StatusEksekusi, { tone: Tone; label: string }> = {
   SUKSES: { tone: "normal", label: "Sukses" },
   SEBAGIAN: { tone: "waspada", label: "Sebagian" },
   GAGAL: { tone: "defisit", label: "Gagal" },
+  DILEWATI: { tone: "netral", label: "Dilewati" },
 };
+
+const STATUS_DATASET: Record<
+  DatasetCrawl["status"],
+  { tone: Tone; label: string }
+> = {
+  FRESH: { tone: "normal", label: "Data baru" },
+  SKIPPED_DUPLICATE: { tone: "normal", label: "Tidak berubah" },
+  STALE_CARRIED_FORWARD: { tone: "waspada", label: "Belum ada data baru" },
+  SKIPPED: { tone: "netral", label: "Dilewati" },
+  ERROR: { tone: "defisit", label: "Gagal" },
+};
+
+const tanpaAwalan = (pesan: string) => pesan.replace(/^DILEWATI: /, "");
 
 const PEMICU: Record<EksekusiSumber["pemicu"], string> = {
   JADWAL: "Jadwal",
   MANUAL: "Manual",
   CLI: "CLI",
   DEMO: "Contoh",
+  BACKFILL: "Isi ulang",
 };
 
 function BarisEksekusi({ e }: { e: EksekusiSumber }) {
@@ -68,8 +89,21 @@ function BarisEksekusi({ e }: { e: EksekusiSumber }) {
         {e.barisDitolak > 0 && `, ${formatAngka(e.barisDitolak)} ditolak`}
         {e.durasiMs !== null && `, ${formatAngka(e.durasiMs / 1000, 1)} dtk`}
       </p>
+      {!!e.duplikat && (
+        <p className="text-xs text-muted-foreground">
+          {formatAngka(e.duplikat)} dataset tidak berubah sejak crawl
+          sebelumnya.
+        </p>
+      )}
+      {!!e.dilewati && e.alasan && (
+        <p className="text-xs break-words text-muted-foreground">
+          {formatAngka(e.dilewati)} dataset dilewati: {tanpaAwalan(e.alasan)}
+        </p>
+      )}
       {e.galat && (
-        <p className="text-xs break-words text-defisit-ink">{e.galat}</p>
+        <p className="text-xs break-words whitespace-pre-line text-defisit-ink">
+          {e.galat}
+        </p>
       )}
       {e.takTerpetakan.length > 0 && (
         <details className="text-xs">
@@ -97,6 +131,42 @@ function BarisEksekusi({ e }: { e: EksekusiSumber }) {
             </li>
           ))}
         </ul>
+      )}
+    </li>
+  );
+}
+
+/** Hasil terakhir satu dataset crawler dan arsip Parquet-nya. */
+function BarisDataset({ d }: { d: DatasetCrawl }) {
+  const s = STATUS_DATASET[d.status];
+  return (
+    <li className="space-y-1 rounded-lg border border-border bg-card p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <code className="num break-all">{d.nama}</code>
+        <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+      </div>
+      <p className="num text-muted-foreground">
+        {d.dataTerakhir
+          ? `Data sampai ${formatTanggal(d.dataTerakhir)}`
+          : "Tanggal data belum diketahui"}
+        {d.barisBaru > 0 && `, ${formatAngka(d.barisBaru)} baris baru`}
+      </p>
+      {(d.status === "ERROR" || d.status === "SKIPPED") && d.pesan && (
+        <p
+          className={
+            d.status === "ERROR"
+              ? "break-words text-defisit-ink"
+              : "break-words text-muted-foreground"
+          }
+        >
+          {tanpaAwalan(d.pesan)}
+        </p>
+      )}
+      {d.arsipLokasi && (
+        <p className="break-all text-muted-foreground">
+          Parquet {formatAngka(d.arsipBaris ?? 0)} baris:{" "}
+          <code>{d.arsipLokasi}</code>
+        </p>
       )}
     </li>
   );
@@ -165,7 +235,14 @@ export function SumberDetail({
                 keterangan={
                   <>
                     Langkah berikutnya: {langkahSumber(info, bolehKelola)}.
-                    {info.status === "GAGAL" && galatTerakhir && (
+                    {info.keterangan && info.status !== "NONAKTIF" && (
+                      <span className="mt-1 block text-xs break-words">
+                        {info.keterangan}
+                      </span>
+                    )}
+                    {info.status === "GAGAL" &&
+                      !info.keterangan &&
+                      galatTerakhir && (
                       <span className="mt-1 block text-xs break-words text-defisit-ink">
                         Galat terakhir: {galatTerakhir}
                       </span>
@@ -199,11 +276,18 @@ export function SumberDetail({
                           : `${formatAngka(segar.keberhasilan7h, 1)}%`}
                       </span>
                     </MetaItem>
-                    <MetaItem label="Latensi">
-                      <span className="num">
-                        {formatAngka(segar.latensiMs)} ms
-                      </span>
+                    <MetaItem label="Data sampai">
+                      {segar.dataTerakhir
+                        ? formatTanggal(segar.dataTerakhir)
+                        : "Belum ada data"}
                     </MetaItem>
+                    {segar.latensiMs > 0 && (
+                      <MetaItem label="Latensi">
+                        <span className="num">
+                          {formatAngka(segar.latensiMs)} ms
+                        </span>
+                      </MetaItem>
+                    )}
                     <MetaItem label="Kepatuhan robots.txt">
                       {segar.robotsTxtPatuh ? "Patuh" : "Tidak patuh"}
                     </MetaItem>
@@ -218,6 +302,18 @@ export function SumberDetail({
                       {segar.atribusi}
                     </MetaItem>
                   </MetaGrid>
+                </InspectorSection>
+              )}
+
+              {segar && segar.dataset.length > 0 && (
+                <InspectorSection
+                  title={`Dataset crawler (${formatAngka(segar.dataset.length)})`}
+                >
+                  <ul className="scrollbar-thin max-h-80 space-y-2 overflow-y-auto">
+                    {segar.dataset.map((d) => (
+                      <BarisDataset key={`${d.sumber}:${d.nama}`} d={d} />
+                    ))}
+                  </ul>
                 </InspectorSection>
               )}
 
@@ -291,7 +387,8 @@ export function SumberDetail({
                 </SpringButton>
                 {!info.bisaDijalankan && (
                   <p className="text-xs text-muted-foreground">
-                    Sumber ini belum memiliki konektor ingestion.
+                    {info.keterangan ||
+                      "Sumber ini belum memiliki konektor ingestion."}
                   </p>
                 )}
                 {info.status === "DIJEDA" && (

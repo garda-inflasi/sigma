@@ -146,6 +146,28 @@ impl EmailAdapter {
         self.send_email(to_email, subject, &text, &html, "invitation").await
     }
 
+    /// Early warning for one recipient; `path` is the page of the alert in the app.
+    pub async fn send_ews_alert(
+        &self,
+        to_email: &str,
+        severity: &str,
+        judul: &str,
+        isi: &str,
+        path: &str,
+    ) -> Result<(), KernelError> {
+        let link = format!("{}{path}", self.cfg.app_base_url.trim_end_matches('/'));
+        let subject = format!("[EWS {severity}] {judul}");
+        let text = format!("{severity}: {judul}\n\n{isi}\n\nBuka di Garda Inflasi: {link}\n");
+        let html = format!(
+            "<p><strong>{}</strong>: {}</p><p>{}</p><p><a href=\"{}\">Buka di Garda Inflasi</a></p>",
+            escape_html(severity),
+            escape_html(judul),
+            escape_html(isi),
+            escape_html(&link)
+        );
+        self.send_email(to_email, &subject, &text, &html, "ews_alert").await
+    }
+
     async fn send_email(
         &self,
         to_email: &str,

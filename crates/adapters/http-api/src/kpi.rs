@@ -31,6 +31,9 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     Ok(())
 }
 
+/// Three years of monthly values.
+const BATAS_RIWAYAT: i64 = 36;
+
 #[derive(Debug, Default, Deserialize)]
 struct KpiQuery {
     wilayah: Option<String>,
@@ -158,13 +161,9 @@ async fn riwayat_kpi(
         .into_response();
     };
     let wilayah = q.wilayah.as_deref().filter(|s| !s.is_empty());
-    match pg.get_kpi_riwayat(&kode, wilayah, 12).await {
-        Ok(riwayat) => Json(json!({
-            "code": "OK",
-            "message": "Riwayat KPI berhasil diambil",
-            "data": { "kode": kode, "riwayat": riwayat }
-        }))
-        .into_response(),
+    match pg.kpi_riwayat(&kode, wilayah, BATAS_RIWAYAT).await {
+        Ok(Some((kpi, riwayat))) => Json(json!({ "code": "OK", "data": { "kpi": kpi, "riwayat": riwayat } })).into_response(),
+        Ok(None) => ApiError::new(ProblemCode::NotFound, "Indikator kinerja tidak ditemukan").into_response(),
         Err(e) => http_core::internal_error("kpi", e),
     }
 }

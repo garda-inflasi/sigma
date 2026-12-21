@@ -181,7 +181,9 @@ function IsiToast({ alert, rings, className }: { alert: EwsAlert; rings: number;
         </div>
         <p className="mt-1.5 font-display leading-snug font-semibold text-foreground">{alert.judul}</p>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          {alert.wilayah}, perubahan <span className={cn("num font-semibold", t.text)}>{formatNilaiEws(alert)}</span>
+          {alert.wilayah}
+          {alert.komoditasNama ? ` · ${alert.komoditasNama}` : ""}, {alert.satuanNilai === "mm" ? "curah hujan" : "perubahan"}{" "}
+          <span className={cn("num font-semibold", t.text)}>{formatNilaiEws(alert)}</span>
         </p>
       </div>
     </div>

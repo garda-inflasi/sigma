@@ -8,7 +8,6 @@ import {
   toProyeksiXaiProd,
   toRingkasanEksekutifProd,
   toSiklusAktifProd,
-  toSumberPipelineProd,
   type LampiranMlResponse,
 } from "./ml-prod";
 import { adaSinyalBelumDijembatani, dapatDitindaklanjutiEws } from "@/lib/ews/kritis";
@@ -337,6 +336,38 @@ describe("Mapper Prod (MongoDB datasafe/dataunseen) tanpa fallback DEMO", () => 
     assert.equal(model.length, 1);
     assert.match(model[0].versi, /lightgbm_quantile/);
     assert.equal(model[0].demo, false);
+    assert.equal(model[0].terbitan, true);
+    assert.equal(model[0].drift, null);
+  });
+
+  it("harga terakhir dan MAPE yang belum tercatat tetap null di tabel, detail, dan registri", () => {
+    const item = {
+      ...ML_NYATA.forecast_ringkas!.items[0],
+      harga_terakhir: null,
+      tanggal_terakhir: null,
+      metrik: { ...ML_NYATA.forecast_ringkas!.items[0].metrik, mape: null },
+    };
+    item.kurva = item.kurva.map((t) => ({ ...t, perubahan_p50_pct: null }));
+    const ml: LampiranMlResponse = {
+      ...ML_NYATA,
+      forecast_ringkas: { ...ML_NYATA.forecast_ringkas!, items: [item] },
+      forecast: {
+        tersedia: true,
+        komoditas_kode: "CBM-KRT",
+        kabupaten_kode: "1171",
+        wilayah_tersedia: ["1171"],
+        item: { ...item, riwayat: [], penjelasan: null },
+      },
+    };
+
+    const [baris] = toBarisProyeksiProd(ml);
+    assert.deepEqual([baris.kini, baris.pct, baris.lo, baris.hi, baris.mape], [null, null, null, null, null]);
+    assert.equal(baris.proyeksi, 57000);
+    assert.equal(toBarisModelProd(ml)[0].mape, null);
+
+    const xai = toProyeksiXaiProd("CBM-KRT", ml);
+    assert.deepEqual([xai.hargaKini, xai.perubahanPct, xai.interval, xai.model.mape], [null, null, null, null]);
+    assert.match(xai.narasi, /Harga terakhir komoditas ini belum tercatat/);
   });
 
   it("toEwsListProd menyaring baris DEMO PostgreSQL dan menyertakan sinyal MongoDB datasafe", () => {
@@ -395,28 +426,6 @@ describe("Mapper Prod (MongoDB datasafe/dataunseen) tanpa fallback DEMO", () => 
     assert.equal(dapatDitindaklanjutiEws({ id: "42", sumber: "ML_DATASAFE" }, false), true);
     assert.equal(dapatDitindaklanjutiEws({ id: "SUMBER_DATA:HARGA:SEMUA", sumber: "ML_DATASAFE" }, false), false);
     assert.equal(adaSinyalBelumDijembatani([{ id: "42", sumber: "ML_DATASAFE" }], false), false);
-  });
-
-  it("toSumberPipelineProd tidak pernah mengembalikan demo=true", () => {
-    const got = toSumberPipelineProd(
-      {
-        bronze: 100,
-        silver: 50,
-        gold: 10,
-        demo: true,
-        mutu: {
-          kelengkapan: 90,
-          akurasi: 90,
-          ketepatan_waktu: 90,
-          konsistensi: 90,
-        },
-      },
-      ML_NYATA,
-    );
-    assert.equal(got.demo, false);
-    assert.equal(got.bronze, 5);
-    assert.equal(got.silver, 4);
-    assert.equal(got.gold, 1);
   });
 
   it("siklus Medallion ml_predictions saat inflasi kosong namun makro & forecast terisi tetap memetakan forecast & model tanpa fallback demo", () => {

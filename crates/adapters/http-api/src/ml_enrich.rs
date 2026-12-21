@@ -1,19 +1,38 @@
 //! Automatic non-breaking `ml` response enrichment & `X-Garda-Data-Env: prod` demo filtering middleware.
 
+use std::collections::BTreeMap;
+
 use axum::body::{Body, to_bytes};
-use axum::extract::Request;
+use axum::extract::{MatchedPath, Query, Request};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use domain::read_models::prediksi::{DataEnvMode, attach_ml_metadata, filter_demo_data};
-use http::header;
+use http::{Method, header};
 use http_core::DataEnv;
 use serde_json::json;
 
 use crate::core::response::normalize_envelope_code;
+use crate::live::G1LiveDeps;
+use crate::ml_lampiran::{Permintaan, blok_untuk, lampiran};
 
 const MAX_ENRICH_BYTES: usize = 16 * 1024 * 1024;
 
-pub async fn ml_enrich_middleware(req: Request, next: Next) -> Response {
+/// Request details for the ML attachment; `None` on routes that get no ML results.
+fn permintaan_lampiran(req: &Request) -> Option<Permintaan> {
+    let rute = req.extensions().get::<MatchedPath>()?.as_str().to_string();
+    if req.method() != Method::GET || blok_untuk(&rute).is_empty() {
+        return None;
+    }
+    let query = Query::<BTreeMap<String, String>>::try_from_uri(req.uri()).map(|q| q.0).unwrap_or_default();
+    Some(Permintaan {
+        akhir: req.uri().path().rsplit('/').next().unwrap_or_default().to_string(),
+        query,
+        principal: req.extensions().get::<kernel::Principal>().cloned(),
+        rute,
+    })
+}
+
+pub async fn ml_enrich_middleware(mut req: Request, next: Next) -> Response {
     let requested_env = req
         .extensions()
         .get::<DataEnv>()
@@ -33,7 +52,11 @@ pub async fn ml_enrich_middleware(req: Request, next: Next) -> Response {
     } else {
         requested_env
     };
+    // Handlers that pick rows by environment must see the one that is really served.
+    req.extensions_mut().insert(data_env);
     let path = req.uri().path().to_string();
+    let deps = req.extensions().get::<G1LiveDeps>().cloned();
+    let permintaan = permintaan_lampiran(&req);
 
     // Only enrich JSON responses under `/v1/` (skip streaming SSE, CSV, binary photo, OpenAPI).
     let eligible = path.starts_with("/v1/")
@@ -72,12 +95,19 @@ pub async fn ml_enrich_middleware(req: Request, next: Next) -> Response {
         DataEnv::Prod => DataEnvMode::Prod,
         DataEnv::Staging => DataEnvMode::Staging,
     };
-    filter_demo_data(&mut json_val, mode);
-    attach_ml_metadata(
-        &mut json_val,
-        mode,
-        Some(json!({ "engine": "mlv2-rust", "filtered_demo": mode == DataEnvMode::Prod })),
-    );
+    if let Some(data) = json_val.get_mut("data") {
+        filter_demo_data(data, mode);
+    }
+    let mut ml = match (permintaan, mode) {
+        (Some(p), DataEnvMode::Prod) => lampiran(deps.as_ref(), &p).await,
+        (Some(_), DataEnvMode::Staging) => {
+            json!({ "tersedia": false, "alasan": "MODE_STAGING", "data_utama": "POSTGRES" })
+        }
+        (None, _) => json!({}),
+    };
+    ml["engine"] = json!("mlv2-rust");
+    ml["filtered_demo"] = json!(mode == DataEnvMode::Prod);
+    attach_ml_metadata(&mut json_val, mode, Some(ml));
 
     // Envelope normalization extracted to `http-api/src/core/response.rs` (ADR-08).
     normalize_envelope_code(&mut json_val, parts.status);

@@ -122,7 +122,7 @@ pub mod specs {
         SpecMethod::Delete,
         "/admin/v1/users/{id}",
         MANAGE_USERS_PERMISSION,
-        "Hapus/nonaktifkan pengguna",
+        "Hapus pengguna",
     );
     pub const USERS_RESET_PASSWORD: RouteSpec = RouteSpec::perm(
         SpecMethod::Post,
@@ -803,7 +803,7 @@ async fn delete_user(
             }
             Json(json!({
                 "code": "OK",
-                "message": "Pengguna dinonaktifkan",
+                "message": "Pengguna dihapus",
                 "data": { "id": id },
                 "revoked_sessions": fids.len()
             }))

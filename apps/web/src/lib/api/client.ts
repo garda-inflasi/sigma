@@ -30,7 +30,8 @@ async function kirimApi<T>(
   const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
   const envAktif = getLingkunganData();
   // 401 karena access token habis/dicabut → refresh senyap lalu ulangi sekali (lihat sesi-client).
-  const res = await fetchSesi(`${API_BASE}${path}`, {
+  // Init berupa fungsi: token CSRF dibaca ulang saat permintaan diulang setelah refresh.
+  const res = await fetchSesi(`${API_BASE}${path}`, () => ({
     credentials: "include",
     ...rest,
     headers: {
@@ -38,16 +39,18 @@ async function kirimApi<T>(
       [HEADER_DATA_ENV]: envAktif,
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      ...headerCsrf(rest.method),
       ...headers,
     },
-  });
+  }));
   if (!res.ok) {
     let payload: unknown;
     try {
       payload = await res.json();
     } catch {}
-    const msg = (payload as { message?: string } | undefined)?.message ?? `Permintaan gagal (${res.status})`;
-    throw new ApiError(res.status, msg, payload);
+    // API Rust menjawab galat sebagai Problem Details (RFC 9457): alasannya di `detail`, tanpa `message`.
+    const { message, detail } = (payload ?? {}) as { message?: string; detail?: string };
+    throw new ApiError(res.status, message ?? detail ?? `Permintaan gagal (${res.status})`, payload);
   }
   if (res.status === 204) return { data: undefined as T, res };
   const body = (await res.json()) as unknown;
@@ -82,7 +85,7 @@ export async function apiFetch<T>(path: string, init: RequestInit & { idempotenc
   return (await kirimApi<T>(path, init)).data;
 }
 
-/** Memuat respons lengkap termasuk lampiran `ml` (MongoDB datasafe/dataunseen) bila dikirim backend. */
+/** Memuat respons lengkap termasuk lampiran `ml` (hasil training) bila dikirim backend. */
 export async function apiFetchEnvelope<T>(
   path: string,
   init: RequestInit & { idempotencyKey?: string } = {},
@@ -111,9 +114,6 @@ export async function apiFetchHalaman<T>(path: string, init: RequestInit = {}): 
  * header `x-csrf-token` untuk permintaan yang mengubah state.
  */
 export async function bffFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
-  const mutating = method !== "GET" && method !== "HEAD";
-
   // Init berupa fungsi: token CSRF dibaca ulang saat permintaan diulang setelah refresh.
   const res = await fetchSesi(path, () => ({
     credentials: "same-origin",
@@ -121,7 +121,7 @@ export async function bffFetch<T>(path: string, init: RequestInit = {}): Promise
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      ...(mutating ? { "x-csrf-token": readCsrfToken() } : {}),
+      ...headerCsrf(init.method),
       ...init.headers,
     },
   }));
@@ -138,6 +138,11 @@ export async function bffFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+/** Header CSRF untuk permintaan yang mengubah data; BFF maupun API menolak (403) penulisan ber-cookie tanpanya. */
+function headerCsrf(method = "GET"): Record<string, string> {
+  return ["GET", "HEAD"].includes(method.toUpperCase()) ? {} : { "x-csrf-token": readCsrfToken() };
 }
 
 /** Membaca token CSRF dari cookie non-httpOnly (pola double-submit). */

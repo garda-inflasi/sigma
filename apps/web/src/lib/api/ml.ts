@@ -1,5 +1,5 @@
 /**
- * Lampiran `ml` (hasil training MongoDB `ml_predictions` dan kesegaran Medallion Bronze/PostgreSQL, dibaca API Go) dalam bentuk camelCase
+ * Lampiran `ml` (hasil training dan kesegaran Medallion Bronze di PostgreSQL, dibaca API) dalam bentuk camelCase
  * untuk UI, beserta daftar siklus training (`GET /v1/ml/cycles`). Kontrak: docs/PIPELINE-DATA-ML.md §5.
  *
  * `data` endpoint lama tidak pernah disentuh di sini: modul ini hanya membaca kunci `ml` di samping `data`. Mode mock

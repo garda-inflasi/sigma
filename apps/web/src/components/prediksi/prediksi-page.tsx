@@ -45,13 +45,20 @@ import {
   modelUsang,
   ringkasEvaluasi,
   ringkasSegarkan,
+  teksPersen,
+  teksRupiah,
   type BarisModel,
   type BarisProyeksi,
 } from "@/lib/api/prediksi";
 import { useCan } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
 import { KOMODITAS } from "@/lib/data/reference";
-import { formatPersen, formatRelatif, formatRupiah } from "@/lib/format";
+import {
+  formatPersen,
+  formatRelatif,
+  formatRupiah,
+  formatTanggal,
+} from "@/lib/format";
 import { GLOSARIUM } from "@/lib/glosarium";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import {
@@ -80,6 +87,35 @@ import {
 
 const TAB = ["proyeksi", "komoditas", "simulasi", "model"] as const;
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
+
+/** Naik di atas 5% perlu tindakan, turun di bawah 3% menguntungkan pembeli; tanpa angka tidak dinilai. */
+const toneProyeksi = (pct: number | null) =>
+  pct === null
+    ? "netral"
+    : pct > 5
+      ? "defisit"
+      : pct < -3
+        ? "surplus"
+        : "normal";
+
+const TANPA_PROYEKSI = {
+  title: "Belum ada proyeksi harga",
+  description:
+    "Proyeksi terbit otomatis setelah siklus ML pertama selesai (tiap jam), atau setelah model komoditas dilatih dan dipromosikan di tab Model.",
+};
+
+const TANPA_MODEL = {
+  title: "Belum ada model",
+  description:
+    "Model terbit otomatis dari siklus ML tiap jam, atau latih model komoditas dari harga tervalidasi dengan tombol di atas.",
+};
+
+const TEKS_TONE = {
+  netral: "text-muted-foreground",
+  defisit: "text-defisit-ink",
+  surplus: "text-surplus-ink",
+  normal: "text-normal-ink",
+} as const;
 
 function Slider({
   label,
@@ -263,9 +299,11 @@ export function PrediksiPage() {
     error: galatXai,
     refetch: muatUlangXai,
   } = useXai(kode, !mlAktif);
+  const ringkasanProyeksi = useProyeksiRingkasan();
   const { data: proyeksiLama, isLoading: memuatProyeksiLama } =
-    useProyeksiRingkasan();
-  const { data: model, isLoading: memuatModel } = useModelPrediksi();
+    ringkasanProyeksi;
+  const registri = useModelPrediksi();
+  const { data: model, isLoading: memuatModel } = registri;
   // Mode Prod dengan hasil training: proyeksi, tabel komoditas, dan metrik model mengikuti siklus pilihan (?cycle_id=).
   const [kabupaten, setKabupaten] = useState(
     params.get("kabupaten") ?? KABUPATEN_ML_BAWAAN,
@@ -286,9 +324,9 @@ export function PrediksiPage() {
     resetSegarkan();
   }, [kode, resetSegarkan]);
   const barisTerpilih = proyeksi?.find((p) => p.id === kode);
-  const namaTerpilih =
-    barisTerpilih?.nama ?? (ml.aktif ? namaKomoditasMl(kode) : kode);
-  const demo = [...(proyeksi ?? []), ...(model ?? [])].some((r) => r.demo);
+  const namaTerpilih = barisTerpilih?.nama ?? namaKomoditasMl(kode);
+  const semuaBaris = [...(proyeksi ?? []), ...(model ?? [])];
+  const demo = semuaBaris.some((r) => r.demo);
   const alasanSegarkan = alasanTakBisaSegarkan(
     model,
     kode,
@@ -305,34 +343,33 @@ export function PrediksiPage() {
       : KOMODITAS_PILOT.map((k) => ({ kode: k.kode, nama: k.nama }));
     return daftar.some((d) => d.kode === kode)
       ? daftar
-      : [{ kode, nama: kode }, ...daftar];
+      : [{ kode, nama: namaKomoditasMl(kode) }, ...daftar];
   }, [proyeksi, kode]);
 
   const perluTindakan = useMemo(
-    () => (proyeksi ?? []).filter((p) => p.pct > 5).length,
+    () => (proyeksi ?? []).filter((p) => (p.pct ?? 0) > 5).length,
     [proyeksi],
   );
 
   const ringkasan: ItemRingkas[] = [
     {
       label: `Proyeksi ${namaTerpilih}`,
-      nilai: xai ? formatPersen(xai.perubahanPct, { signed: true }) : "–",
-      keterangan: xai ? `dalam ${xai.horizonHari} hari` : "Memuat…",
-      tone: !xai
-        ? "netral"
-        : xai.perubahanPct > 5
-          ? "defisit"
-          : xai.perubahanPct < -3
-            ? "surplus"
-            : "normal",
+      nilai: xai ? teksPersen(xai.perubahanPct, { signed: true }) : "–",
+      keterangan: xai
+        ? `dalam ${xai.horizonHari} hari`
+        : xaiGalat
+          ? "Belum tersedia"
+          : "Memuat…",
+      tone: xai ? toneProyeksi(xai.perubahanPct) : "netral",
       arti: GLOSARIUM.delta,
     },
     {
       label: "Harga kini",
-      nilai: xai ? formatRupiah(xai.hargaKini) : "–",
-      keterangan: barisTerpilih
-        ? `Menjadi ${formatRupiah(barisTerpilih.proyeksi)}`
-        : "per kg",
+      nilai: xai ? teksRupiah(xai.hargaKini) : "–",
+      keterangan:
+        barisTerpilih?.proyeksi != null
+          ? `Menjadi ${formatRupiah(barisTerpilih.proyeksi)}`
+          : "per kg",
       tone: "data",
     },
     {
@@ -345,8 +382,11 @@ export function PrediksiPage() {
     },
     {
       label: "Akurasi model",
-      nilai: xai ? formatPersen(xai.model.mape) : "–",
-      keterangan: "Rata-rata meleset",
+      nilai: xai ? teksPersen(xai.model.mape) : "–",
+      keterangan:
+        xai && xai.model.mape === null
+          ? "Belum dapat diuji"
+          : "Rata-rata meleset",
       tone: "netral",
       arti: GLOSARIUM.mape,
       onClick: () => setTab("model"),
@@ -379,19 +419,12 @@ export function PrediksiPage() {
         accessorKey: "pct",
         header: "Perubahan",
         cell: ({ getValue }) => {
-          const v = getValue<number>();
+          const v = getValue<number | null>();
           return (
             <span
-              className={cn(
-                "num font-semibold",
-                v > 5
-                  ? "text-defisit-ink"
-                  : v < -3
-                    ? "text-surplus-ink"
-                    : "text-normal-ink",
-              )}
+              className={cn("num font-semibold", TEKS_TONE[toneProyeksi(v)])}
             >
-              {formatPersen(v, { signed: true })}
+              {teksPersen(v, { signed: true })}
             </span>
           );
         },
@@ -399,8 +432,15 @@ export function PrediksiPage() {
       {
         accessorKey: "kini",
         header: "Harga kini",
-        cell: ({ getValue }) => (
-          <span className="num">{formatRupiah(getValue<number>())}</span>
+        cell: ({ row: { original: r } }) => (
+          <span className="num">
+            {teksRupiah(r.kini)}
+            {r.kini !== null && r.tanggalHarga && (
+              <span className="block text-xs text-muted-foreground">
+                {formatTanggal(r.tanggalHarga)}
+              </span>
+            )}
+          </span>
         ),
       },
       {
@@ -408,7 +448,7 @@ export function PrediksiPage() {
         header: "Proyeksi 14 hari",
         cell: ({ getValue }) => (
           <span className="num font-semibold">
-            {formatRupiah(getValue<number>())}
+            {teksRupiah(getValue<number | null>())}
           </span>
         ),
       },
@@ -417,8 +457,9 @@ export function PrediksiPage() {
         header: "Rentang 80%",
         cell: ({ row: { original: r } }) => (
           <span className="num text-xs text-muted-foreground">
-            {formatPersen(r.lo, { signed: true })} s.d.{" "}
-            {formatPersen(r.hi, { signed: true })}
+            {r.lo === null && r.hi === null
+              ? "–"
+              : `${teksPersen(r.lo, { signed: true })} s.d. ${teksPersen(r.hi, { signed: true })}`}
           </span>
         ),
       },
@@ -426,7 +467,7 @@ export function PrediksiPage() {
         accessorKey: "mape",
         header: "MAPE",
         cell: ({ getValue }) => (
-          <span className="num">{formatPersen(getValue<number>())}</span>
+          <span className="num">{teksPersen(getValue<number | null>())}</span>
         ),
       },
     ],
@@ -479,7 +520,7 @@ export function PrediksiPage() {
         accessorKey: "mape",
         header: "MAPE backtest",
         cell: ({ getValue }) => (
-          <span className="num">{formatPersen(getValue<number>())}</span>
+          <span className="num">{teksPersen(getValue<number | null>())}</span>
         ),
       },
       {
@@ -488,9 +529,7 @@ export function PrediksiPage() {
         cell: ({ getValue }) => {
           const v = getValue<number | null>();
           return (
-            <span className="num text-muted-foreground">
-              {v === null ? "–" : formatPersen(v)}
-            </span>
+            <span className="num text-muted-foreground">{teksPersen(v)}</span>
           );
         },
       },
@@ -513,6 +552,7 @@ export function PrediksiPage() {
             <span className="num">{formatRelatif(r.dilatihPada)}</span>
             {modelUsang(r) && <StatusBadge tone="waspada">Usang</StatusBadge>}
             {r.demo && <StatusBadge tone="netral">Demo</StatusBadge>}
+            {r.terbitan && <StatusBadge tone="data">Otomatis</StatusBadge>}
           </span>
         ),
       },
@@ -520,15 +560,15 @@ export function PrediksiPage() {
         accessorKey: "drift",
         header: "Drift (PSI)",
         cell: ({ getValue }) => {
-          const v = getValue<number>();
+          const v = getValue<number | null>();
           return (
             <span
               className={cn(
                 "num",
-                v > 0.1 ? "text-waspada-ink" : "text-muted-foreground",
+                (v ?? 0) > 0.1 ? "text-waspada-ink" : "text-muted-foreground",
               )}
             >
-              {v.toFixed(2).replace(".", ",")}
+              {v === null ? "–" : v.toFixed(2).replace(".", ",")}
             </span>
           );
         },
@@ -619,8 +659,9 @@ export function PrediksiPage() {
           role="note"
           className="shrink-0 rounded-lg border border-waspada/30 bg-waspada-soft/60 px-3 py-1.5 text-xs text-waspada-ink dark:bg-waspada/10"
         >
-          Data demo: proyeksi dan registri model di halaman ini berasal dari
-          seed contoh, bukan keluaran model sungguhan.
+          {semuaBaris.every((r) => r.demo)
+            ? "Data demo: proyeksi dan registri model di halaman ini berasal dari seed contoh, bukan keluaran model sungguhan."
+            : "Sebagian data demo: model bertanda Demo dan proyeksinya berasal dari seed contoh, bukan keluaran model sungguhan."}
         </p>
       )}
 
@@ -684,7 +725,7 @@ export function PrediksiPage() {
             <EmptyState
               icon={LineChart}
               title="Proyeksi harga belum tersedia di Mode Prod"
-              description="Siklus training terbaru di MongoDB ml_predictions belum memiliki seri forecast harga harian untuk wilayah/komoditas ini."
+              description="Siklus training terbaru belum memiliki seri forecast harga harian untuk wilayah atau komoditas ini."
             />
           )}
         </IsiPas>
@@ -730,49 +771,61 @@ export function PrediksiPage() {
             Klik nama komoditas untuk melihat proyeksinya. Centang beberapa
             untuk diteruskan ke kanban intervensi.
           </p>
-          <DataTable
-            isiPenuh
-            data={proyeksi}
-            isLoading={memuatProyeksi}
-            columns={kolomProyeksi}
-            getRowId={(r) => r.id}
-            entityLabel="komoditas"
-            pageSize={25}
-            initialSorting={[{ id: "pct", desc: true }]}
-            searchPlaceholder="Cari komoditas"
-            rowTone={(r) =>
-              r.pct > 5 ? "defisit" : r.pct < -3 ? "surplus" : undefined
-            }
-            bulkActions={[
-              {
-                id: "teruskan",
-                label: "Teruskan ke intervensi",
-                icon: ArrowRightLeft,
-                perm: "intervensi.kelola",
-                tone: "data",
-                run: (r) => {
-                  toast.success(`${r.length} kartu intervensi dibuat`);
-                  router.push("/intervensi");
+          {!ml.aktif && ringkasanProyeksi.isError && !proyeksi ? (
+            <PanelGalat
+              judul="Daftar proyeksi gagal dimuat."
+              error={ringkasanProyeksi.error}
+              onCoba={() => void ringkasanProyeksi.refetch()}
+            />
+          ) : (
+            <DataTable
+              isiPenuh
+              empty={proyeksi?.length ? undefined : TANPA_PROYEKSI}
+              data={proyeksi}
+              isLoading={memuatProyeksi}
+              columns={kolomProyeksi}
+              getRowId={(r) => r.id}
+              entityLabel="komoditas"
+              pageSize={25}
+              initialSorting={[{ id: "pct", desc: true }]}
+              searchPlaceholder="Cari komoditas"
+              rowTone={(r) => {
+                const tone = toneProyeksi(r.pct);
+                return tone === "defisit" || tone === "surplus"
+                  ? tone
+                  : undefined;
+              }}
+              bulkActions={[
+                {
+                  id: "teruskan",
+                  label: "Teruskan ke intervensi",
+                  icon: ArrowRightLeft,
+                  perm: "intervensi.kelola",
+                  tone: "data",
+                  run: (r) => {
+                    toast.success(`${r.length} kartu intervensi dibuat`);
+                    router.push("/intervensi");
+                  },
                 },
-              },
-              {
-                id: "ekspor",
-                label: "Ekspor CSV",
-                icon: Download,
-                run: (r) =>
-                  exportCsv(
-                    r,
-                    [
-                      { header: "Komoditas", value: (x) => x.nama },
-                      { header: "Kini", value: (x) => x.kini },
-                      { header: "Proyeksi", value: (x) => x.proyeksi },
-                      { header: "Perubahan (%)", value: (x) => x.pct },
-                    ],
-                    "proyeksi",
-                  ),
-              },
-            ]}
-          />
+                {
+                  id: "ekspor",
+                  label: "Ekspor CSV",
+                  icon: Download,
+                  run: (r) =>
+                    exportCsv(
+                      r,
+                      [
+                        { header: "Komoditas", value: (x) => x.nama },
+                        { header: "Kini", value: (x) => x.kini },
+                        { header: "Proyeksi", value: (x) => x.proyeksi },
+                        { header: "Perubahan (%)", value: (x) => x.pct },
+                      ],
+                      "proyeksi",
+                    ),
+                },
+              ]}
+            />
+          )}
         </IsiPas>
       )}
 
@@ -800,7 +853,7 @@ export function PrediksiPage() {
               <p role="status" className="text-xs text-muted-foreground">
                 {statusMl?.tersedia
                   ? `Layanan ML ${statusMl.versi} siap. `
-                  : "Layanan ML tidak tersedia; proyeksi demo tetap tampil. "}
+                  : "Layanan ML tidak tersedia; proyeksi yang sudah ada tetap tampil. "}
                 Model baru berstatus kandidat sampai dipromosikan di tabel.{" "}
                 {catatanSegarkan ??
                   "Segarkan meramal ulang dari harga terbaru tanpa melatih ulang."}
@@ -815,9 +868,17 @@ export function PrediksiPage() {
               kurung).
             </p>
           )}
-          {!ml.aktif && (
+          {!ml.aktif && registri.isError && !model && (
+            <PanelGalat
+              judul="Registri model gagal dimuat."
+              error={registri.error}
+              onCoba={() => void registri.refetch()}
+            />
+          )}
+          {!ml.aktif && !(registri.isError && !model) && (
             <DataTable
               isiPenuh
+              empty={model?.length ? undefined : TANPA_MODEL}
               data={model}
               isLoading={memuatModel}
               columns={kolomModel}
@@ -844,7 +905,8 @@ export function PrediksiPage() {
                   icon: Rocket,
                   perm: "model.kelola",
                   tone: "data",
-                  enabled: (r) => r.every((x) => x.status !== "PRODUKSI"),
+                  enabled: (r) =>
+                    r.every((x) => x.status !== "PRODUKSI" && !x.terbitan),
                   confirm: {
                     title: "Promosikan model terpilih?",
                     description: (n) =>
@@ -863,7 +925,8 @@ export function PrediksiPage() {
                   label: "Arsipkan kandidat",
                   icon: Archive,
                   perm: "model.kelola",
-                  enabled: (r) => r.every((x) => x.status === "KANDIDAT"),
+                  enabled: (r) =>
+                    r.every((x) => x.status === "KANDIDAT" && !x.terbitan),
                   run: (r) =>
                     aksiModel.mutateAsync({
                       aksi: "arsip",

@@ -68,7 +68,7 @@ async fn init_pool(cfg: &CrawlerConfig) -> Option<sqlx::PgPool> {
     let pool_cfg = PgPoolConfig::new("crawler", dsn.expose(), cfg.db_max_connections);
     match build_pool(&pool_cfg).await {
         Ok(pool) => {
-            tracing::info!("PostgreSQL pool crawler aktif");
+            tracing::info!(deploy_env = cfg.deploy_env, bucket = %cfg.s3_bucket, "PostgreSQL pool crawler aktif");
             Some(pool)
         }
         Err(e) => {
@@ -111,7 +111,7 @@ async fn run() -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string())?;
             if !no_notify_ml {
-                notify_ml_pipeline(&cfg.ml_pipeline_url).await;
+                notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await;
             }
             let json = serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())?;
             println!("{json}");

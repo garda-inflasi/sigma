@@ -81,7 +81,7 @@ const actions: BulkAction<MasterWilayahRow>[] = [
 
 /** Tabel wilayah (kode BPS), baca-saja; klik baris menampilkan jumlah kecamatan dan pasar di wilayah itu. */
 export function WilayahPanel() {
-  const { data, isLoading } = useMasterWilayah();
+  const { data, isLoading, error, refetch } = useMasterWilayah();
   const [kode, setKode] = useState<string | null>(null);
   return (
     <>
@@ -89,6 +89,8 @@ export function WilayahPanel() {
         isiPenuh
         data={data}
         isLoading={isLoading}
+        error={error}
+        onCoba={() => void refetch()}
         columns={kolom}
         getRowId={(r) => r.id}
         entityLabel="wilayah"

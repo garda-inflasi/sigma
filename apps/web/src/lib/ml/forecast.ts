@@ -73,24 +73,32 @@ export function seriGrafikForecast(
   return seri.sort((a, b) => a.ts - b.ts);
 }
 
+/** Perubahan persen (satu desimal) dari `kini` ke `nilai`; null bila salah satunya tidak diketahui. */
+export function perubahanPersen(
+  nilai: number | null | undefined,
+  kini: number | null | undefined,
+): number | null {
+  if (nilai == null || kini == null || kini <= 0) return null;
+  return Math.round(((nilai - kini) / kini) * 1000) / 10;
+}
+
+const bulat = (v: number | null | undefined): number | null =>
+  v == null ? null : Math.round(v);
+
 /** Baris tabel proyeksi lama (`/prediksi` tab Komoditas) dari forecast siklus pilihan, horizon 14 hari. */
 export function barisDariForecast(f: ForecastMl): BarisProyeksi {
   const t = titikHorizon(f.kurva, 14) ?? f.kurva[0];
-  const kini = f.hargaTerakhir ?? 0;
-  const p50 = t?.p50 ?? kini;
-  const pct = (v: number | null | undefined) =>
-    kini > 0 && v !== null && v !== undefined
-      ? Math.round(((v - kini) / kini) * 1000) / 10
-      : 0;
+  const kini = f.hargaTerakhir;
   return {
     id: f.komoditasKode,
     nama: namaKomoditasMl(f.komoditasKode),
-    kini: Math.round(kini),
-    proyeksi: Math.round(p50),
-    pct: t?.perubahanP50Pct ?? pct(p50),
-    lo: pct(t?.p10),
-    hi: pct(t?.p90),
-    mape: f.metrik.mape ?? 0,
+    kini: bulat(kini),
+    tanggalHarga: f.tanggalTerakhir,
+    proyeksi: bulat(t?.p50),
+    pct: t?.perubahanP50Pct ?? perubahanPersen(t?.p50, kini),
+    lo: perubahanPersen(t?.p10, kini),
+    hi: perubahanPersen(t?.p90, kini),
+    mape: f.metrik.mape,
     demo: false,
   };
 }

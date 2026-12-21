@@ -85,30 +85,6 @@ impl PgG1Repo {
         Ok((items, total))
     }
 
-    pub async fn get_komoditas(&self, kode: &str) -> Result<Option<KomoditasRow>, KernelError> {
-        let row = sqlx::query(
-            "SELECT id, kode, nama, satuan, kategori, harga_acuan, status::text AS status, versi, pilot, shelf_life_hari
-               FROM komoditas WHERE kode = $1 LIMIT 1",
-        )
-        .bind(kode)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db_err("get_komoditas", e))?;
-
-        Ok(row.map(|r| KomoditasRow {
-            id: r.get::<i64, _>("id").to_string(),
-            kode: r.get("kode"),
-            nama: r.get("nama"),
-            satuan: r.get("satuan"),
-            kategori: r.get("kategori"),
-            harga_acuan: r.get("harga_acuan"),
-            status: r.get("status"),
-            versi: r.get("versi"),
-            pilot: r.get("pilot"),
-            shelf_life_hari: r.get("shelf_life_hari"),
-        }))
-    }
-
     pub async fn list_wilayah(&self, provinsi_kode: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<KabupatenRow>, i64), KernelError> {
         let total: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM kabupaten WHERE ($1::text IS NULL OR provinsi_kode = $1)",
@@ -190,103 +166,6 @@ impl PgG1Repo {
         Ok((items, total))
     }
 
-    pub async fn list_kecamatan(&self, kabupaten_kode: Option<&str>, limit: i64, offset: i64) -> Result<(Vec<KecamatanRow>, i64), KernelError> {
-        let total: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM kecamatan WHERE ($1::text IS NULL OR kabupaten_kode = $1)",
-        )
-        .bind(kabupaten_kode)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| map_db_err("count_kecamatan", e))?;
-
-        let rows = sqlx::query(
-            "SELECT id, kode, nama, kabupaten_kode, kode_dagri
-               FROM kecamatan
-              WHERE ($1::text IS NULL OR kabupaten_kode = $1)
-              ORDER BY kode ASC LIMIT $2 OFFSET $3",
-        )
-        .bind(kabupaten_kode)
-        .bind(limit.clamp(1, 500))
-        .bind(offset.max(0))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_db_err("list_kecamatan", e))?;
-
-        let items = rows
-            .into_iter()
-            .map(|r| KecamatanRow {
-                id: r.get::<i64, _>("id").to_string(),
-                kode: r.get("kode"),
-                nama: r.get("nama"),
-                kabupaten_kode: r.get("kabupaten_kode"),
-                kode_dagri: r.get("kode_dagri"),
-            })
-            .collect();
-        Ok((items, total))
-    }
-
-    pub async fn list_satuan(&self) -> Result<Vec<Value>, KernelError> {
-        let rows = sqlx::query("SELECT id, kode, nama FROM satuan ORDER BY kode ASC")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| map_db_err("list_satuan", e))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                serde_json::json!({
-                    "id": r.get::<i64, _>("id").to_string(),
-                    "kode": r.get::<String, _>("kode"),
-                    "nama": r.get::<String, _>("nama"),
-                })
-            })
-            .collect())
-    }
-
-    pub async fn list_pedagang(&self, limit: i64) -> Result<Vec<PedagangRow>, KernelError> {
-        let rows = sqlx::query(
-            "SELECT id, kode, nama, aktif FROM pedagang ORDER BY id ASC LIMIT $1",
-        )
-        .bind(limit.clamp(1, 500))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_db_err("list_pedagang", e))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| PedagangRow {
-                id: r.get::<i64, _>("id").to_string(),
-                kode: r.get("kode"),
-                nama: r.get("nama"),
-                aktif: r.get("aktif"),
-            })
-            .collect())
-    }
-
-    pub async fn list_lokasi_spasial(&self, limit: i64) -> Result<Vec<LokasiSpasialRow>, KernelError> {
-        let rows = sqlx::query(
-            "SELECT id::text AS id, kode, jenis, nama, kabupaten_kode, kecamatan_kode, lat, lng, aktif, versi
-               FROM lokasi_spasial ORDER BY kode ASC LIMIT $1",
-        )
-        .bind(limit.clamp(1, 500))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_db_err("list_lokasi_spasial", e))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| LokasiSpasialRow {
-                id: r.get("id"),
-                kode: r.get("kode"),
-                jenis: r.get("jenis"),
-                nama: r.get("nama"),
-                kabupaten_kode: r.get("kabupaten_kode"),
-                kecamatan_kode: r.get("kecamatan_kode"),
-                lat: r.get("lat"),
-                lng: r.get("lng"),
-                aktif: r.get("aktif"),
-                versi: r.get("versi"),
-            })
-            .collect())
-    }
-
     // ── Siklus Ekonomi ──────────────────────────────────────────────────────
 
     pub async fn get_siklus_aktif(&self, wilayah_kode: &str) -> Result<Option<SiklusAktifResponse>, KernelError> {
@@ -305,7 +184,16 @@ impl PgG1Repo {
             let siklus: String = r.get("siklus");
             let mulai_pada: DateTime<Utc> = r.get("mulai_pada");
             let otomatis: bool = r.get("otomatis");
-            let alasan: Option<Value> = r.get("alasan");
+            let mut alasan: Option<Value> = r.get("alasan");
+            for daftar in ["pemicu", "ditekan"] {
+                let item = alasan.as_mut().and_then(|a| a.get_mut(daftar)).and_then(Value::as_array_mut);
+                for p in item.into_iter().flatten().filter_map(Value::as_object_mut) {
+                    if let Some(s) = p.get("siklus").and_then(Value::as_str).map(str::to_ascii_lowercase) {
+                        p.insert("siklus".into(), s.into());
+                    }
+                    p.entry("rincian").or_insert_with(|| "".into());
+                }
+            }
             SiklusAktifResponse {
                 siklus: siklus.to_ascii_lowercase(),
                 sejak: format_wib_date(mulai_pada),
@@ -425,11 +313,12 @@ impl PgG1Repo {
             series.truncate(6);
             series.reverse();
             let target = targets.remove(&kode);
-            let status = if latest.is_some() {
-                "TERSEDIA".to_string()
-            } else {
-                "MENUNGGU_DATA".to_string()
-            };
+            let arah_baik: String = d.get("arah_baik");
+            let status = ::kpi::status_capaian(
+                arah_baik == "TURUN",
+                latest.as_ref().map(|n| n.nilai),
+                target.as_ref().map(|t| (t.nilai, t.ambang_waspada)),
+            );
             out.push(KpiIndikatorRow {
                 kode,
                 kelompok: d.get("kelompok"),
@@ -437,13 +326,13 @@ impl PgG1Repo {
                 deskripsi: d.get("deskripsi"),
                 rumus: d.get("rumus"),
                 satuan: d.get("satuan"),
-                arah_baik: d.get("arah_baik"),
+                arah_baik,
                 frekuensi: d.get("frekuensi"),
                 otomatis: sumber_query.is_some(),
                 target,
                 nilai: latest,
                 tren: series,
-                status,
+                status: status.into(),
             });
         }
         Ok(out)
@@ -803,37 +692,6 @@ pub struct PasarRow {
     pub lat: f64,
     pub lng: f64,
     pub radius_meter: i32,
-    pub aktif: bool,
-    pub versi: i32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KecamatanRow {
-    pub id: String,
-    pub kode: String,
-    pub nama: String,
-    pub kabupaten_kode: String,
-    pub kode_dagri: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PedagangRow {
-    pub id: String,
-    pub kode: String,
-    pub nama: Option<String>,
-    pub aktif: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LokasiSpasialRow {
-    pub id: String,
-    pub kode: String,
-    pub jenis: String,
-    pub nama: String,
-    pub kabupaten_kode: String,
-    pub kecamatan_kode: Option<String>,
-    pub lat: f64,
-    pub lng: f64,
     pub aktif: bool,
     pub versi: i32,
 }

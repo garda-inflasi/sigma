@@ -9,16 +9,27 @@ publish.workspace = true
 [dependencies]
 backoffice = { path = "../../contexts/backoffice" }
 chrono.workspace = true
+cold-storage = { path = "../../contexts/cold-storage" }
+domain = { path = "../../domain" }
+dashboard = { path = "../../contexts/dashboard" }
+ews = { path = "../../contexts/ews" }
+intervensi = { path = "../../contexts/intervensi" }
+harga = { path = "../../contexts/harga" }
+kpi = { path = "../../contexts/kpi" }
+master = { path = "../../contexts/master" }
 kernel = { path = "../../kernel" }
 security = { path = "../security" }
 serde.workspace = true
 serde_json.workspace = true
+spasial = { path = "../../contexts/spasial" }
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+policy-brief = { path = "../../contexts/policy-brief" }
+prediksi = { path = "../../contexts/prediksi" }
 
 [lints]
 workspace = true

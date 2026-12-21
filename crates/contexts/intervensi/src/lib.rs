@@ -1,6 +1,8 @@
 //! Pure intervention (kanban) bounded context: exact 16-stage matrix mirrored from
 //! `packages/contracts/intervensi-tahap.json`, SoD approval checks, and EWS idempotency.
 
+pub mod papan;
+
 use chrono::{DateTime, Utc};
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};

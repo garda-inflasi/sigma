@@ -7,23 +7,43 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 
 pub const MAX_LOG_ENTRIES: usize = 60;
 
 /// Progress callback invoked by background cycle executors.
 pub type ProgressFn = Arc<dyn Fn(&str, i32, &str, Option<&str>) + Send + Sync>;
 
-/// Async executor launched by `POST /run`.
+/// Optional body of `POST /run`: the crawl run that produced new raw data.
+///
+/// An empty body or `{}` (scheduler, admin button) means "find the newest raw data yourself".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CycleRequest {
+    #[serde(default)]
+    pub raw_key: Option<String>,
+    #[serde(default)]
+    pub sumber: Option<String>,
+    #[serde(default)]
+    pub dataset: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+/// `status` value of a cycle that had nothing to train on; not a failure.
+pub const STATUS_SKIPPED: &str = "SKIPPED";
+
+/// Async executor launched by `POST /run` and by the hourly scheduler.
 pub type CycleExecutor =
-    Arc<dyn Fn(ProgressFn) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> + Send + Sync>;
+    Arc<dyn Fn(ProgressFn, CycleRequest) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> + Send + Sync>;
 
 /// JSON snapshot returned by `GET /status` and `POST /run`.
 #[derive(Debug, Clone, Serialize)]
@@ -103,18 +123,22 @@ impl PipelineControlState {
         }
     }
 
-    /// Claim exclusive manual slot and spawn background execution.
-    /// Returns `(true, snapshot)` when launched or `(false, snapshot)` when a run is already active.
-    pub fn start(&self, custom_job_id: Option<String>) -> (bool, ControlSnapshot) {
-        let jid = {
+    /// Claim the exclusive slot and spawn background execution (manual and scheduled runs alike).
+    /// Returns the running task and its snapshot, or `None` when a run is already active.
+    pub fn start(
+        &self,
+        custom_job_id: Option<String>,
+        request: CycleRequest,
+    ) -> (Option<JoinHandle<()>>, ControlSnapshot) {
+        {
             let mut s = self.inner.lock().expect("control lock poisoned");
             if s.berjalan {
-                return (false, s.clone());
+                return (None, s.clone());
             }
             let id = custom_job_id
                 .unwrap_or_else(|| format!("MLP-{}", Utc::now().timestamp_millis()));
             s.berjalan = true;
-            s.job_id = Some(id.clone());
+            s.job_id = Some(id);
             s.cycle_id = None;
             s.tahap = "ANTRIAN".into();
             s.progress_pct = 5;
@@ -127,22 +151,25 @@ impl PipelineControlState {
             )];
             s.hasil = None;
             s.error = None;
-            id
-        };
+        }
 
         let me = self.clone();
         let exec = self.executor.clone();
-        let _ = jid;
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let t0 = Instant::now();
             let progress_cb: ProgressFn = Arc::new({
                 let me = me.clone();
                 move |stage, pct, msg, cid| me.record_progress(stage, pct, msg, cid)
             });
-            match exec(progress_cb).await {
+            match exec(progress_cb, request).await {
                 Ok(result) => {
                     let cid = result.get("cycle_id").and_then(Value::as_str);
-                    me.record_progress("SELESAI", 100, "Siklus selesai.", cid);
+                    if result.get("status").and_then(Value::as_str) == Some(STATUS_SKIPPED) {
+                        let why = result.get("pesan").and_then(Value::as_str).unwrap_or_default();
+                        me.record_progress(STATUS_SKIPPED, 100, &format!("Siklus dilewati: {why}"), cid);
+                    } else {
+                        me.record_progress("SELESAI", 100, "Siklus selesai.", cid);
+                    }
                     let mut s = me.inner.lock().expect("control lock poisoned");
                     s.berjalan = false;
                     s.selesai = Some(Utc::now().to_rfc3339());
@@ -160,7 +187,7 @@ impl PipelineControlState {
             }
         });
 
-        (true, self.snapshot())
+        (Some(task), self.snapshot())
     }
 }
 
@@ -181,11 +208,23 @@ async fn status_handler(State(state): State<PipelineControlState>) -> impl IntoR
     Json(state.snapshot())
 }
 
-async fn run_handler(State(state): State<PipelineControlState>) -> impl IntoResponse {
-    let (started, snap) = state.start(None);
-    if started {
-        (StatusCode::ACCEPTED, Json(snap))
+async fn run_handler(State(state): State<PipelineControlState>, body: Bytes) -> Response {
+    let request = if body.is_empty() {
+        CycleRequest::default()
     } else {
-        (StatusCode::CONFLICT, Json(snap))
+        match serde_json::from_slice(&body) {
+            Ok(r) => r,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "BODY_TIDAK_VALID", "pesan": format!("body /run tidak valid: {e}") })),
+                )
+                    .into_response();
+            }
+        }
+    };
+    match state.start(None, request) {
+        (Some(_), snap) => (StatusCode::ACCEPTED, Json(snap)).into_response(),
+        (None, snap) => (StatusCode::CONFLICT, Json(snap)).into_response(),
     }
 }

@@ -136,6 +136,46 @@ describe("EwsPage: KRITIS aktif", () => {
     assert.equal(screen.queryByText(selesai.judul), null, "KRITIS yang selesai tidak dianggap aktif");
   });
 
+  it("Abaikan menuntut alasan dan mengirimkannya ke server", async () => {
+    pasang();
+    api.pulihkan();
+    api = pasangFetchPalsu({
+      "GET /v1/ews": amplop([siaga]),
+      "GET /v1/ews/aturan": amplop([]),
+      "GET /v1/ews/notifikasi/preferensi": amplop({ preferensi: [], vapid_public_key: "" }),
+      "POST /v1/ews/bulk": amplop({ berhasil: 1, gagal: 0 }),
+    });
+    const { user } = renderHalaman(<EwsPage />, { url: "/ews" });
+    await screen.findByText(siaga.judul);
+    await user.click(screen.getByRole("checkbox", { name: /Pilih semua/i }));
+    await user.click(screen.getByRole("button", { name: /Aksi lain/i }));
+    await user.click(await screen.findByRole("menuitem", { name: "Abaikan" }));
+
+    const dialog = within(await screen.findByRole("alertdialog"));
+    const kirim = dialog.getByRole("button", { name: "Abaikan" });
+    assert.equal((kirim as HTMLButtonElement).disabled, true);
+    await user.type(dialog.getByRole("textbox"), "salah catat");
+    await user.click(kirim);
+    await waitFor(() => assert.equal(api.ke("POST", "/v1/ews/bulk").length, 1));
+    assert.deepEqual(api.ke("POST", "/v1/ews/bulk")[0].body, { action: "abaikan", ids: ["8"], alasan: "salah catat" });
+  });
+
+  it("jenis dan satuan baru dari mesin aturan tampil dengan labelnya, jenis asing tidak menjatuhkan halaman", async () => {
+    api = pasangFetchPalsu({
+      "GET /v1/ews": amplop([
+        { ...siaga, id: "21", judul: "Ruas tertutup", jenis: "GANGGUAN_LOGISTIK", nilai: 2, satuan_nilai: "poin" },
+        { ...siaga, id: "22", judul: "Jenis masa depan", jenis: "JENIS_LAIN" as EwsAlertResponse["jenis"] },
+      ]),
+      "GET /v1/ews/aturan": amplop([]),
+      "GET /v1/ews/notifikasi/preferensi": amplop({ preferensi: [], vapid_public_key: "" }),
+    });
+    renderHalaman(<EwsPage />, { url: "/ews" });
+    await screen.findByText("Ruas tertutup");
+    assert.ok(screen.getByText("2 poin"));
+    assert.ok(screen.getByTitle("Gangguan jalan"));
+    assert.ok(screen.getByText("Jenis masa depan"));
+  });
+
   it("konfirmasi 'Tandai selesai' menyebut jumlah KRITIS terdampak", async () => {
     pasang();
     const { user } = renderHalaman(<EwsPage />, { url: "/ews" });

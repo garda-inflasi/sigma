@@ -1,6 +1,9 @@
 //! Pure price & validation bounded context: 3-role SoD (`000128`), `CakupanPeran`,
 //! `kernel::Rupiah` (zero `f64`), versioning, and lineage.
 
+pub mod transisi;
+pub mod validasi;
+
 use chrono::{DateTime, Utc};
 use kernel::{KernelError, Rupiah};
 use serde::{Deserialize, Serialize};

@@ -4,13 +4,14 @@
 //! - `19` Profil & MFA (`update_profile_tx`, `change_password_tx`, `set_mfa_secret_tx`, `enable_mfa_tx`, `regenerate_backup_codes_tx`, `disable_mfa_tx`)
 //! - `20` Impersonasi (`is_impersonation_active`, `get/upsert policy`, `targets`, `history`, `start/end/force_end`)
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Utc};
 use kernel::{KernelError, mask_phone};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
+use crate::siklus_engine;
 
 fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
     tracing::error!(context = ctx, error = %e, "postgres query failed");
@@ -35,123 +36,7 @@ impl PgOps1721 {
         actor_id: Uuid,
     ) -> Result<Value, KernelError> {
         let mut tx = self.pool.begin().await.map_err(|e| map_db("eval_siklus_begin", e))?;
-        let active_alerts: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM ews_alert WHERE status <> 'SELESAI'::status_ews",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| map_db("eval_siklus_alerts", e))?;
-        let critical_alerts: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM ews_alert WHERE status <> 'SELESAI'::status_ews AND severity = 'KRITIS'::severity",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| map_db("eval_siklus_crit", e))?;
-
-        // Unified rule evaluation matching `worker_ops.rs` & `domain::siklus::domain`
-        // (evaluates `aturan_siklus` for both `ALERT_EWS` and `INFLASI_MTM`; no hardcoded thresholds).
-        let rules = sqlx::query(
-            "SELECT kode, siklus::text AS siklus, indikator, jenis_ews::text AS jenis_ews,
-                    severity_min::text AS severity_min, jumlah_min, ambang, prioritas
-               FROM aturan_siklus
-              WHERE aktif = true
-              ORDER BY prioritas ASC",
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|e| map_db("eval_siklus_rules", e))?;
-
-        let latest_mtm: Option<f64> = sqlx::query_scalar(
-            "SELECT mtm::float8 FROM inflasi_bulanan WHERE wilayah_kode = $1 ORDER BY periode DESC LIMIT 1",
-        )
-        .bind(wilayah)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| map_db("eval_siklus_mtm", e))?;
-
-        let mut next_siklus = "NORMAL".to_string();
-        let mut matched_rule: Option<String> = None;
-        let mut missing_mtm = false;
-
-        for r in rules {
-            let kode: String = r.get("kode");
-            let siklus: String = r.get("siklus");
-            let indikator: String = r.get("indikator");
-            match indikator.as_str() {
-                "ALERT_EWS" => {
-                    let jenis: String = r.get::<Option<String>, _>("jenis_ews").unwrap_or_default();
-                    let sev_min: String = r.get::<Option<String>, _>("severity_min").unwrap_or_default();
-                    let jml_min: i32 = r.get::<Option<i32>, _>("jumlah_min").unwrap_or(1);
-                    let cnt: i64 = sqlx::query_scalar(
-                        "SELECT COUNT(*) FROM ews_alert
-                          WHERE status <> 'SELESAI'::status_ews
-                            AND jenis::text = $1
-                            AND severity >= $2::severity",
-                    )
-                    .bind(&jenis)
-                    .bind(&sev_min)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(|e| map_db("eval_siklus_rule_ews", e))?;
-                    if cnt >= i64::from(jml_min.max(1)) {
-                        next_siklus = siklus;
-                        matched_rule = Some(kode);
-                        break;
-                    }
-                }
-                "INFLASI_MTM" => {
-                    let Some(mtm) = latest_mtm else {
-                        missing_mtm = true;
-                        continue;
-                    };
-                    if let Some(ambang) = r.get::<Option<f64>, _>("ambang") {
-                        let matched = if siklus == "SURPLUS" { mtm <= ambang } else { mtm >= ambang };
-                        if matched {
-                            next_siklus = siklus;
-                            matched_rule = Some(kode);
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        let next_siklus = next_siklus.as_str();
-        let data_tersedia = !missing_mtm || matched_rule.is_some();
-        let _ = (matched_rule, data_tersedia);
-        let cur: Option<String> = sqlx::query_scalar(
-            "SELECT siklus::text FROM siklus_ekonomi WHERE wilayah_kode = $1 AND akhir_pada IS NULL ORDER BY mulai_pada DESC LIMIT 1",
-        )
-        .bind(wilayah)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| map_db("eval_siklus_cur", e))?;
-
-        let alasan = json!({
-            "alert_aktif": active_alerts,
-            "alert_kritis": critical_alerts,
-            "pemicu": "evaluasi_manual_apiv2"
-        });
-        let changed = cur.as_deref() != Some(next_siklus);
-        if changed {
-            sqlx::query(
-                "UPDATE siklus_ekonomi SET akhir_pada = NOW() WHERE wilayah_kode = $1 AND akhir_pada IS NULL",
-            )
-            .bind(wilayah)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| map_db("eval_siklus_close", e))?;
-            sqlx::query(
-                "INSERT INTO siklus_ekonomi (wilayah_kode, siklus, mulai_pada, otomatis, alasan)
-                 VALUES ($1, $2::siklus, NOW(), false, $3)",
-            )
-            .bind(wilayah)
-            .bind(next_siklus)
-            .bind(&alasan)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| map_db("eval_siklus_insert", e))?;
-        }
+        let ev = siklus_engine::evaluate(&mut tx, wilayah).await?;
         record_audit_tx(
             &mut tx,
             &AuditWriteEvent {
@@ -166,9 +51,9 @@ impl PgOps1721 {
                 ip: None,
                 user_agent: None,
                 correlation_id: None,
-                sebelum: Some(json!({ "siklus": cur })),
-                sesudah: Some(json!({ "siklus": next_siklus, "berubah": changed })),
-                metadata: Some(alasan.clone()),
+                sebelum: Some(json!({ "siklus": ev.sebelumnya })),
+                sesudah: Some(json!({ "siklus": ev.siklus, "berubah": ev.berubah })),
+                metadata: Some(ev.alasan.clone()),
             },
         )
         .await?;
@@ -176,44 +61,15 @@ impl PgOps1721 {
 
         Ok(json!({
             "wilayah_kode": wilayah,
-            "siklus_sebelumnya": cur,
-            "siklus": next_siklus,
-            "berubah": changed,
-            "alasan": alasan
+            "siklus_sebelumnya": ev.sebelumnya,
+            "siklus": ev.siklus,
+            "berubah": ev.berubah,
+            "ringkasan": ev.ringkasan,
+            "alasan": ev.alasan
         }))
     }
 
     // ── 18: ML Integrasi (ZERO MongoDB) ─────────────────────────────────────
-
-    pub async fn get_ml_cycle_detail(&self, cycle_id: &str) -> Result<Option<Value>, KernelError> {
-        let row = sqlx::query(
-            "SELECT cycle_id, cycle_timestamp, data_cutoff, duration_ms, status, pesan,
-                    versi_kode, target_inflasi, jumlah, source_freshness, model_metrics,
-                    s3_serving_prefix, manifest_uri
-               FROM ml_training_cycles WHERE cycle_id = $1 LIMIT 1",
-        )
-        .bind(cycle_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db("get_ml_cycle_detail", e))?;
-        Ok(row.map(|r| {
-            json!({
-                "cycle_id": r.get::<String, _>("cycle_id"),
-                "cycle_timestamp": r.get::<DateTime<Utc>, _>("cycle_timestamp"),
-                "data_cutoff": r.get::<Option<NaiveDate>, _>("data_cutoff").map(|d| d.to_string()),
-                "duration_ms": r.get::<Option<i64>, _>("duration_ms"),
-                "status": r.get::<String, _>("status"),
-                "pesan": r.get::<Option<String>, _>("pesan"),
-                "versi_kode": r.get::<Option<String>, _>("versi_kode"),
-                "target_inflasi": r.get::<Option<String>, _>("target_inflasi"),
-                "jumlah": r.get::<Option<Value>, _>("jumlah"),
-                "source_freshness": r.get::<Option<Value>, _>("source_freshness"),
-                "model_metrics": r.get::<Option<Value>, _>("model_metrics"),
-                "s3_serving_prefix": r.get::<Option<String>, _>("s3_serving_prefix"),
-                "manifest_uri": r.get::<Option<String>, _>("manifest_uri"),
-            })
-        }))
-    }
 
     pub async fn list_ml_jobs(&self, limit: i64) -> Result<Vec<Value>, KernelError> {
         let rows = sqlx::query(

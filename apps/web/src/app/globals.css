@@ -489,6 +489,10 @@
   color: var(--popover-foreground);
   white-space: normal;
 }
+.garda-peta-tooltip.garda-peta-label {
+  max-width: none;
+  white-space: nowrap;
+}
 .garda-peta-tooltip.leaflet-tooltip-top::before {
   border-top-color: var(--popover);
 }

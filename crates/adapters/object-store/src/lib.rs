@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use arrow_array::RecordBatchReader;
-use kernel::{KernelError, SecretString};
+use kernel::{KernelError, S3Env, SecretString};
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as ObjPath;
 use object_store::ObjectStore;
@@ -50,23 +50,24 @@ impl S3ArchiveReader {
         })
     }
 
+    /// Reader for the bucket of the active environment; `None` when object storage is not configured.
     pub fn from_env() -> Result<Option<Self>, KernelError> {
-        let endpoint = std::env::var("S3_ENDPOINT").unwrap_or_default();
-        let bucket = std::env::var("S3_BUCKET").unwrap_or_default();
-        let access_key = std::env::var("S3_ACCESS_KEY_ID").unwrap_or_default();
-        let secret_key = std::env::var("S3_SECRET_ACCESS_KEY").unwrap_or_default();
-        if endpoint.is_empty() || bucket.is_empty() || access_key.is_empty() || secret_key.is_empty() {
+        let env = S3Env::from_process_env()?;
+        if !env.is_configured() {
             return Ok(None);
         }
-        let region = std::env::var("S3_REGION").unwrap_or_else(|_| "auto".into());
         Self::from_config(&ObjectStoreConfig {
-            endpoint,
-            region,
-            bucket,
-            access_key_id: SecretString::new(access_key),
-            secret_access_key: SecretString::new(secret_key),
+            endpoint: env.endpoint,
+            region: env.region,
+            bucket: env.bucket,
+            access_key_id: env.access_key_id,
+            secret_access_key: env.secret_access_key,
         })
         .map(Some)
+    }
+
+    pub fn bucket(&self) -> &str {
+        &self.bucket
     }
 
     pub async fn read_manifest_json(&self, key: &str) -> Result<Value, KernelError> {

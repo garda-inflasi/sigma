@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  AlertTriangle,
   ArrowRightLeft,
   Car,
   CheckCircle2,
@@ -13,35 +12,39 @@ import {
   ShieldAlert,
   Truck,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { FormBff } from "@/components/form/form-bff";
-import type {
-  GarisUkurPeta,
-  RuteGarisPeta,
-} from "@/components/map/region-map-leaflet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import type {
+  JarakSpasialResult,
   JenisGangguanJalan,
-  OpsiRuteJalan,
   TingkatGangguanJalan,
 } from "@/lib/api/spasial-jarak";
 import {
-  estimasiJalanKm,
-  estimasiMenitTempuh,
   haversineKm,
-  risikoFoodLossDariMenit,
+  type MarkerWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
+import {
+  formatDurasi,
+  formatKm,
+  formatSelisih,
+  garisLurus,
+  garisPerjalanan,
+  type GarisUkurPeta,
+} from "@/lib/peta/garis-rute";
 import {
   useCreateGangguanJalan,
   useGangguanJalan,
@@ -50,8 +53,24 @@ import {
 } from "@/lib/query/hooks";
 import { useCan } from "@/lib/auth/session-context";
 import { cn } from "@/lib/utils";
+import {
+  CatatanPerkiraan,
+  PeringatanJalan,
+  RincianPerjalanan,
+} from "./rincian-perjalanan";
 
-const JENIS_LABEL: Record<TitikPeta["jenis"], string> = {
+type JenisTitik = TitikPeta["jenis"] | "wilayah";
+
+interface PilihanTitik {
+  id: string;
+  jenis: JenisTitik;
+  nama: string;
+  lat: number;
+  lng: number;
+}
+
+const JENIS_LABEL: Record<JenisTitik, string> = {
+  wilayah: "Pusat kabupaten/kota",
   pertanian: "Sentra Pertanian",
   perkampungan: "Perkampungan",
   pasar: "Pasar",
@@ -66,38 +85,63 @@ const JENIS_GANGGUAN_LABEL: Record<JenisGangguanJalan, string> = {
   PENUTUPAN: "Penutupan Jalan",
 };
 
-function keRuteGaris(opt: OpsiRuteJalan): RuteGarisPeta {
-  return {
-    tipe: opt.tipe,
-    ringkasanJalan: opt.ringkasan_jalan,
-    jarakKm: opt.jarak_km,
-    durasiMenit: opt.durasi_menit,
-    terdampakGangguan: opt.terdampak_gangguan,
-    selisihKm: opt.selisih_km,
-    selisihMenit: opt.selisih_menit,
-    coordinates: opt.geometry?.coordinates ?? [],
-  };
+/** Titik terpilih tetap ada di daftar walau jenisnya biasanya hanya di sisi lain (setelah tukar arah). */
+const dengan = (daftar: PilihanTitik[], terpilih?: PilihanTitik) =>
+  terpilih && !daftar.includes(terpilih) ? [...daftar, terpilih] : daftar;
+
+function labelSumber(h: JarakSpasialResult): string {
+  switch (h.sumber_rute) {
+    case "VALHALLA_OSM":
+    case "OSRM_OSM":
+      return h.moda === "MULTIMODA"
+        ? "Jalan OpenStreetMap dan kapal"
+        : "Jaringan jalan OpenStreetMap";
+    case "SIMULASI_JARINGAN_JALAN":
+      return "Simulasi jaringan jalan";
+    default:
+      return "Perkiraan garis lurus";
+  }
 }
 
-function toneFoodLoss(risiko?: "RENDAH" | "SEDANG" | "TINGGI") {
+/**
+ * Pilihan titik dikelompokkan per jenis supaya daftar panjang tetap mudah dibaca. Fungsi biasa, bukan komponen:
+ * `Select` membaca label dan teks pencarian langsung dari elemen anaknya.
+ */
+function kelompokTitik(titik: PilihanTitik[]) {
+  return (Object.keys(JENIS_LABEL) as JenisTitik[]).map((jenis) => {
+    const isi = titik.filter((t) => t.jenis === jenis);
+    return isi.length === 0 ? null : (
+      <SelectGroup key={jenis}>
+        <SelectLabel className="text-[11px]">{JENIS_LABEL[jenis]}</SelectLabel>
+        {isi.map((t) => (
+          <SelectItem key={t.id} value={t.id} className="text-xs">
+            {t.nama}
+          </SelectItem>
+        ))}
+      </SelectGroup>
+    );
+  });
+}
+
+function toneFoodLoss(risiko: "RENDAH" | "SEDANG" | "TINGGI") {
   if (risiko === "TINGGI") return "defisit" as const;
   if (risiko === "SEDANG") return "waspada" as const;
   return "normal" as const;
 }
 
 /**
- * Kalkulator jarak jaringan jalan raya (Sentra Pertanian / Perkampungan <-> Pasar / Cold Storage)
- * dengan pemilihan Jalur Utama & Jalur Alternatif serta pengalihan otomatis saat ada gangguan/bencana jalan.
+ * Rute truk antara dua titik: jalan sebenarnya, pengalihan saat jalan tertutup, dan kapal penyeberangan untuk
+ * titik di pulau berbeda. Tanpa mesin rute hanya ada perkiraan garis lurus, dan itu dinyatakan di panel.
  */
 export function KalkulatorJarakPanel({
   titikLain,
-  garisUkur,
+  wilayah,
   onChangeGaris,
   ruteTerpilihIdx = 0,
   onSelectRute,
 }: {
   titikLain: TitikPeta[];
-  garisUkur: GarisUkurPeta | null;
+  wilayah?: MarkerWilayah[];
   onChangeGaris: (g: GarisUkurPeta | null) => void;
   ruteTerpilihIdx?: number;
   onSelectRute?: (idx: number) => void;
@@ -122,31 +166,39 @@ export function KalkulatorJarakPanel({
   const buatGangguan = useCreateGangguanJalan();
   const ubahGangguan = useUpdateGangguanJalan();
 
-  const daftarAsal = useMemo(
-    () =>
-      titikLain.filter(
-        (t) =>
-          t.jenis === "pertanian" ||
-          t.jenis === "perkampungan" ||
-          t.jenis === "pasar",
-      ),
-    [titikLain],
+  const daftarTitik = useMemo<PilihanTitik[]>(
+    () => [
+      ...(wilayah ?? []).map((w) => ({
+        id: `wilayah-${w.kode}`,
+        jenis: "wilayah" as const,
+        nama: w.nama,
+        lat: w.lat,
+        lng: w.lng,
+      })),
+      ...titikLain,
+    ],
+    [wilayah, titikLain],
   );
   const daftarTujuan = useMemo(
     () =>
-      titikLain.filter(
-        (t) => t.jenis === "pasar" || t.jenis === "cold-storage",
+      daftarTitik.filter(
+        (t) => t.jenis !== "pertanian" && t.jenis !== "perkampungan",
       ),
-    [titikLain],
+    [daftarTitik],
+  );
+  const daftarAsal = useMemo(
+    () => daftarTitik.filter((t) => t.jenis !== "cold-storage"),
+    [daftarTitik],
   );
 
+  // Tukar arah boleh menempatkan titik mana pun di kedua sisi, jadi keduanya dicari di daftar penuh.
   const asal = useMemo(
-    () => titikLain.find((t) => t.id === asalId),
-    [titikLain, asalId],
+    () => daftarTitik.find((t) => t.id === asalId),
+    [daftarTitik, asalId],
   );
   const tujuan = useMemo(
-    () => titikLain.find((t) => t.id === tujuanId),
-    [titikLain, tujuanId],
+    () => daftarTitik.find((t) => t.id === tujuanId),
+    [daftarTitik, tujuanId],
   );
 
   const queryParams = useMemo(() => {
@@ -161,97 +213,55 @@ export function KalkulatorJarakPanel({
     };
   }, [asal, tujuan, profil]);
 
-  const { data: hasilApi, isFetching: memuatRute } = useJarakSpasial(
-    queryParams,
-    Boolean(asal),
-  );
-
-  // Hitungan instan lokal sambil menunggu respons routing backend selesai.
-  const estimasiCepat = useMemo(() => {
-    if (!asal || !tujuan) return null;
-    const lurus =
-      Math.round(haversineKm(asal.lat, asal.lng, tujuan.lat, tujuan.lng) * 10) /
-      10;
-    const jalan = estimasiJalanKm(lurus, 1.3);
-    const menit = estimasiMenitTempuh(jalan);
-    return {
-      lurus,
-      jalan,
-      menit,
-      risiko: risikoFoodLossDariMenit(menit),
-    };
-  }, [asal, tujuan]);
+  const jarak = useJarakSpasial(queryParams, Boolean(asal));
+  // Selama pasangan baru dihitung, `data` masih milik pasangan sebelumnya dan tidak boleh digambar.
+  const hasilApi = jarak.isPlaceholderData ? undefined : jarak.data;
+  const memuatRute = jarak.isFetching;
+  const galatRute =
+    jarak.isError && !hasilApi
+      ? jarak.error instanceof Error
+        ? jarak.error.message
+        : "Coba lagi."
+      : undefined;
 
   const daftarRute = hasilApi?.rute ?? [];
   const idxAman =
-    daftarRute.length > 0 &&
-    ruteTerpilihIdx >= 0 &&
-    ruteTerpilihIdx < daftarRute.length
+    ruteTerpilihIdx >= 0 && ruteTerpilihIdx < daftarRute.length
       ? ruteTerpilihIdx
       : 0;
   const ruteDipilih = daftarRute[idxAman];
-
-  const sigRef = useRef<string>("");
+  const lurusKm =
+    asal && tujuan
+      ? Math.round(
+          haversineKm(asal.lat, asal.lng, tujuan.lat, tujuan.lng) * 10,
+        ) / 10
+      : null;
 
   useEffect(() => {
     onSelectRute?.(0);
   }, [asalId, tujuanId, profil, onSelectRute]);
 
+  const garis = useMemo<GarisUkurPeta | null>(() => {
+    if (!asal || !tujuan) return null;
+    if (hasilApi) {
+      const g = garisPerjalanan(hasilApi, idxAman);
+      if (g.garis.length > 0) return g;
+    }
+    const km = formatKm(lurusKm ?? 0);
+    return garisLurus(
+      asal,
+      tujuan,
+      hasilApi
+        ? `Tidak ada rute · garis lurus ${km}`
+        : galatRute !== undefined
+          ? `Rute gagal dihitung · garis lurus ${km}`
+          : `Menghitung rute · garis lurus ${km}`,
+    );
+  }, [asal, tujuan, hasilApi, idxAman, lurusKm, galatRute]);
+
   useEffect(() => {
-    if (!asal || !tujuan) {
-      if (sigRef.current !== "" || garisUkur !== null) {
-        sigRef.current = "";
-        onChangeGaris(null);
-      }
-      return;
-    }
-
-    const ruteGaris = daftarRute.map(keRuteGaris);
-    const blokirGaris = hasilApi?.rute_diblokir
-      ? keRuteGaris(hasilApi.rute_diblokir)
-      : null;
-    const aktif = ruteDipilih;
-    const km = aktif?.jarak_km ?? estimasiCepat?.jalan ?? 0;
-    const mnt = aktif?.durasi_menit ?? estimasiCepat?.menit ?? 0;
-    const label = aktif
-      ? `${aktif.tipe} · ${km} km · ~${mnt} mnt`
-      : `Estimasi ${km} km · ~${mnt} mnt`;
-
-    const nextSig = JSON.stringify({
-      a: [asal.lat, asal.lng],
-      t: [tujuan.lat, tujuan.lng],
-      label,
-      idx: idxAman,
-      src: hasilApi?.sumber_rute ?? "FAST",
-      n: ruteGaris.length,
-      blk: Boolean(blokirGaris),
-      c0: ruteGaris[0]?.coordinates?.[1] ?? null,
-    });
-
-    if (sigRef.current !== nextSig) {
-      sigRef.current = nextSig;
-      onChangeGaris({
-        asal: [asal.lat, asal.lng],
-        tujuan: [tujuan.lat, tujuan.lng],
-        label,
-        rute: ruteGaris.length > 0 ? ruteGaris : undefined,
-        ruteTerpilihIdx: idxAman,
-        ruteDiblokir: blokirGaris,
-        sumberRute: hasilApi?.sumber_rute,
-      });
-    }
-  }, [
-    asal,
-    tujuan,
-    daftarRute,
-    ruteDipilih,
-    idxAman,
-    hasilApi?.rute_diblokir,
-    hasilApi?.sumber_rute,
-    estimasiCepat,
-    garisUkur,
-    onChangeGaris,
-  ]);
+    onChangeGaris(garis);
+  }, [garis, onChangeGaris]);
 
   const pilihFasilitasDariSaran = (lat: number, lng: number, nama: string) => {
     const cocok = daftarTujuan.find(
@@ -284,43 +294,21 @@ export function KalkulatorJarakPanel({
     }
   };
 
-  const jarakTampilKm =
-    ruteDipilih?.jarak_km ??
-    hasilApi?.jarak_jalan_km ??
-    estimasiCepat?.jalan ??
-    null;
-  const durasiTampilMnt =
-    ruteDipilih?.durasi_menit ??
-    hasilApi?.estimasi_menit_tempuh ??
-    hasilApi?.menit_tempuh ??
-    estimasiCepat?.menit ??
-    null;
-  const risikoTampil =
-    ruteDipilih?.risiko_food_loss ??
-    hasilApi?.risiko_food_loss ??
-    estimasiCepat?.risiko;
-
   return (
     <div className="max-h-[44vh] shrink-0 overflow-y-auto border-t border-border bg-card/90 px-3 py-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 font-medium text-foreground">
             <Navigation className="size-3.5 text-primary" />
-            <span>Rute jalan raya sentra pertanian ke pasar &amp; cold storage</span>
+            <span>Rute truk ke pasar &amp; cold storage</span>
           </div>
-          {hasilApi?.sumber_rute && tujuan && (
+          {hasilApi && tujuan && (
             <Badge
               variant="outline"
               className="h-5 gap-1 px-1.5 text-[10px] font-medium"
             >
               <Route className="size-2.5" />
-              {hasilApi.sumber_rute === "VALHALLA_OSM"
-                ? "Jaringan Jalan OSM (Valhalla)"
-                : hasilApi.sumber_rute === "OSRM_OSM"
-                  ? "Jaringan Jalan OSM"
-                  : hasilApi.sumber_rute === "SIMULASI_JARINGAN_JALAN"
-                    ? "Simulasi Jaringan Jalan"
-                    : "Estimasi Haversine"}
+              {labelSumber(hasilApi)}
             </Badge>
           )}
         </div>
@@ -329,6 +317,7 @@ export function KalkulatorJarakPanel({
           <div className="inline-flex rounded-md border border-border bg-background p-0.5">
             <button
               type="button"
+              aria-pressed={profil === "truck"}
               onClick={() => setProfil("truck")}
               className={cn(
                 "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
@@ -343,6 +332,7 @@ export function KalkulatorJarakPanel({
             </button>
             <button
               type="button"
+              aria-pressed={profil === "auto"}
               onClick={() => setProfil("auto")}
               className={cn(
                 "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
@@ -366,6 +356,7 @@ export function KalkulatorJarakPanel({
               gangguanAktif.length > 0 &&
                 "border-destructive/40 text-destructive hover:bg-destructive/10",
             )}
+            aria-expanded={tampilGangguan}
             onClick={() => setTampilGangguan((v) => !v)}
           >
             <ShieldAlert className="size-3" />
@@ -398,15 +389,11 @@ export function KalkulatorJarakPanel({
 
       <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_1fr]">
         <Select value={asalId} onValueChange={setAsalId}>
-          <SelectTrigger className="h-8 text-xs">
-            <SelectValue placeholder="Pilih asal (sentra / perkampungan / pasar)..." />
+          <SelectTrigger aria-label="Titik asal" className="h-8 text-xs">
+            <SelectValue placeholder="Pilih asal..." />
           </SelectTrigger>
           <SelectContent className="z-[1000] max-h-60">
-            {daftarAsal.map((t) => (
-              <SelectItem key={t.id} value={t.id} className="text-xs">
-                {t.nama} ({JENIS_LABEL[t.jenis]})
-              </SelectItem>
-            ))}
+            {kelompokTitik(dengan(daftarAsal, asal))}
           </SelectContent>
         </Select>
 
@@ -427,79 +414,90 @@ export function KalkulatorJarakPanel({
         </Button>
 
         <Select value={tujuanId} onValueChange={setTujuanId}>
-          <SelectTrigger className="h-8 text-xs">
-            <SelectValue placeholder="Pilih tujuan (pasar / cold storage)..." />
+          <SelectTrigger aria-label="Titik tujuan" className="h-8 text-xs">
+            <SelectValue placeholder="Pilih tujuan..." />
           </SelectTrigger>
           <SelectContent className="z-[1000] max-h-60">
-            {daftarTujuan.map((t) => (
-              <SelectItem key={t.id} value={t.id} className="text-xs">
-                {t.nama} ({JENIS_LABEL[t.jenis]})
-              </SelectItem>
-            ))}
+            {kelompokTitik(dengan(daftarTujuan, tujuan))}
           </SelectContent>
         </Select>
       </div>
 
-      {/* Ringkasan metrik rute terpilih */}
-      {asal && tujuan && jarakTampilKm !== null && durasiTampilMnt !== null && (
+      {asal && tujuan && !hasilApi && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-md border border-border bg-secondary/60 px-2.5 py-1.5">
+          {galatRute === undefined ? (
+            <p role="status" className="text-muted-foreground">
+              Menghitung rute… garis lurus{" "}
+              <strong className="num">{formatKm(lurusKm ?? 0)}</strong>
+            </p>
+          ) : (
+            <>
+              <p role="alert" className="text-destructive">
+                Rute gagal dihitung: {galatRute}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => void jarak.refetch()}
+              >
+                Coba lagi
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Ringkasan rute terpilih */}
+      {asal && tujuan && hasilApi && (
         <div className="mt-2.5 space-y-2">
-          {hasilApi?.jalur_utama_diblokir && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <div className="space-y-0.5">
-                <p className="font-semibold">
-                  Jalur utama terblokir — rute otomatis dialihkan ke{" "}
-                  {ruteDipilih?.tipe ?? "Jalur Pengalihan"}
-                </p>
-                {hasilApi.gangguan_terkait?.[0] && (
-                  <p className="text-foreground/85">
-                    {hasilApi.gangguan_terkait[0].judul} (
-                    {hasilApi.gangguan_terkait[0].jenis.replaceAll("_", " ")})
-                    {hasilApi.gangguan_terkait[0].ruas_jalan
-                      ? ` di ${hasilApi.gangguan_terkait[0].ruas_jalan}`
-                      : ""}
-                    .
-                  </p>
+          <PeringatanJalan hasil={hasilApi} />
+          <CatatanPerkiraan hasil={hasilApi} />
+
+          {ruteDipilih && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1.5">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  {hasilApi.moda === "MULTIMODA" ? "Jarak darat dan laut" : "Jarak jalan"}:{" "}
+                  <strong className="num text-foreground">
+                    {formatKm(ruteDipilih.jarak_km)}
+                  </strong>
+                </span>
+                <span>
+                  Waktu tempuh:{" "}
+                  <strong className="num text-foreground">
+                    ~{formatDurasi(ruteDipilih.durasi_menit)}
+                  </strong>
+                </span>
+                {typeof hasilApi.jarak_lurus_km === "number" && (
+                  <span className="text-muted-foreground">
+                    Garis lurus:{" "}
+                    <strong className="num">
+                      {formatKm(hasilApi.jarak_lurus_km)}
+                    </strong>
+                  </span>
+                )}
+                {memuatRute && (
+                  <span className="text-[11px] text-muted-foreground">
+                    Memperbarui…
+                  </span>
                 )}
               </div>
+              <StatusBadge tone={toneFoodLoss(ruteDipilih.risiko_food_loss)}>
+                Risiko food loss: {ruteDipilih.risiko_food_loss}
+              </StatusBadge>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1.5">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>
-                Jarak jalan raya:{" "}
-                <strong className="num text-foreground">
-                  {jarakTampilKm} km
-                </strong>
-              </span>
-              <span>
-                Estimasi tempuh:{" "}
-                <strong className="num text-foreground">
-                  ~{durasiTampilMnt} menit
-                </strong>
-              </span>
-              {hasilApi?.jarak_lurus_km !== undefined && (
-                <span className="text-muted-foreground">
-                  Garis lurus:{" "}
-                  <strong className="num">{hasilApi.jarak_lurus_km} km</strong>
-                </span>
-              )}
-              {memuatRute && (
-                <span className="text-[11px] text-muted-foreground">
-                  Menyinkronkan graf jalan...
-                </span>
-              )}
-            </div>
-            {risikoTampil && (
-              <StatusBadge tone={toneFoodLoss(risikoTampil)}>
-                Risiko food loss: {risikoTampil}
-              </StatusBadge>
-            )}
-          </div>
+          <RincianPerjalanan
+            hasil={hasilApi}
+            namaAsal={asal.nama}
+            namaTujuan={tujuan.nama}
+          />
 
           {/* Kartu pilihan Jalur Utama / Pengalihan / Alternatif */}
-          {daftarRute.length > 0 && (
+          {hasilApi.moda !== "MULTIMODA" && daftarRute.length > 0 && (
             <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
               {daftarRute.map((opt, idx) => {
                 const aktif = idx === idxAman;
@@ -508,6 +506,7 @@ export function KalkulatorJarakPanel({
                   <button
                     key={`${opt.tipe}-${idx}`}
                     type="button"
+                    aria-pressed={aktif}
                     onClick={() => onSelectRute?.(idx)}
                     className={cn(
                       "flex flex-col items-start gap-1 rounded-md border px-2.5 py-1.5 text-left transition-colors",
@@ -532,18 +531,20 @@ export function KalkulatorJarakPanel({
                         {opt.tipe}
                       </span>
                       <span className="num text-[11px] font-medium text-foreground">
-                        {opt.jarak_km} km · {opt.durasi_menit} mnt
+                        {formatKm(opt.jarak_km)} · {formatDurasi(opt.durasi_menit)}
                       </span>
                     </div>
                     <span className="line-clamp-1 text-[10.5px] text-muted-foreground">
                       {opt.ringkasan_jalan}
                     </span>
-                    {(opt.selisih_km !== undefined && opt.selisih_km !== 0) ||
-                    opt.terdampak_gangguan ? (
+                    {opt.terdampak_gangguan ? (
                       <span className="text-[10px] text-amber-700 dark:text-amber-400">
-                        {opt.terdampak_gangguan
-                          ? "Melintasi titik gangguan (TERHAMBAT)"
-                          : `+${opt.selisih_km} km / +${opt.selisih_menit ?? 0} mnt dari jalur normal`}
+                        {opt.alasan ?? "Melintasi titik gangguan"}
+                      </span>
+                    ) : opt.selisih_km !== undefined ? (
+                      <span className="num text-[10px] text-muted-foreground">
+                        {formatSelisih(opt.selisih_km, opt.selisih_menit ?? 0)}{" "}
+                        dari jalur utama
                       </span>
                     ) : null}
                   </button>
@@ -561,7 +562,7 @@ export function KalkulatorJarakPanel({
           (hasilApi?.cold_storage_terdekat?.length ?? 0) > 0) && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">
-              Fasilitas terdekat via jalan:
+              Fasilitas terdekat:
             </span>
             {[
               ...(hasilApi?.pasar_terdekat ?? []).slice(0, 2),
@@ -579,7 +580,7 @@ export function KalkulatorJarakPanel({
                 >
                   <span className="font-medium text-foreground">{f.nama}</span>
                   <span className="num text-muted-foreground">
-                    {f.jarak_jalan_km} km · {mnt}m
+                    {formatKm(f.jarak_jalan_km)} · {formatDurasi(mnt)}
                   </span>
                 </button>
               );
@@ -615,7 +616,7 @@ export function KalkulatorJarakPanel({
 
           {gangguanAktif.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Seluruh koridor jalan Aceh saat ini terpantau lancar tanpa laporan penutupan total.
+              Belum ada laporan gangguan jalan yang aktif.
             </p>
           ) : (
             <div className="space-y-1.5">

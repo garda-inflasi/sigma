@@ -1,32 +1,36 @@
-//! Operational dashboard HTTP routes (all 9 `/v1/dashboard/operasional/*` endpoints live
-//! with Redis epoch+WIB cache TTL 20s, fact-based `sum(pembilang)/sum(penyebut)`, and
-//! `REPEATABLE READ READ ONLY` snapshots for `stok` and `logistik`).
+//! `/v1/dashboard/operasional/*`. Every read is limited to the regencies of the caller, read fresh from the database;
+//! a filter outside that scope gives an empty answer. The three aggregated reads are kept in Redis for a few seconds.
 
-use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::Arc;
 
+use axum::Router;
 use axum::extract::{Extension, Query};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::get;
-use axum::{Json, Router};
-use chrono::Utc;
-use dashboard::{DASHBOARD_CACHE_TTL_SECS, KpiFact, aggregate_kpi, build_cache_key, today_wib};
+use chrono::{NaiveDate, Utc};
+use dashboard::saringan::{Permintaan, Saringan};
+use dashboard::{DASHBOARD_CACHE_TTL_SECS, build_cache_key, kpi, today_wib};
 use http::Method;
-use http_core::{ApiError, ProblemCode, RoutePolicy, RouteTable};
+use http_core::{ProblemCode, RoutePolicy, RouteTable};
+use kernel::{KernelError, Principal};
+use postgres_primary::{PgOps0510, Wilayah};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
+use crate::umum::{galat, ok, pemanggil, tidak_siap};
 
 pub const DASHBOARD_ROUTE_SPECS: &[(Method, &str, &str, Option<&str>, &str)] = &[
-    (Method::GET, "/v1/dashboard/operasional/kpi", "dashboard.operasional", None, "KPI operasional (mv_kpi_operasional pembilang/penyebut)"),
-    (Method::GET, "/v1/dashboard/operasional/heatmap", "dashboard.operasional", None, "Heatmap harga (mv_heatmap_harga)"),
+    (Method::GET, "/v1/dashboard/operasional/kpi", "dashboard.operasional", None, "KPI operasional"),
+    (Method::GET, "/v1/dashboard/operasional/heatmap", "dashboard.operasional", None, "Heatmap perubahan harga per komoditas dan kabupaten"),
     (Method::GET, "/v1/dashboard/operasional/aktivitas-lapangan", "dashboard.operasional", None, "Agregat aktivitas lapangan"),
     (Method::GET, "/v1/dashboard/operasional/pembanding-harga", "dashboard.operasional", None, "Pembanding harga vs sumber eksternal"),
     (Method::GET, "/v1/dashboard/operasional/cuaca", "dashboard.operasional", None, "Cuaca harian wilayah"),
     (Method::GET, "/v1/dashboard/operasional/aktivitas-petugas", "dashboard.operasional", Some("harga.lihat"), "Aktivitas petugas 7 hari WIB (wajib harga.lihat)"),
-    (Method::GET, "/v1/dashboard/operasional/stok", "dashboard.operasional", None, "Stok cold storage (REPEATABLE READ READ ONLY)"),
-    (Method::GET, "/v1/dashboard/operasional/produsen", "dashboard.operasional", None, "Harga produsen"),
-    (Method::GET, "/v1/dashboard/operasional/logistik", "dashboard.operasional", None, "Rute logistik dua ujung wilayah (REPEATABLE READ READ ONLY)"),
+    (Method::GET, "/v1/dashboard/operasional/stok", "dashboard.operasional", None, "Stok cold storage per komoditas"),
+    (Method::GET, "/v1/dashboard/operasional/produsen", "dashboard.operasional", None, "Harga, margin, dan produksi di tingkat produsen"),
+    (Method::GET, "/v1/dashboard/operasional/logistik", "dashboard.operasional", None, "Pergerakan stok dan rute aktif 7 hari"),
 ];
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
@@ -40,246 +44,179 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct DashFilter {
-    kabupaten: Option<String>,
-    komoditas: Option<String>,
+struct FilterQuery {
+    kabupaten_kode: Option<String>,
+    komoditas_kode: Option<String>,
+    dari: Option<String>,
+    sampai: Option<String>,
 }
 
-async fn get_kpi(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<kernel::Principal>>,
-    Query(f): Query<DashFilter>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    let Some(ops) = live.ops_05_10 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    // Enforce live fail-closed `CakupanPeran` on KPI kabupaten filter & cache key!
-    let mut eff_kab = f.kabupaten.clone();
-    let mut scope_tag = "all".to_string();
-    if let (Some(sec), Some(Extension(p))) = (&live.secondary, principal.as_ref())
-        && let Ok(uid) = uuid::Uuid::parse_str(&p.user_id)
-        && let Ok(cakupan) = sec.load_cakupan_from_db(uid).await
-        && !cakupan.semua
+type Deps = Option<Extension<G1LiveDeps>>;
+type Pemanggil = Option<Extension<Principal>>;
+
+/// Checked filter and scope of one request.
+struct Baca {
+    live: G1LiveDeps,
+    ops: Arc<PgOps0510>,
+    hari: NaiveDate,
+    saringan: Saringan,
+    /// `None`: nothing of what was asked for is in the caller's scope.
+    wilayah: Option<Wilayah>,
+}
+
+impl Baca {
+    async fn mulai(deps: Deps, principal: Pemanggil, f: FilterQuery) -> Result<Self, Box<Response>> {
+        let (_, uid) = pemanggil(principal)?;
+        let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("dashboard"))) };
+        let (Some(ops), Some(sec)) = (live.ops_05_10.clone(), live.secondary.clone()) else {
+            return Err(Box::new(tidak_siap("dashboard")));
+        };
+        let hari = today_wib(Utc::now());
+        let minta = Permintaan {
+            kabupaten_kode: f.kabupaten_kode,
+            komoditas_kode: f.komoditas_kode,
+            dari: f.dari,
+            sampai: f.sampai,
+        };
+        let saringan = Saringan::baca(&minta, hari).map_err(|m| Box::new(galat(ProblemCode::ValidationFailed, m)))?;
+        let cakupan = sec.load_cakupan_from_db(uid).await.map_err(|e| Box::new(http_core::internal_error("dashboard", e)))?;
+        let wilayah = Wilayah::irisi(&cakupan, saringan.kabupaten_kode.as_deref());
+        Ok(Self { live, ops, hari, saringan, wilayah })
+    }
+
+    fn komoditas(&self) -> Option<&str> {
+        self.saringan.komoditas_kode.as_deref()
+    }
+
+    /// Result of `hitung`, or the one of a few seconds ago for the same scope and filter.
+    async fn simpanan<F>(&self, nama: &str, hitung: F) -> Response
+    where
+        F: Future<Output = Result<Value, KernelError>>,
     {
-        match cakupan.kabupaten_kode {
-            Some(ref my_kab) => {
-                eff_kab = Some(my_kab.clone());
-                scope_tag = format!("kab:{my_kab}");
+        let s = &self.saringan;
+        let kunci = match &self.live.redis {
+            None => None,
+            Some(r) => {
+                let epoch = r.get_epoch("apiv2:dash:epoch").await;
+                let wilayah = self.wilayah.as_ref().map_or("-", |w| w.kode().unwrap_or("semua"));
+                let filter = format!("{}:{}:{}:{}", s.komoditas_kode.as_deref().unwrap_or("semua"), s.dari, s.sampai, s.periode);
+                Some((r, build_cache_key(nama, epoch, wilayah, &filter, self.hari)))
             }
-            None => {
-                return Json(json!({ "code": "OK", "cached": false, "data": [] })).into_response();
+        };
+        if let Some((r, k)) = &kunci
+            && let Some(v) = r.get_string(k).await.and_then(|v| serde_json::from_str::<Value>(&v).ok())
+        {
+            return ok(v);
+        }
+        match hitung.await {
+            Ok(v) => {
+                if let Some((r, k)) = &kunci {
+                    r.set_string_ex(k, &v.to_string(), DASHBOARD_CACHE_TTL_SECS).await;
+                }
+                ok(v)
             }
+            Err(e) => http_core::internal_error("dashboard", e),
         }
     }
-    let epoch = match &live.redis {
-        Some(r) => r.get_epoch("apiv2:dash:epoch").await,
-        None => 0,
-    };
-    let filter_key = format!(
-        "k={}:c={}",
-        eff_kab.as_deref().unwrap_or("all"),
-        f.komoditas.as_deref().unwrap_or("all")
-    );
-    let cache_key = build_cache_key("kpi", epoch, &scope_tag, &filter_key, today_wib(Utc::now()));
-    if let Some(ref r) = live.redis
-        && let Some(hit) = r.get_string(&cache_key).await
-        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&hit)
-    {
-        return Json(json!({ "code": "OK", "cached": true, "epoch": epoch, "data": val })).into_response();
+}
+
+fn jawab(hasil: Result<impl Into<Value>, KernelError>) -> Response {
+    match hasil {
+        Ok(v) => ok(v),
+        Err(e) => http_core::internal_error("dashboard", e),
     }
+}
 
-    let rows = match ops
-        .dashboard_kpi_rows(eff_kab.as_deref(), f.komoditas.as_deref())
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => return http_core::internal_error("dashboard", e),
+async fn get_kpi(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    let b = match Baca::mulai(deps, principal, f).await {
+        Ok(b) => b,
+        Err(r) => return *r,
     };
+    let s = &b.saringan;
+    b.simpanan("kpi", async {
+        let (fakta, target) = match &b.wilayah {
+            None => (Vec::new(), Vec::new()),
+            Some(w) => {
+                let fakta = b.ops.dashboard_fakta_kpi(w, b.komoditas(), kpi::awal_fakta(s), s.sampai).await?;
+                // Targets are set for the province, so a part of it is not judged against them.
+                let seluruh_aceh = w.kode().is_none() && s.komoditas_kode.is_none();
+                (fakta, if seluruh_aceh { b.ops.dashboard_target_kpi(s.sampai).await? } else { Vec::new() })
+            }
+        };
+        serde_json::to_value(kpi::rakit(&fakta, s, b.hari, &target)).map_err(|e| KernelError::Internal(e.to_string()))
+    })
+    .await
+}
 
-    let mut grouped: BTreeMap<String, Vec<KpiFact>> = BTreeMap::new();
-    for r in rows {
-        grouped.entry(r.indikator).or_default().push(KpiFact {
-            pembilang: r.pembilang.max(0.0).round() as u64,
-            penyebut: r.penyebut.max(0.0).round() as u64,
-        });
-    }
-    let aggregated: BTreeMap<String, _> = grouped
-        .into_iter()
-        .map(|(k, facts)| (k, aggregate_kpi(&facts)))
-        .collect();
-
-    // Emit Go-compatible 4-card KPI array (`KpiResponse[]`): entri, validasi, waspada, cs.
-    let num_of = |key: &str| aggregated.get(key).map_or(0.0, |a| a.pembilang as f64);
-    let pct_of = |key: &str| aggregated.get(key).map_or(0.0, |a| a.persen);
-    let rounded = |v: f64| (v * 10.0).round() / 10.0;
-    let payload = json!([
-        {
-            "id": "entri",
-            "label": "Entri harga hari ini",
-            "nilai": rounded(num_of("entri")),
-            "format": "angka",
-            "delta": 0.0,
-            "keterangan_delta": "dari 7 hari sebelumnya",
-            "tren": [],
-            "tone": "data",
-            "href": "/data/harga"
-        },
-        {
-            "id": "validasi",
-            "label": "Tingkat validasi",
-            "nilai": rounded(pct_of("validasi")),
-            "format": "persen",
-            "delta": 0.0,
-            "keterangan_delta": "poin dari pekan lalu",
-            "tren": [],
-            "tone": if pct_of("validasi") >= 80.0 { "normal" } else { "defisit" },
-            "href": "/data/harga?status=DIAJUKAN"
-        },
-        {
-            "id": "waspada",
-            "label": "Komoditas di atas ambang",
-            "nilai": rounded(num_of("waspada")),
-            "format": "angka",
-            "delta": 0.0,
-            "keterangan_delta": "komoditas sejak kemarin",
-            "tren": [],
-            "tone": if num_of("waspada") > 0.0 { "defisit" } else { "normal" },
-            "href": "/ews"
-        },
-        {
-            "id": "cs",
-            "label": "Utilisasi cold storage",
-            "nilai": rounded(pct_of("cs")),
-            "format": "persen",
-            "delta": 0.0,
-            "keterangan_delta": "poin dari pekan lalu",
-            "tren": [],
-            "tone": if pct_of("cs") >= 60.0 { "normal" } else { "defisit" },
-            "href": "/cold-storage"
+async fn get_heatmap(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    let b = match Baca::mulai(deps, principal, f).await {
+        Ok(b) => b,
+        Err(r) => return *r,
+    };
+    b.simpanan("heatmap", async {
+        match &b.wilayah {
+            Some(w) => b.ops.dashboard_heatmap(w, &b.saringan).await,
+            None => Ok(json!({ "kabupaten": [], "komoditas": [], "sel": [] })),
         }
-    ]);
-    if let (Some(r), Ok(raw)) = (&live.redis, serde_json::to_string(&payload)) {
-        r.set_string_ex(&cache_key, &raw, DASHBOARD_CACHE_TTL_SECS).await;
-    }
-    Json(json!({ "code": "OK", "cached": false, "epoch": epoch, "data": payload })).into_response()
+    })
+    .await
 }
 
-async fn get_heatmap(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
+async fn get_produsen(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    let b = match Baca::mulai(deps, principal, f).await {
+        Ok(b) => b,
+        Err(r) => return *r,
     };
-    match ops.dashboard_heatmap().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
-    }
+    b.simpanan("produsen", b.ops.dashboard_produsen(b.wilayah.as_ref(), b.komoditas(), b.hari)).await
 }
 
-async fn get_aktivitas_lapangan(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
+async fn get_aktivitas_lapangan(deps: Deps, principal: Pemanggil) -> Response {
+    let b = match Baca::mulai(deps, principal, FilterQuery::default()).await {
+        Ok(b) => b,
+        Err(r) => return *r,
     };
-    match ops.dashboard_aktivitas_lapangan().await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+    match &b.wilayah {
+        Some(w) => jawab(b.ops.dashboard_aktivitas_lapangan(w, b.hari).await),
+        None => ok(json!([])),
     }
 }
 
-async fn get_pembanding_harga(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    match ops.dashboard_pembanding_harga(100).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+async fn get_pembanding_harga(deps: Deps, principal: Pemanggil) -> Response {
+    match Baca::mulai(deps, principal, FilterQuery::default()).await {
+        Ok(b) => jawab(b.ops.dashboard_pembanding_harga(b.wilayah.as_ref(), b.hari).await),
+        Err(r) => *r,
     }
 }
 
-async fn get_cuaca(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
+async fn get_cuaca(deps: Deps, principal: Pemanggil) -> Response {
+    let b = match Baca::mulai(deps, principal, FilterQuery::default()).await {
+        Ok(b) => b,
+        Err(r) => return *r,
     };
-    match ops.dashboard_cuaca(100).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+    match &b.wilayah {
+        Some(w) => jawab(b.ops.dashboard_cuaca(w, b.hari).await),
+        None => ok(json!([])),
     }
 }
 
-async fn get_aktivitas_petugas(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    match ops.dashboard_aktivitas_petugas(50).await {
-        Ok(data) => Json(json!({ "code": "OK", "jendela": "7_hari_wib", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+async fn get_aktivitas_petugas(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    match Baca::mulai(deps, principal, f).await {
+        Ok(b) => jawab(b.ops.dashboard_aktivitas_petugas(b.wilayah.as_ref(), b.hari, Utc::now()).await),
+        Err(r) => *r,
     }
 }
 
-async fn get_stok_rr(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<kernel::Principal>>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk dashboard belum di-wire").into_response();
-    };
-    if let (Some(sec), Some(Extension(p))) = (live.secondary, principal)
-        && let Ok(uid) = uuid::Uuid::parse_str(&p.user_id)
-    {
-        let cakupan = match sec.load_cakupan_from_db(uid).await {
-            Ok(c) => c,
-            Err(e) => return http_core::internal_error("dashboard", e),
-        };
-        return match sec.dashboard_stok_scoped(&cakupan).await {
-            Ok(data) => Json(json!({ "code": "OK", "isolation": "REPEATABLE_READ_READ_ONLY", "data": data })).into_response(),
-            Err(e) => http_core::internal_error("dashboard", e),
-        };
-    }
-    let Some(repo) = live.domain else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk dashboard belum di-wire").into_response();
-    };
-    match repo.dashboard_stok_snapshot().await {
-        Ok(data) => Json(json!({ "code": "OK", "isolation": "REPEATABLE_READ_READ_ONLY", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+async fn get_stok(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    match Baca::mulai(deps, principal, f).await {
+        Ok(b) => jawab(b.ops.dashboard_stok(b.wilayah.as_ref(), b.komoditas(), b.hari).await),
+        Err(r) => *r,
     }
 }
 
-async fn get_produsen(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    match ops.dashboard_produsen(100).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
-    }
-}
-
-async fn get_logistik_rr(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<kernel::Principal>>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    if let (Some(sec), Some(Extension(p))) = (live.secondary, principal)
-        && let Ok(uid) = uuid::Uuid::parse_str(&p.user_id)
-    {
-        let cakupan = match sec.load_cakupan_from_db(uid).await {
-            Ok(c) => c,
-            Err(e) => return http_core::internal_error("dashboard", e),
-        };
-        return match sec.dashboard_logistik_scoped(&cakupan).await {
-            Ok(data) => Json(json!({ "code": "OK", "isolation": "REPEATABLE_READ_READ_ONLY", "data": data })).into_response(),
-            Err(e) => http_core::internal_error("dashboard", e),
-        };
-    }
-    let Some(ops) = live.ops_05_10 else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter dashboard belum di-wire").into_response();
-    };
-    match ops.dashboard_logistik_snapshot().await {
-        Ok(data) => Json(json!({ "code": "OK", "isolation": "REPEATABLE_READ_READ_ONLY", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("dashboard", e),
+async fn get_logistik(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+    match Baca::mulai(deps, principal, f).await {
+        Ok(b) => jawab(b.ops.dashboard_logistik(b.wilayah.as_ref(), b.komoditas(), b.hari).await),
+        Err(r) => *r,
     }
 }
 
@@ -291,7 +228,7 @@ pub fn routes() -> Router {
         .route("/v1/dashboard/operasional/pembanding-harga", get(get_pembanding_harga))
         .route("/v1/dashboard/operasional/cuaca", get(get_cuaca))
         .route("/v1/dashboard/operasional/aktivitas-petugas", get(get_aktivitas_petugas))
-        .route("/v1/dashboard/operasional/stok", get(get_stok_rr))
+        .route("/v1/dashboard/operasional/stok", get(get_stok))
         .route("/v1/dashboard/operasional/produsen", get(get_produsen))
-        .route("/v1/dashboard/operasional/logistik", get(get_logistik_rr))
+        .route("/v1/dashboard/operasional/logistik", get(get_logistik))
 }

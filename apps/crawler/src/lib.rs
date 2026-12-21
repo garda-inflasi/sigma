@@ -6,6 +6,7 @@ pub mod control;
 pub mod ops;
 pub mod orchestrator;
 pub mod polite_http;
+pub mod publish;
 pub mod scheduler;
 pub mod state;
 pub mod storage;

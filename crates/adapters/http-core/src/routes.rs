@@ -36,6 +36,8 @@ pub struct RoutePolicy {
     pub rate_scope: RateScope,
     pub allow_cors: bool,
     pub allow_public_cache: bool,
+    /// One permission, or several separated by `|` when any of them is enough; the handler then checks the
+    /// permission of the concrete action.
     pub required_permission: Option<String>,
     pub secondary_permission: Option<String>,
     pub required_role: Option<String>,

@@ -11,7 +11,10 @@ use std::time::Duration;
 use chrono::Utc;
 use email_adapter::{EmailAdapter, EmailConfig};
 use kernel::{Clock, ImpersonatedBy, ImpersonationClaim, Principal};
-use postgres_primary::{PgAdminMasterOps, PgAuthOps, PgConfig, PgOps1721, connect_pool};
+use postgres_primary::{
+    AksiLot, DrafBrief,
+    AksiSumber, KartuBaru, Pelaku, PgAdminMasterOps, PgAuthOps, PgConfig, PgOps1721, connect_pool,
+};
 use security::keyring::Keyring;
 use security::password::{hash_password, verify_password};
 use security::qr::{build_otpauth_uri, render_qr_svg};
@@ -369,17 +372,17 @@ async fn revocation_redis_and_pg_fallback_plus_dual_actor_audit() {
     .expect("grant with impersonation principal");
 
     // Master mutation
-    let ent_id = format!("TEST-IMP-{}", &Uuid::new_v4().to_string()[..8]);
+    let ent_id = format!("TEST-IMP-{}", Uuid::new_v4().to_string()[..8].to_uppercase());
+    let isi = serde_json::json!({ "nama": "Test Impersonasi", "kategori": "Uji", "satuan": "kg", "harga_acuan": 1000, "shelf_life_hari": 7, "pilot": false });
+    let usulan = postgres_primary::UsulanBaru {
+        entitas: "komoditas",
+        entitas_id: &ent_id,
+        jenis: "TAMBAH",
+        perubahan: isi.as_object().unwrap(),
+        alasan: Some("uji dual actor"),
+    };
     let perub_id = sec
-        .create_perubahan_master_tx(
-            "komoditas",
-            &ent_id,
-            "UBAH",
-            &serde_json::json!({ "nama": "Test Impersonasi" }),
-            Some("uji dual actor"),
-            target_id,
-            Some(&imp_principal),
-        )
+        .create_perubahan_master_tx(&usulan, target_id, Some(&imp_principal))
         .await
         .expect("create perubahan with impersonation principal");
 
@@ -448,15 +451,32 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
 
     // 1. sumber-data (bulk with empty ids still writes transactional audit_log)
     ops05
-        .bulk_update_sumber_status(&[], "SEHAT", Some(target_id), "OPS_KOORDINATOR", Some(&imp_principal))
+        .bulk_sumber_tx(&[], AksiSumber::Jeda, target_id, Some(&imp_principal))
         .await
         .expect("sumber-data dual-actor audit");
 
-    // 2. ews (bulk with empty ids still writes transactional audit_log)
-    ops05
-        .bulk_ews_action(&[], "AKUI", target_id, Some("uji dual actor"), Some(&imp_principal))
+    // 2. ews (each changed alert writes its own audit row)
+    let alert_id: i64 = sqlx::query_scalar(
+        "INSERT INTO ews_alert (severity, jenis, judul, pesan, nilai, satuan_nilai, skor_dampak, sumber)
+         VALUES ('WASPADA', 'ANOMALI_DATA', 'Uji impersonasi', 'uji', 1, '%', 40, 'Uji') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let semua = postgres_primary::CakupanPeran { semua: true, kabupaten_kode: None, pemilik_id: None };
+    let hasil = ops05
+        .aksi_ews_tx(
+            &[alert_id],
+            ews::mesin::AksiAlert::Akui,
+            Some("uji dual actor"),
+            &semua,
+            target_id,
+            Some(&imp_principal),
+        )
         .await
         .expect("ews dual-actor audit");
+    assert_eq!((hasil.berhasil, hasil.gagal), (1, 0));
+    let _ = sqlx::query("DELETE FROM ews_alert WHERE id = $1").bind(alert_id).execute(&pool).await;
 
     // 3. harga (create entry if komoditas & pasar exist)
     let mut created_harga_id: Option<i64> = None;
@@ -467,7 +487,7 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
     .await
     .unwrap();
     if let Some((kom_kode, pasar_id)) = kom_pasar {
-        let (eid, _) = ops05
+        let hasil = ops05
             .create_harga_tx(
                 target_id,
                 "OPS_KOORDINATOR",
@@ -476,17 +496,19 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
                     pasar_id,
                     tipe: "KONSUMEN".into(),
                     harga: 12000,
-                    satuan: "kg".into(),
-                    lat: None,
-                    lng: None,
                     catatan: Some("uji dual actor imp".into()),
                     idempotency_key: Some(format!("imp-test-{}", Uuid::new_v4())),
+                    pertahankan: true,
+                    ..postgres_primary::CreateHargaInput::default()
                 },
                 Some(&imp_principal),
             )
             .await
             .expect("harga dual-actor audit");
-        created_harga_id = Some(eid);
+        let postgres_primary::HasilKirimHarga::Tersimpan { id, .. } = hasil else {
+            panic!("a new key must create the entry");
+        };
+        created_harga_id = Some(id);
     }
 
     // 4. spasial (create + delete gangguan_jalan)
@@ -503,30 +525,23 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
                 radius_m: 100,
                 keterangan: None,
                 aktif: true,
+                perkiraan_selesai: None,
             },
             target_id,
             Some(&imp_principal),
         )
         .await
-        .expect("spasial dual-actor audit");
+        .expect("spasial dual-actor audit")
+        .0;
     let _ = ops11.delete_gangguan_tx(gid, target_id, Some(&imp_principal)).await;
 
-    // 5. cold-storage (transaksi masuk + keluar to restore balance if lot exists)
-    let lot_id: Option<i64> = sqlx::query_scalar("SELECT id FROM stok_cold_storage ORDER BY id LIMIT 1")
-        .fetch_optional(&pool)
+    // 5. cold-storage (planning action: recorded, changes no stock)
+    ops11
+        .cs_bulk(AksiLot::RencanakanDistribusi, &[i64::MAX], target_id, &imp_principal)
         .await
-        .unwrap();
-    if let Some(lid) = lot_id {
-        let _ = ops11
-            .transaksi_stok_tx(lid, "MASUK", 0.01, target_id, Some("uji imp"), Some(&imp_principal))
-            .await
-            .expect("cold-storage dual-actor audit");
-        let _ = ops11
-            .transaksi_stok_tx(lid, "KELUAR", 0.01, target_id, Some("cleanup uji imp"), None)
-            .await;
-    }
+        .expect("cold-storage dual-actor audit");
 
-    // 6. intervensi (create + move tahap)
+    // 6. intervensi (create)
     let mut created_int_id: Option<Uuid> = None;
     let kab_kom: Option<(String, String)> = sqlx::query_as(
         "SELECT k.kode, b.kode FROM komoditas k CROSS JOIN kabupaten b WHERE k.status = 'AKTIF' LIMIT 1",
@@ -535,33 +550,39 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
     .await
     .unwrap();
     if let Some((kom_kode, kab_kode)) = kab_kom {
-        let card_id = sec
-            .create_intervensi_tx(
-                "TEKANAN",
-                "t-ews",
-                "Uji Dual Actor Intervensi",
-                &kom_kode,
-                &kab_kode,
-                "SEDANG",
-                None,
-                None,
-                target_id,
-                Some(&imp_principal),
-            )
-            .await
-            .expect("create intervensi dual-actor audit");
-        ops11
-            .move_intervensi_tahap_tx(card_id, "t-petakan", Some(1), target_id, Some("uji imp"), Some(&imp_principal))
-            .await
-            .expect("move intervensi dual-actor audit");
+        let mut principal = imp_principal.clone();
+        principal.permissions.push("intervensi.kelola".into());
+        let pelaku = Pelaku { id: target_id, principal, cakupan: sec.load_cakupan_from_db(target_id).await.unwrap() };
+        let baru = KartuBaru {
+            siklus: "TEKANAN".into(),
+            judul: "Uji Dual Actor Intervensi".into(),
+            deskripsi: String::new(),
+            komoditas_kode: kom_kode,
+            kabupaten_kode: kab_kode,
+            prioritas: "SEDANG".into(),
+            tenggat: Utc::now(),
+            ews_alert_id: None,
+            penanggung_jawab: vec![],
+        };
+        let kartu = ops11.intervensi_buat(&pelaku, &baru).await.expect("create intervensi dual-actor audit");
+        let card_id: Uuid = kartu["id"].as_str().unwrap().parse().unwrap();
         created_int_id = Some(card_id);
     }
 
-    // 7. policy-brief (bulk with empty ids still writes transactional audit_log)
+    // 7. policy-brief
+    let bulan = policy_brief::periode("2034-05").unwrap();
+    let konteks = policy_brief::Konteks::bangun(bulan, &policy_brief::DataPeriode::default());
+    let konten = policy_brief::render(&policy_brief::susun_templat(&konteks), &konteks, policy_brief::PENYUSUN_TEMPLAT, None).unwrap();
     ops11
-        .bulk_brief_status_tx(&[], "DRAF", target_id, Some(&imp_principal))
+        .brief_simpan(DrafBrief { konteks: &konteks, konten: &konten, llm: None }, target_id, &imp_principal)
         .await
         .expect("policy-brief dual-actor audit");
+    for sql in [
+        "DELETE FROM policy_brief_versi WHERE brief_id IN (SELECT id FROM policy_brief WHERE kode = 'PB-2034-05')",
+        "DELETE FROM policy_brief WHERE kode = 'PB-2034-05'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
 
     let rows = sqlx::query(
         "SELECT entitas, aksi, metadata
@@ -584,9 +605,7 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
     if created_harga_id.is_some() {
         assert!(entities.contains("entri_harga"), "missing dual-actor audit for entri_harga");
     }
-    if lot_id.is_some() {
-        assert!(entities.contains("stok_cold_storage"), "missing dual-actor audit for stok_cold_storage");
-    }
+    assert!(entities.contains("stok_cold_storage"), "missing dual-actor audit for stok_cold_storage");
     if created_int_id.is_some() {
         assert!(entities.contains("intervensi"), "missing dual-actor audit for intervensi");
     }
@@ -605,6 +624,5 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
         let _ = sqlx::query("DELETE FROM intervensi_riwayat WHERE intervensi_id = $1").bind(cid).execute(&pool).await;
         let _ = sqlx::query("DELETE FROM intervensi WHERE id = $1").bind(cid).execute(&pool).await;
     }
-    let _ = sqlx::query("DELETE FROM transaksi_stok WHERE alasan IN ('uji imp', 'cleanup uji imp')").execute(&pool).await;
     cleanup_user(&pool, target_id, &target_email_hash).await;
 }

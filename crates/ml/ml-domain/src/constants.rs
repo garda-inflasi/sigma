@@ -3,6 +3,8 @@
 //! Mirrors `apps/ml/src/garda_ml/config/constants.py` verbatim.
 
 pub const DEFAULT_HORIZONS: [u32; 3] = [7, 14, 30];
+/// Days of observed prices published next to each forecast.
+pub const FORECAST_HISTORY_DAYS: usize = 30;
 pub const DEFAULT_QUANTILES: [f64; 3] = [0.1, 0.5, 0.9];
 pub const DEFAULT_LAGS: [u32; 5] = [1, 3, 7, 14, 30];
 

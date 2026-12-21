@@ -8,7 +8,7 @@ use crawler_core::domain::TriggerType;
 use pg_shared::latest_successful_crawl_date;
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::DEFAULT_ACTIVE_SOURCES;
+use crate::adapters::active_sources;
 use crate::adapters::field_entries::sync_field_entries;
 use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
 use crate::state::CrawlerState;
@@ -72,8 +72,12 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                 if local_wib.hour() >= DAILY_RUN_HOUR_WIB
                     && last_daily_slot.as_deref() != Some(daily_slot.as_str())
                 {
-                    let sources: Vec<String> =
-                        DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect();
+                    let sources = active_sources(state.pool.as_ref()).await;
+                    if sources.is_empty() {
+                        tracing::info!("semua sumber dijeda; crawl harian dilewati");
+                        last_daily_slot = Some(daily_slot);
+                        continue;
+                    }
                     let orch = CrawlOrchestrator::new(
                         state.config.clone(),
                         state.writer.clone(),
@@ -83,10 +87,10 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                         .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None)
                         .await
                     {
-                        Ok(_) => {
+                        Ok(summaries) => {
                             state.control.set_slot("harian", daily_slot.clone());
                             last_daily_slot = Some(daily_slot);
-                            notify_ml_pipeline(&state.config.ml_pipeline_url).await;
+                            notify_ml_pipeline(&state.config.ml_pipeline_url, &summaries).await;
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "crawl harian terjadwal gagal");

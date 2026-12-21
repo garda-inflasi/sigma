@@ -301,7 +301,17 @@ impl BpsWebApiAdapter {
             return Ok(combined);
         };
 
-        for spec in bps_indicator_specs(&dataset.name) {
+        let has_var_id = |key: &str| self.variables.get(key).is_some_and(|v| !v.is_empty());
+        let specs = bps_indicator_specs(&dataset.name);
+        if specs.iter().all(|s| s.fallback_var_id.is_empty() && !has_var_id(s.key)) {
+            let keys: Vec<&str> = specs.iter().map(|s| s.key).collect();
+            return Ok(FetchOutcome::skipped(
+                format!("id variabel BPS untuk {} belum diisi", keys.join(", ")),
+                "isi BPS_VARIABEL_JSON (id variabel ada di webapi.bps.go.id)",
+            ));
+        }
+
+        for spec in specs {
             let domain = if spec.domain_override.is_empty() {
                 BPS_ACEH_DOMAIN
             } else {

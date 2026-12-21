@@ -56,13 +56,45 @@ sering disentuh (daftar lengkap beserta penjelasan ada di `env.example`):
 | `JWT_SECRET`, `AES_KEY` | Penandatanganan token dan enkripsi rahasia MFA (wajib kuat di produksi) |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Akun admin awal (`make db/seed/admin`, wajib ganti sandi saat masuk pertama) |
 | `ML_SERVICE_URL` | Alamat layanan ML; kosong = pelatihan model menjawab 503, data demo tetap tampil |
-| `INGEST_SCHEDULER`, `BPS_API_KEY` | Penjadwal ingestion sumber data (PIHPS, BMKG, BPS, Bapanas, OpenWeather) |
+| `INGEST_SCHEDULER` | Penjadwal ingestion sumber data (PIHPS, BMKG, BPS, Bapanas, OpenWeather) |
+| `BPS_API_KEY`, `BPS_VARIABEL_JSON`, `BAPANAS_API_KEY`, `SP2KP_API_KEY` | Akses sumber data resmi, lihat [Kunci API sumber data](#kunci-api-sumber-data) |
+| `DEPLOY_ENV`, `S3_BUCKET_DEV` `S3_BUCKET_STAGING` `S3_BUCKET_PROD` | Bucket R2 per lingkungan |
 | `EWS_EVAL_INTERVAL`, `INTERVENSI_*` | Evaluasi EWS, kartu intervensi otomatis, eskalasi SLA |
 | `JOB_*_INTERVAL` | Interval job worker (lihat bagian Worker) |
 | `SMTP_*`, `VAPID_*` | Email dan Web Push |
 | `ANTHROPIC_API_KEY`, `LLM_MODEL` | Generator policy brief; tanpa kunci memakai templat |
 | `SSO_GOOGLE_*`, `MFA_ENFORCE` | SSO Google dan penegakan MFA |
 | `NEXT_PUBLIC_API_BASE_URL`, `GO_API_BASE_URL` | Web: `/api` agar tampil dari API (kosong = mode mock); tujuan proxy dev |
+
+### Kunci API sumber data
+
+Tanpa kunci, ketiga sumber ini berstatus `SKIPPED` di halaman Pipeline & Crawler, lengkap dengan alasannya, dan crawler
+tidak mengirim permintaan apa pun. Sumber lain (PIHPS, BMKG, Open-Meteo, DJPK, tabel web BPS) tidak memerlukan kunci.
+
+| Sumber | Yang diisi | Cara mendapatkan |
+| --- | --- | --- |
+| BPS WebAPI | `BPS_API_KEY` dan `BPS_VARIABEL_JSON` | Daftar akun di <https://webapi.bps.go.id>, lalu buat aplikasi. Akunnya terpisah dari akun PST BPS |
+| Panel Harga Bapanas | `BAPANAS_API_KEY` | Ajukan ke Badan Pangan Nasional (Pusdatin atau PPID). Tidak ada pendaftaran mandiri yang kami temukan |
+| SP2KP Kemendag | `SP2KP_API_KEY` | Ajukan ke Kementerian Perdagangan (pengelola SP2KP atau PPID), dan minta sekaligus dokumentasi API-nya |
+
+- **BPS:** kunci saja hanya mengaktifkan `ihk_150`. Isi id variabel untuk `inflasi_yoy`, `inflasi_mtm`, `inflasi_ytd`,
+  `ihk`, `pengeluaran_per_kapita`, `pengeluaran_makanan`, `pdrb_adhb`, `pdrb_adhk`, `pertumbuhan_ekonomi`, `tpt`,
+  `tpak`, `upah_buruh`, `ntp`, `produksi_padi`, `produksi_kayu`, dan `produksi_perikanan`.
+- **SP2KP:** halaman publiknya dilindungi reCAPTCHA dan tidak di-crawl. Alamat dan format API resminya belum diketahui,
+  jadi adapter masih harus dilengkapi setelah dokumentasinya diterima. Sampai saat itu statusnya tetap `SKIPPED`.
+- Setelah mengubah kunci di `.env`, buat ulang container crawler: di server lewat
+  `bash scripts/deploy/deploy.sh --only=crawler`, di lokal lewat
+  `docker compose --project-directory . -f docker/compose.yaml up -d crawler`.
+
+### Migrasi 138 dan 139
+
+| Migrasi | Isi | Bila dibatalkan |
+| --- | --- | --- |
+| `000138_crawl_runs_status_dan_sumber_sha` | Status `SKIPPED` dan `SKIPPED_DUPLICATE`, kolom `sumber_sha256`, `run_id` sampai 160 karakter | Kedua status diubah kembali ke `ERROR` dan `STALE_CARRIED_FORWARD`; hash sumber hilang |
+| `000139_dim_wilayah_kode_bmkg` | Kode desa BMKG untuk Aceh Barat Daya, Nagan Raya, dan Kota Sabang | Kembali ke kode lama yang dijawab 404 oleh BMKG |
+
+Terapkan 138 sebelum menjalankan crawler versi baru, karena versi itu menulis kedua status tersebut. Cadangkan basis data
+lebih dulu; `scripts/deploy/deploy.sh --backup` melakukannya sebelum deploy.
 
 ## Alur lokal (pengembangan)
 

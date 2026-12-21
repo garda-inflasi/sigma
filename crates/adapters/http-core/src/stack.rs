@@ -476,12 +476,12 @@ where
                         && let Some(principal) = req.extensions().get::<kernel::Principal>()
                     {
                         if let Some(required) = p.required_permission
-                            && !principal.has_permission(&required)
+                            && !principal.has_any_permission(&required.split('|').collect::<Vec<_>>())
                         {
                             use axum::response::IntoResponse;
                             return Ok(ApiError::new(
                                 ProblemCode::Forbidden,
-                                format!("memerlukan izin {required}"),
+                                format!("memerlukan izin {}", required.replace('|', " atau ")),
                             )
                             .into_response());
                         }

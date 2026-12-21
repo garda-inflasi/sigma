@@ -47,9 +47,17 @@ impl SourceAdapter for Sp2kpKemendagAdapter {
         _client: &dyn HttpTransport,
         _target_date: NaiveDate,
     ) -> Result<Vec<FetchOutcome>, CrawlerError> {
-        Ok(vec![FetchOutcome::skipped(
-            "endpoint publik SP2KP Kemendag mensyaratkan verifikasi reCAPTCHA dan tidak punya API terbuka",
-            "ajukan akses resmi Kemendag bila tersedia",
-        )])
+        Ok(vec![if self.api_key.is_some() {
+            // The official API is not public: its address and response format come with the access grant.
+            FetchOutcome::skipped(
+                "SP2KP_API_KEY sudah diisi, tetapi alamat dan format API resmi SP2KP belum diketahui crawler",
+                "lengkapi adapter SP2KP memakai dokumentasi API yang diberikan Kemendag bersama kunci",
+            )
+        } else {
+            FetchOutcome::skipped(
+                "SP2KP_API_KEY belum diisi; halaman publik SP2KP Kemendag dilindungi reCAPTCHA sehingga tidak di-crawl",
+                "ajukan akses API resmi ke Kemendag, lalu isi SP2KP_API_KEY",
+            )
+        }])
     }
 }

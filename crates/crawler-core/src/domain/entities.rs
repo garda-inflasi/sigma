@@ -165,6 +165,16 @@ pub struct RunSummary {
     pub carried_forward_count: usize,
     pub last_available_date: Option<NaiveDate>,
     pub message: String,
+    /// Object key of the Parquet file written by this run (`None` when nothing was stored).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parquet_key: Option<String>,
+}
+
+impl RunSummary {
+    /// This run stored new observations that downstream training can read.
+    pub fn has_new_data(&self) -> bool {
+        self.status == SourceStatus::Fresh && self.new_count > 0 && self.parquet_key.is_some()
+    }
 }
 
 /// Metadata row upserted into PostgreSQL `public.crawl_runs`.

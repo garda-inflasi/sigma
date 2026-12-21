@@ -13,7 +13,7 @@ pub mod pihps;
 pub mod registry;
 pub mod sp2kp;
 
-pub use registry::{DEFAULT_ACTIVE_SOURCES, create_adapter, supports_backfill};
+pub use registry::{DEFAULT_ACTIVE_SOURCES, active_sources, create_adapter, supports_backfill};
 
 use chrono::NaiveDate;
 

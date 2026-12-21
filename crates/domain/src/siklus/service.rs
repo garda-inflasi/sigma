@@ -1,15 +1,10 @@
-//! Concrete `SiklusService` ensuring manual HTTP, worker cron, and ML sync execute
-//! the EXACT same rule evaluation state machine.
+//! ML freshness for the cycle views. The evaluation itself runs in `postgres_primary::siklus_engine`.
 
 use std::sync::Arc;
 
-use kernel::KernelError;
-
-use super::domain::{EvaluationOutcome, evaluate_cycle};
-use super::ports::{MlFreshnessSnapshot, MlTriggerPort, SiklusRepository};
+use super::ports::{MlFreshnessSnapshot, MlTriggerPort};
 
 pub struct SiklusService {
-    repo: Arc<dyn SiklusRepository>,
     ml: Option<Arc<dyn MlTriggerPort>>,
 }
 
@@ -22,29 +17,8 @@ impl std::fmt::Debug for SiklusService {
 }
 
 impl SiklusService {
-    pub fn new(repo: Arc<dyn SiklusRepository>, ml: Option<Arc<dyn MlTriggerPort>>) -> Self {
-        Self { repo, ml }
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn evaluate_and_transition(
-        &self,
-        wilayah: &str,
-    ) -> Result<(EvaluationOutcome, bool), KernelError> {
-        let rules = self.repo.load_active_rules().await?;
-        let signal = self.repo.load_signal(&rules).await?;
-        let outcome = evaluate_cycle(&rules, &signal);
-        let current = self.repo.current_siklus(wilayah).await?;
-        let changed = match current {
-            Some((id, cur)) if cur != outcome.siklus => {
-                self.repo
-                    .transition_siklus(wilayah, Some(id), &outcome)
-                    .await?
-            }
-            None => self.repo.transition_siklus(wilayah, None, &outcome).await?,
-            Some(_) => false,
-        };
-        Ok((outcome, changed))
+    pub fn new(ml: Option<Arc<dyn MlTriggerPort>>) -> Self {
+        Self { ml }
     }
 
     /// Check live ML cycle freshness (gracefully returning `degraded: true` when `mlv2` is down).

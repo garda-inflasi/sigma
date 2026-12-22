@@ -98,9 +98,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "PIHPS-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:03:12Z",
         selesai: "2026-11-23T23:03:12Z",
         status: "FRESH",
         jumlah_baru: 230,
+        last_available_date: "2026-11-24",
       },
     },
     {
@@ -114,9 +116,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "BPS-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:04:01Z",
         selesai: "2026-11-23T23:04:01Z",
         status: "FRESH",
         jumlah_baru: 18,
+        last_available_date: "2026-11-01",
       },
     },
     {
@@ -130,9 +134,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "BMKG-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:02:18Z",
         selesai: "2026-11-23T23:02:18Z",
         status: "FRESH",
         jumlah_baru: 23,
+        last_available_date: "2026-11-24",
       },
     },
     {
@@ -146,9 +152,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "OM-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:05:11Z",
         selesai: "2026-11-23T23:05:11Z",
         status: "STALE_CARRIED_FORWARD",
         jumlah_baru: 0,
+        last_available_date: "2026-11-22",
       },
     },
     {
@@ -162,9 +170,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "SP2KP-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:06:40Z",
         selesai: "2026-11-23T23:06:40Z",
         status: "ERROR",
         jumlah_baru: 0,
+        last_available_date: "2026-11-21",
       },
     },
     {
@@ -178,9 +188,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "BAPANAS-20261124-0600",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-23T23:03:50Z",
         selesai: "2026-11-23T23:03:50Z",
         status: "FRESH",
         jumlah_baru: 161,
+        last_available_date: "2026-11-24",
       },
     },
     {
@@ -194,9 +206,11 @@ const MOCK_FRESHNESS: FreshnessResponse = {
       run_terakhir: {
         run_id: "LAP-20261124-0400",
         crawl_date: "2026-11-24",
+        mulai: "2026-11-24T04:01:05Z",
         selesai: "2026-11-24T04:01:05Z",
         status: "FRESH",
         jumlah_baru: 42,
+        last_available_date: "2026-11-24",
       },
     },
   ],
@@ -281,6 +295,8 @@ export async function triggerCrawlerJob(input: {
   sumber?: string[];
   gagal_saja?: boolean;
   lanjut_ml?: boolean;
+  /** Tarik ulang dan simpan sebagai FRESH walau data sumber identik dengan yang sudah tersimpan. */
+  force?: boolean;
 }): Promise<PipelineJobsSnapshot> {
   if (MODE_MOCK) {
     mockSnapshot = {

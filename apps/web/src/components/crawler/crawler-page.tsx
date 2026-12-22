@@ -18,6 +18,7 @@ import {
   Terminal,
   Workflow,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
 import {
@@ -56,6 +57,7 @@ import {
   useTriggerCrawler,
   useTriggerPipeline,
 } from "@/lib/query/hooks";
+import { useJadwalData } from "@/lib/query/indikator-hooks";
 import { qk } from "@/lib/query/keys";
 import { cn } from "@/lib/utils";
 
@@ -159,6 +161,9 @@ export function CrawlerPage() {
   const [countdown, setCountdown] = useState<string | null>(null);
 
   const freshness = useCrawlerFreshness();
+  // Ringkasan jadwal & validitas (katalog indikator): berapa dataset yang wajib ditarik ulang.
+  const jadwalData = useJadwalData(bolehLihatData);
+  const wajibTarik = jadwalData.data?.ringkasan.wajib_tarik;
   const cycles = useMlCycles(24);
   const jobs = usePipelineJobs();
 
@@ -654,6 +659,24 @@ export function CrawlerPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {bolehLihatData && (
+              <Link
+                href="/data/indikator?tab=jadwal"
+                title="Validitas, rilis berikutnya, dan rekomendasi tarik ulang tiap dataset"
+                className={cn(
+                  "inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap shadow-ambient-xs transition-colors",
+                  wajibTarik
+                    ? "border-defisit/40 bg-defisit-soft text-defisit-ink hover:bg-defisit/15 dark:bg-defisit/15 dark:text-rose-300"
+                    : "border-border bg-card text-foreground hover:bg-secondary",
+                )}
+              >
+                <CalendarClock className="size-3.5" aria-hidden />
+                Jadwal & validitas data
+                {wajibTarik !== undefined && (
+                  <span className="num">— {formatAngka(wajibTarik)} wajib tarik ulang</span>
+                )}
+              </Link>
+            )}
             {bolehLihatData && (
               <Button
                 size="sm"

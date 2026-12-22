@@ -751,6 +751,36 @@
         "x-timeout-secs": 10
       }
     },
+    "/v1/dashboard/eksekutif/makro": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ringkasan Dewan tab Makro: indikator BPS per kelompok dengan tren, pembanding nasional, dan kab/kota",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "dashboard.eksekutif",
+        "x-timeout-secs": 10
+      }
+    },
     "/v1/dashboard/operasional/aktivitas-lapangan": {
       "get": {
         "security": [
@@ -1368,6 +1398,66 @@
         "x-timeout-secs": 30
       }
     },
+    "/v1/indikator": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Katalog indikator (BPS WebAPI & tabel BPS) dengan nilai terakhir, cakupan, dan jadwal validitasnya",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 15
+      }
+    },
+    "/v1/indikator/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail indikator: seri semua wilayah, metadata tabel/variabel BPS, jadwal, dan 10 run terakhir",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
     "/v1/intervensi": {
       "get": {
         "responses": {
@@ -1664,6 +1754,36 @@
         "x-body-limit-bytes": 65536,
         "x-permission": "intervensi.kelola|intervensi.setujui|intervensi.setujui_fiskal",
         "x-timeout-secs": 10
+      }
+    },
+    "/v1/jadwal-data": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Jadwal rilis & validitas tiap dataset crawler (periode terakhir, rilis berikutnya, wajib tarik)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 15
       }
     },
     "/v1/kpi": {

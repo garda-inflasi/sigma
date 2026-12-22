@@ -28,6 +28,11 @@ pub fn to_dataset(spec: (&str, &str, &str, u32, u32)) -> DatasetDefinition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BpsIndicatorSpec {
     pub key: &'static str,
+    /// Name shown in the indicator catalogue and the executive summary.
+    pub label: &'static str,
+    /// Catalogue group: `INFLASI_HARGA`, `PERTANIAN`, `KETENAGAKERJAAN`, `EKONOMI_REGIONAL`, `KONSUMSI`,
+    /// `SEKTOR_PRIMER` (or `LAINNYA`).
+    pub kategori: &'static str,
     pub indicator: &'static str,
     pub unit: &'static str,
     pub frequency: &'static str,
@@ -68,6 +73,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         1095,
         &[BpsIndicatorSpec {
             key: "ihk_150",
+            label: "IHK 150 kab/kota (nasional)",
+            kategori: "INFLASI_HARGA",
             indicator: "indeks_harga_konsumen_150_kabkota",
             unit: "indeks",
             frequency: "BULANAN",
@@ -82,10 +89,10 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         35,
         0,
         &[
-            BpsIndicatorSpec { key: "inflasi_yoy", indicator: "inflasi_year_on_year", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "inflasi_mtm", indicator: "inflasi_month_to_month", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "inflasi_ytd", indicator: "inflasi_year_to_date", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "ihk", indicator: "indeks_harga_konsumen", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "inflasi_yoy", label: "Inflasi tahunan (y-on-y)", kategori: "INFLASI_HARGA", indicator: "inflasi_year_on_year", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "inflasi_mtm", label: "Inflasi bulanan (m-to-m)", kategori: "INFLASI_HARGA", indicator: "inflasi_month_to_month", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "inflasi_ytd", label: "Inflasi tahun kalender (y-to-d)", kategori: "INFLASI_HARGA", indicator: "inflasi_year_to_date", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "ihk", label: "Indeks Harga Konsumen (2022=100)", kategori: "INFLASI_HARGA", indicator: "indeks_harga_konsumen", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -96,8 +103,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         &[
             // Seri bulanan per kab/kota berhenti di 2023; yang masih terbit adalah pengeluaran per kapita
             // disesuaikan (komponen IPM), dalam ribu rupiah per orang per tahun.
-            BpsIndicatorSpec { key: "pengeluaran_per_kapita", indicator: "pengeluaran_per_kapita_disesuaikan", unit: "ribu Rp/kapita/tahun", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "pengeluaran_makanan", indicator: "persentase_pengeluaran_makanan", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pengeluaran_per_kapita", label: "Pengeluaran per kapita disesuaikan", kategori: "KONSUMSI", indicator: "pengeluaran_per_kapita_disesuaikan", unit: "ribu Rp/kapita/tahun", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pengeluaran_makanan", label: "Persentase pengeluaran makanan", kategori: "KONSUMSI", indicator: "persentase_pengeluaran_makanan", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -106,9 +113,9 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         100,
         0,
         &[
-            BpsIndicatorSpec { key: "pdrb_adhb", indicator: "pdrb_atas_dasar_harga_berlaku", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "pdrb_adhk", indicator: "pdrb_atas_dasar_harga_konstan", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "pertumbuhan_ekonomi", indicator: "laju_pertumbuhan_pdrb", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pdrb_adhb", label: "PDRB atas dasar harga berlaku", kategori: "EKONOMI_REGIONAL", indicator: "pdrb_atas_dasar_harga_berlaku", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pdrb_adhk", label: "PDRB atas dasar harga konstan", kategori: "EKONOMI_REGIONAL", indicator: "pdrb_atas_dasar_harga_konstan", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pertumbuhan_ekonomi", label: "Laju pertumbuhan ekonomi (PDRB ADHK)", kategori: "EKONOMI_REGIONAL", indicator: "laju_pertumbuhan_pdrb", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -117,10 +124,10 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         190,
         0,
         &[
-            BpsIndicatorSpec { key: "tpt", indicator: "tingkat_pengangguran_terbuka", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "tpak", indicator: "tingkat_partisipasi_angkatan_kerja", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "tpt", label: "Tingkat pengangguran terbuka (TPT)", kategori: "KETENAGAKERJAAN", indicator: "tingkat_pengangguran_terbuka", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "tpak", label: "Tingkat partisipasi angkatan kerja (TPAK)", kategori: "KETENAGAKERJAAN", indicator: "tingkat_partisipasi_angkatan_kerja", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
             // Sakernas mengukur upah pada Februari dan Agustus; BPS tidak menerbitkan rata-rata tahunannya.
-            BpsIndicatorSpec { key: "upah_buruh", indicator: "rata_rata_upah_buruh", unit: "Rp/bulan", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "upah_buruh", label: "Rata-rata upah/gaji bersih buruh", kategori: "KETENAGAKERJAAN", indicator: "rata_rata_upah_buruh", unit: "Rp/bulan", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -129,8 +136,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         35,
         0,
         &[
-            BpsIndicatorSpec { key: "ntp", indicator: "nilai_tukar_petani", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "produksi_padi", indicator: "produksi_padi", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "ntp", label: "Nilai Tukar Petani (NTP, 2018=100)", kategori: "PERTANIAN", indicator: "nilai_tukar_petani", unit: "indeks", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "produksi_padi", label: "Produksi padi (ton)", kategori: "PERTANIAN", indicator: "produksi_padi", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -138,7 +145,7 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         "raw_sektor_primer",
         370,
         0,
-        &[BpsIndicatorSpec { key: "produksi_kayu", indicator: "produksi_kayu_bulat", unit: "m3", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" }],
+        &[BpsIndicatorSpec { key: "produksi_kayu", label: "Produksi kayu bulat", kategori: "SEKTOR_PRIMER", indicator: "produksi_kayu_bulat", unit: "m3", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" }],
     ),
     (
         "bps_perikanan",
@@ -146,7 +153,7 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         370,
         0,
         // Seri per provinsi yang masih terbit hanya perikanan tangkap laut; budidaya kosong sejak 2024.
-        &[BpsIndicatorSpec { key: "produksi_perikanan", indicator: "produksi_perikanan_tangkap_laut", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" }],
+        &[BpsIndicatorSpec { key: "produksi_perikanan", label: "Produksi perikanan tangkap laut", kategori: "SEKTOR_PRIMER", indicator: "produksi_perikanan_tangkap_laut", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" }],
     ),
 ];
 

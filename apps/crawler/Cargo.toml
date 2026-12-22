@@ -47,5 +47,6 @@ tracing-subscriber.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+ingestion = { path = "../../crates/contexts/ingestion" }
 ml-data = { path = "../../crates/ml/ml-data" }
 tower.workspace = true

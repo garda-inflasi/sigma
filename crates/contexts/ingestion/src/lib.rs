@@ -1,8 +1,11 @@
 //! Pure ingestion bounded context: medallion entities, anti-SSRF URL guard, anti-double-run
 //! checks, defensive parsers for `pihps` (SRC-BI), `bmkg` (SRC-BMKG), and `bps` (SRC-BPS), and the checks of the
-//! official data import (`impor_resmi`).
+//! official data import (`impor_resmi`), the release schedule and validity of crawled data (`jadwal_rilis`) and the
+//! figures of the indicator catalogue and executive macro summary (`indikator_makro`).
 
 pub mod impor_resmi;
+pub mod indikator_makro;
+pub mod jadwal_rilis;
 pub mod parsers;
 pub mod ssrf;
 

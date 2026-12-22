@@ -59,6 +59,7 @@ fn outputs(cycle_id: &str, at: DateTime<Utc>, mape: Option<f64>) -> CycleOutputs
         risk_predictions: vec![],
         xai: vec![],
         ews_signals: vec![],
+        macro_indicators: vec![],
     }
 }
 

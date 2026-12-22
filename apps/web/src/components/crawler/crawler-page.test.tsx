@@ -7,6 +7,7 @@ import { ENTITAS } from "@/lib/data/master";
 import { getCrawlerFreshness, getPipelineJobs } from "@/lib/api/pipeline-jobs";
 import type { RunKesegaranMl, SumberKesegaranMlResponse } from "@/lib/api/ml-prod";
 import { amplop, pasangFetchPalsu, penggunaSesi, renderHalaman, type FetchPalsu } from "@/test/render";
+import { mockJadwalData } from "@/lib/api/indikator-mock";
 import { CrawlerPage, keteranganUmurData, teksCrawlTerakhir, teksDokumenBaru } from "./crawler-page";
 
 describe("navigasi, master entitas, & pipeline jobs", () => {
@@ -414,5 +415,38 @@ describe("CrawlerPage: dataset viewer", () => {
       screen.queryByRole("button", { name: /Jelajahi Semua Dataset/ }),
       null,
     );
+  });
+});
+
+describe("CrawlerPage: tautan jadwal & validitas data", () => {
+  const rute = (jadwal?: unknown) => ({
+    "GET /v1/ml/freshness": amplop({
+      tersedia: true,
+      dihitung_pada: new Date().toISOString(),
+      ringkasan: { segar: 1, basi: 0, gagal: 0, dilewati: 0, belum_ada_run_terjadwal: 0 },
+      sumber: SUMBER.slice(0, 1),
+      sinyal_sumber: [],
+    }),
+    "GET /v1/ml/cycles": amplop({ tersedia: true, page: 1, limit: 24, total: 0, items: [] }),
+    "GET /v1/ml/jobs": amplop(SNAPSHOT),
+    ...(jadwal ? { "GET /v1/jadwal-data": jadwal } : {}),
+  });
+
+  it("menyebut jumlah dataset wajib tarik ulang dan membuka tab jadwal di katalog indikator", async () => {
+    api = pasangFetchPalsu(rute(amplop(mockJadwalData())));
+    renderHalaman(<CrawlerPage />, { url: "/crawler" });
+    const tautan = await screen.findByRole("link", { name: /Jadwal & validitas data — 2 wajib tarik ulang/ });
+    assert.equal(tautan.getAttribute("href"), "/data/indikator?tab=jadwal");
+  });
+
+  it("tanpa izin sumber.lihat tidak ada tautan dan jadwal tidak diminta", async () => {
+    api = pasangFetchPalsu(rute());
+    renderHalaman(<CrawlerPage />, {
+      url: "/crawler",
+      sesi: penggunaSesi({ role: "STRATEGIS_BI", permissions: ["prediksi.lihat"] }),
+    });
+    await barisTabel("pihps_harga_pangan_harian");
+    assert.equal(screen.queryByRole("link", { name: /Jadwal & validitas data/ }), null);
+    assert.equal(api.ke("GET", "/v1/jadwal-data").length, 0);
   });
 });

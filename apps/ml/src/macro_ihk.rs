@@ -10,7 +10,7 @@ use ml_data::schemas::RawPriceRecord;
 use ml_features::macro_features::MacroPoint;
 
 pub const DATASET_MARKER: &str = "ihk_01_makanan";
-pub const INDICATOR: &str = "ihk_makanan_mtm";
+pub const INDICATOR: &str = ml_features::macro_features::IHK_MAKANAN_MTM;
 pub const PROVINCE: &str = "11";
 
 fn month_end(d: NaiveDate) -> Option<NaiveDate> {

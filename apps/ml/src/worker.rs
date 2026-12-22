@@ -9,7 +9,8 @@
 //!    - S3/R2: `gold/serving/.../outputs.json`, `models/.../state.safetensors`,
 //!      `trained_ledger.parquet`, and CAS `models/manifests/active.json`.
 //!    - PostgreSQL (1 atomic tx): `ml_predictions`, `region_clusters`, `ml_inflasi_signals`,
-//!      `ml_xai_explanations`, `ml_ews_signals`, and `ml_training_cycles` (`BERJALAN` -> `BERHASIL`).
+//!      `ml_xai_explanations`, `ml_ews_signals`, `ml_macro_indicators` (BPS indicators read from
+//!      `indikator_makro`), and `ml_training_cycles` (`BERJALAN` -> `BERHASIL`).
 //!    - Redis: `INCR ml:epoch`, cache `ml:latest:cycle`, and `PUBLISH ml:events`.
 //!
 //! A live cycle without usable price data ends as [`CycleRun::Skipped`]; it never publishes an empty cycle.
@@ -20,6 +21,7 @@ use std::time::Instant;
 use bytes::Bytes;
 use chrono::{NaiveDate, TimeDelta, Utc};
 use ml_data::artifact_store::{AsyncObjectStore, S3ObjectStore, sha256_hex};
+use ml_data::indikator_makro::{MacroLoad, cycle_macro_rows, load_bps_indicators};
 use ml_data::ledger::{LedgerEntry, TrainedLedger};
 use ml_data::lock_manager::{AsyncLockManager, DEFAULT_CYCLE_LOCK_NAME, PostgresLockManager};
 use ml_data::medallion::{
@@ -40,6 +42,7 @@ use ml_eval::calibration::{
     compute_pressure_score, determine_cycle_phase, evaluate_classification_eligibility,
 };
 use ml_features::cluster_features::summarize_regency_profiles;
+use ml_features::macro_features::{MacroPoint, bps_macro_points};
 use ml_features::panel::WeatherIndex;
 use ml_http::control::CycleRequest;
 use ml_incremental::drift::{evaluate_reconciliation_gate, population_stability_index};
@@ -310,6 +313,21 @@ async fn load_macro_records(
     (batch.records, status)
 }
 
+/// Points per macro feature indicator over all regions, every indicator listed (0 when it has no data).
+fn macro_point_counts(points: &BTreeMap<String, Vec<MacroPoint>>) -> BTreeMap<&'static str, usize> {
+    ml_features::panel::MACRO_FEATURES
+        .iter()
+        .map(|(_, indicator)| {
+            let n = points
+                .values()
+                .flatten()
+                .filter(|p| p.indicator == *indicator)
+                .count();
+            (*indicator, n)
+        })
+        .collect()
+}
+
 /// Read the raw history of a live cycle from `crawl_runs`, plus an explicitly named file.
 async fn load_live_inputs(
     store: &S3ObjectStore,
@@ -400,6 +418,10 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         // 1. Load or seed raw Parquet in Zone 1 (`raw/` or `<shadow>/raw/`).
         let mut macro_records: Vec<RawPriceRecord> = Vec::new();
         let mut macro_status = "tidak dimuat di mode shadow".to_string();
+        let mut bps = MacroLoad {
+            observations: Vec::new(),
+            status: "tidak dimuat di mode shadow".into(),
+        };
         let (raw_records, weather_records, raw_keys) = if opts.seed_shadow {
             let run_id = format!("SHADOW-{}", now.format("%Y%m%dT%H%M%SZ"));
             let records = build_shadow_raw_records(cutoff, &run_id);
@@ -457,6 +479,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 return Ok(CycleRun::Skipped { reason });
             }
             (macro_records, macro_status) = load_macro_records(&raw_store, &pool, loc, cutoff).await;
+            bps = load_bps_indicators(&pool, cutoff).await;
             (inputs.prices.records, inputs.weather.records, inputs.prices.keys)
         };
 
@@ -487,10 +510,23 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             tracing::warn!(cycle_id = %cycle_id, "tidak ada observasi cuaca; fitur cuaca dibiarkan kosong, bukan 0");
         }
         let context = load_region_context(&pool, cutoff).await;
-        let macro_points = macro_points_from_records(&macro_records);
+        let mut macro_points = macro_points_from_records(&macro_records);
         if macro_points.is_empty() && !macro_records.is_empty() {
             macro_status = format!("{macro_status}; belum ada dua bulan berurutan untuk perubahan bulanan");
         }
+        let ihk_regions = macro_points.len();
+        for (region, points) in bps_macro_points(&bps.observations) {
+            macro_points.entry(region).or_default().extend(points);
+        }
+        let macro_counts = macro_point_counts(&macro_points);
+        let macro_rows = cycle_macro_rows(&bps.observations);
+        tracing::info!(
+            cycle_id = %cycle_id,
+            titik = ?macro_counts,
+            blok_makro = macro_rows.len(),
+            status = %bps.status,
+            "indikator makro BPS dimuat"
+        );
         let profiles = summarize_regency_profiles(&series_list);
         let regency_codes: Vec<String> = profiles.keys().cloned().collect();
         let profile_matrix: Vec<Vec<f64>> = profiles.values().cloned().collect();
@@ -519,7 +555,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         let pipeline_started = Instant::now();
         // CPU-bound for seconds: off the async runtime, so the inference and ops endpoints stay responsive.
         let pipeline_cycle_id = cycle_id.clone();
-        let (fused, context, weather, macro_points, result) = tokio::task::spawn_blocking(move || {
+        let (fused, context, weather, result) = tokio::task::spawn_blocking(move || {
             let result = run_pipeline(&PipelineInput {
                 fused: &fused.series,
                 context: &context,
@@ -529,7 +565,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 cycle_id: &pipeline_cycle_id,
                 trained_at: now,
             });
-            (fused, context, weather, macro_points, result)
+            (fused, context, weather, result)
         })
         .await
         .map_err(|e| format!("tahap seleksi model berhenti tak terduga: {e}"))?;
@@ -665,6 +701,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         counts.insert("ews".into(), ews_signals.len() as u64);
         counts.insert("risk".into(), risk_predictions.len() as u64);
         counts.insert("safetensors_states".into(), state_artifacts.len() as u64);
+        counts.insert("makro_indikator".into(), macro_rows.len() as u64);
 
         let outputs = CycleOutputs {
             summary: CycleSummary {
@@ -706,8 +743,11 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                         "neraca": context.balances.len(),
                         "stok_cold_storage": context.cold_stock.len(),
                         "cuaca_kabupaten": weather.regencies(),
-                        "makro_ihk_wilayah": macro_points.len(),
+                        "makro_ihk_wilayah": ihk_regions,
                         "makro_status": macro_status,
+                        "makro_bps_status": bps.status,
+                        "makro_titik": macro_counts,
+                        "makro_blok_baris": macro_rows.len(),
                         "peringatan": context.warnings,
                     },
                     "klasifikasi": {
@@ -722,6 +762,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             risk_predictions,
             xai,
             ews_signals,
+            macro_indicators: macro_rows,
         };
 
         upload_all(&store, state_uploads).await?;

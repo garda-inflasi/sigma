@@ -245,13 +245,34 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
             Some((bukti, ringkas, vec!["kalender".into()]))
         }
         FactorGroup::Macro => {
-            let mtm = feat(f, "makro_ihk_makanan_mtm")?;
-            let bukti = json!({ "ihk_makanan_mtm_pct": round2(mtm) });
-            Some((
-                bukti,
-                format!("IHK makanan BPS terakhir berubah {mtm:+.2}% (bulan ke bulan)."),
-                vec!["BPS_TABLES".into()],
-            ))
+            let ihk = feat(f, "makro_ihk_makanan_mtm");
+            let yoy = feat(f, "makro_inflasi_yoy");
+            let tpt = feat(f, "makro_tpt");
+            let growth = feat(f, "makro_pertumbuhan_ekonomi");
+            // The most direct price signal leads the summary; values are those released by the origin.
+            let ringkas = match (ihk, yoy) {
+                (Some(m), _) => format!("IHK makanan BPS terakhir berubah {m:+.2}% (bulan ke bulan)."),
+                (None, Some(y)) => format!("Inflasi tahunan BPS terakhir {y:.2}% (y-on-y)."),
+                (None, None) => match (tpt, growth) {
+                    (Some(u), _) => format!("Tingkat pengangguran terbuka BPS terakhir {u:.2}%."),
+                    (None, Some(g)) => format!("Pertumbuhan ekonomi BPS terakhir {g:.2}% per tahun."),
+                    (None, None) => return None,
+                },
+            };
+            let bukti = json!({
+                "ihk_makanan_mtm_pct": ihk.map(round2),
+                "inflasi_yoy_pct": yoy.map(round2),
+                "tpt_pct": tpt.map(round2),
+                "pertumbuhan_ekonomi_pct": growth.map(round2),
+            });
+            let mut sumber = Vec::new();
+            if ihk.is_some() {
+                sumber.push("BPS_TABLES".to_string());
+            }
+            if yoy.or(tpt).or(growth).is_some() {
+                sumber.push("BPS".to_string());
+            }
+            Some((bukti, ringkas, sumber))
         }
         _ => None,
     }
@@ -474,5 +495,42 @@ mod tests {
                 .any(|c| c["kelompok"] == "KALENDER" && c["ringkasan"].as_str().unwrap().contains("Natal"))
         );
         assert_eq!(xai.method, "dekomposisi");
+    }
+
+    #[test]
+    fn macro_card_reads_every_bps_indicator() {
+        let mut f = features();
+        f[feature_index("makro_inflasi_yoy").unwrap()] = 3.456;
+        f[feature_index("makro_tpt").unwrap()] = 5.5;
+        let input = CardInput {
+            komoditas: "BRS-MED",
+            kabupaten: "1171",
+            origin: NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+            last_price: 13_000.0,
+            features: &f,
+            shap: None,
+            sar_neighbour: None,
+            rain_7: None,
+            rain_anomaly: None,
+            balance: None,
+            cold_stock: None,
+            disruptions: vec![],
+            neighbours: vec![],
+            field_entries: 0,
+            field_excluded: false,
+            field_ratio: None,
+        };
+        let (kartu, _) = build_cards(&input);
+        let makro = kartu
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["kelompok"] == "MAKRO")
+            .unwrap();
+        assert_eq!(makro["bukti"]["inflasi_yoy_pct"], 3.46);
+        assert_eq!(makro["bukti"]["tpt_pct"], 5.5);
+        assert!(makro["bukti"]["ihk_makanan_mtm_pct"].is_null());
+        assert_eq!(makro["sumber_bukti"], json!(["BPS"]));
+        assert!(makro["ringkasan"].as_str().unwrap().contains("Inflasi tahunan"));
     }
 }

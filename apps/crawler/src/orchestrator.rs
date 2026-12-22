@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::adapters::{DEFAULT_ACTIVE_SOURCES, create_adapter};
 use crate::config::CrawlerConfig;
 use crate::polite_http::{PoliteHttpClient, PoliteHttpConfig};
-use crate::publish::{publish_points, unmapped_of};
+use crate::publish::{publish_indicators, publish_points, unmapped_of};
 use crate::storage::Zone1ParquetWriter;
 
 pub type ProgressFn<'a> = dyn Fn(&str, &str, usize, usize, Option<&RunSummary>) + Send + Sync + 'a;
@@ -487,10 +487,21 @@ impl CrawlOrchestrator {
     }
 
     /// Rows stored. Best effort: a failed publish is reported in the log and never loses the crawl itself.
+    ///
+    /// BPS indicators also go to `indikator_makro`; those rows are logged, not counted, so `silver` keeps meaning the
+    /// price, weather and inflation tables.
     async fn publish(&self, src: &str, run_id: &str, merged: &FetchOutcome) -> u64 {
         let Some(pool) = &self.pool else {
             return 0;
         };
+        match publish_indicators(pool, src, run_id, &merged.points).await {
+            Ok(Some(rows)) => {
+                metrics::counter!("crawler_indicator_rows_total", "source" => src.to_string()).increment(rows);
+                tracing::info!(source = src, run_id, rows, "indikator diterbitkan ke indikator_makro");
+            }
+            Ok(None) => {}
+            Err(e) => tracing::error!(source = src, run_id, error = %e, "gagal menerbitkan indikator_makro"),
+        }
         match publish_points(pool, src, &merged.points).await {
             Ok(Some(rows)) => {
                 metrics::counter!("crawler_published_rows_total", "source" => src.to_string()).increment(rows);

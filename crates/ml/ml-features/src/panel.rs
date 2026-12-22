@@ -1,9 +1,10 @@
 //! Causal feature panel of one commodity across its regencies: own price momentum, calendar, lagged weather,
-//! road disruptions, neighbour price spillover, food balance, field-versus-official gap and BPS food inflation.
+//! road disruptions, neighbour price spillover, food balance, field-versus-official gap and BPS macro indicators
+//! (food CPI, inflation, unemployment, GDP growth).
 //!
 //! Every feature at day `t` uses only information available on `t` (weather with the `t - 2` lag, monthly
-//! balances as of their period, macro values as of their release). Missing values are `NaN`; models impute
-//! them from their own training rows and drop columns that do not vary.
+//! balances as of their period, macro values as of their BPS release date). Missing values are `NaN`; models
+//! impute them from their own training rows and drop columns that do not vary.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,11 +13,13 @@ use ml_domain::constants::{MAX_LABEL_STALE_DAYS, WEATHER_AVAILABILITY_LAG_DAYS};
 use ml_domain::enums::FactorGroup;
 
 use crate::calendar_features::build_calendar_features;
-use crate::macro_features::{MacroPoint, asof_release};
+use crate::macro_features::{
+    IHK_MAKANAN_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, TPT, asof_release, indicator_points,
+};
 use crate::region_graph::RegionGraph;
 use crate::weather_features::WeatherObs;
 
-pub const N_FEATURES: usize = 25;
+pub const N_FEATURES: usize = 28;
 
 /// Feature names; the prefix names the evidence group (see [`feature_group`]).
 pub const FEATURE_NAMES: [&str; N_FEATURES] = [
@@ -45,6 +48,18 @@ pub const FEATURE_NAMES: [&str; N_FEATURES] = [
     "lap_selisih",
     "lap_porsi",
     "makro_ihk_makanan_mtm",
+    "makro_inflasi_yoy",
+    "makro_tpt",
+    "makro_pertumbuhan_ekonomi",
+];
+
+/// Macro features and the indicator (`MacroPoint::indicator`) each one reads, per regency with the province as
+/// fallback.
+pub const MACRO_FEATURES: [(&str, &str); 4] = [
+    ("makro_ihk_makanan_mtm", IHK_MAKANAN_MTM),
+    ("makro_inflasi_yoy", INFLASI_YOY),
+    ("makro_tpt", TPT),
+    ("makro_pertumbuhan_ekonomi", PERTUMBUHAN_EKONOMI),
 ];
 
 /// Index of a feature by name.
@@ -160,7 +175,8 @@ pub struct PanelContext<'a> {
     pub weather: &'a WeatherIndex,
     /// Surplus (+) or deficit (-) in tonnes per regency, sorted by period.
     pub balances: &'a BTreeMap<String, Vec<(NaiveDate, f64)>>,
-    /// Month-on-month BPS food inflation points per regency; `"11"` is the province.
+    /// Macro points of every indicator per region (`"11"` = province), each with its release date; see
+    /// [`MACRO_FEATURES`].
     pub macro_points: &'a BTreeMap<String, Vec<MacroPoint>>,
     /// Production centres whose rain matters for horticulture.
     pub production_centres: &'a [&'a str],
@@ -277,11 +293,18 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
         let kab = input.regency;
         let lp = &log_price[s];
         let lag = |t: usize, k: usize| Some(lp[t]? - lp[t.checked_sub(k)?]?);
-        let macro_pts = ctx.macro_points.get(kab).or_else(|| ctx.macro_points.get("11"));
-        let macro_vals: Vec<Option<f64>> = match macro_pts {
-            Some(pts) => asof_release(&dates, pts),
-            None => vec![None; n_days],
-        };
+        // One series per indicator: the regency's own, else the province's.
+        let macro_vals: Vec<Vec<Option<f64>>> = MACRO_FEATURES
+            .iter()
+            .map(|(_, indicator)| {
+                let pts = indicator_points(ctx.macro_points, kab, indicator);
+                if pts.is_empty() {
+                    vec![None; n_days]
+                } else {
+                    asof_release(&dates, pts)
+                }
+            })
+            .collect();
         let own_balance = ctx.balances.get(kab);
         let mut rows = Vec::with_capacity(n_days);
         let mut nb_rows = Vec::with_capacity(n_days);
@@ -385,7 +408,9 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
             let from = t.saturating_sub(13);
             set(&mut f, "lap_selisih", mean((from..=t).filter_map(|i| gap[s][i])));
             set(&mut f, "lap_porsi", mean((from..=t).filter_map(|i| share[s][i])));
-            set(&mut f, "makro_ihk_makanan_mtm", macro_vals[t]);
+            for ((name, _), vals) in MACRO_FEATURES.iter().zip(&macro_vals) {
+                set(&mut f, name, vals[t]);
+            }
             rows.push(f);
             nb_rows.push(nb);
         }
@@ -491,5 +516,88 @@ mod tests {
         assert_eq!(p.target(0, 55, 7), None, "beyond the series");
         assert_eq!(feature_group("tet_r7"), FactorGroup::Neighbours);
         assert_eq!(feature_group("tren_umur"), FactorGroup::Trend);
+    }
+
+    #[test]
+    fn macro_features_are_per_indicator_released_and_fall_back_to_the_province() {
+        use crate::macro_features::bps_macro_points;
+        use ml_domain::indicators::MacroObservation;
+
+        let obs = |kunci: &str, wilayah: &str, frek: &str, y: i32, m: u32, nilai: f64| MacroObservation {
+            dataset: "bps".into(),
+            kunci: kunci.into(),
+            indikator: kunci.into(),
+            wilayah_kode: wilayah.into(),
+            periode: NaiveDate::from_ymd_opt(y, m, 1).unwrap(),
+            frekuensi: frek.into(),
+            nilai,
+            satuan: "persen".into(),
+        };
+        let mut macro_points = bps_macro_points(&[
+            obs("inflasi_yoy", "1171", "BULANAN", 2026, 8, 3.0),
+            obs("inflasi_yoy", "11", "BULANAN", 2026, 8, 2.0),
+            obs("tpt", "11", "TAHUNAN", 2025, 1, 5.5),
+            obs("pertumbuhan_ekonomi", "1108", "TAHUNAN", 2025, 1, 4.1),
+        ]);
+        // The food CPI comes from another source and keeps its own (conservative) lag.
+        macro_points.entry("11".into()).or_default().push(MacroPoint {
+            domain: "BPS".into(),
+            indicator: crate::macro_features::IHK_MAKANAN_MTM.into(),
+            frequency: "BULANAN".into(),
+            period_end: d(-1),
+            release_date: None,
+            value: 0.7,
+        });
+        let graph = RegionGraph::new(&[], &[]);
+        let weather = WeatherIndex::default();
+        let balances = BTreeMap::new();
+        let ctx = PanelContext {
+            graph: &graph,
+            weather: &weather,
+            balances: &balances,
+            macro_points: &macro_points,
+            production_centres: &[],
+        };
+        let prices: Vec<f64> = (0..60).map(|i| (10_000.0 + i as f64).ln()).collect();
+        let zeros = vec![0.0; 60];
+        let none = vec![None; 60];
+        let input = |regency| SeriesInput {
+            regency,
+            start: d(0),
+            log_prices: &prices,
+            ages: &zeros,
+            field_gap: &none,
+            field_share: &zeros,
+        };
+        let p = build_commodity_panel(&[input("1171"), input("1108")], &ctx);
+        let f = |s: usize, name: &str, t: i64| p.features[s][t as usize][feature_index(name).unwrap()];
+        // August 2026 inflation is released on 5 September (day 4 of the panel), not before.
+        assert!(f(0, "makro_inflasi_yoy", 3).is_nan());
+        assert_eq!(f(0, "makro_inflasi_yoy", 4), 3.0, "own series of the IHK city");
+        assert_eq!(
+            f(1, "makro_inflasi_yoy", 4),
+            2.0,
+            "province for a regency without one"
+        );
+        assert_eq!(
+            f(0, "makro_tpt", 0),
+            5.5,
+            "2025 unemployment is out since 15 January 2026"
+        );
+        // 2025 growth is released on 31 August 2026, before the panel starts; 1171 has no series of its own
+        // and the province has none either.
+        assert_eq!(f(1, "makro_pertumbuhan_ekonomi", 0), 4.1);
+        assert!(f(0, "makro_pertumbuhan_ekonomi", 0).is_nan());
+        // Indicators never mix: the food CPI is not read as inflation and keeps its 35-day lag (31 Aug + 35).
+        assert!(f(0, "makro_ihk_makanan_mtm", 33).is_nan());
+        assert_eq!(f(0, "makro_ihk_makanan_mtm", 34), 0.7);
+        assert_eq!(f(0, "makro_inflasi_yoy", 34), 3.0);
+        assert_eq!(feature_group("makro_tpt"), FactorGroup::Macro);
+        assert_eq!(FEATURE_NAMES.len(), N_FEATURES);
+        assert!(
+            MACRO_FEATURES
+                .iter()
+                .all(|(name, _)| feature_index(name).is_some())
+        );
     }
 }

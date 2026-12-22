@@ -671,6 +671,7 @@ dependencies = [
  "chrono",
  "clap",
  "crawler-core",
+ "ingestion",
  "kernel",
  "metrics",
  "metrics-exporter-prometheus",
@@ -1715,6 +1716,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "kernel",
+ "ml-domain",
  "serde",
  "serde_json",
  "thiserror",

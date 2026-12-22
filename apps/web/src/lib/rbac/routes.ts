@@ -9,6 +9,8 @@ export const ROUTE_ACCESS: { prefix: string; perm: Permission }[] = [
   { prefix: "/data/harga", perm: "harga.lihat" },
   // Impor angka resmi (CSV/XLSX) menulis tabel inflasi, andil, neraca, dan ruang fiskal: izin yang sama dengan API.
   { prefix: "/data/impor", perm: "sumber.kelola" },
+  // Katalog indikator dan jadwal & validitas data: izin yang sama dengan GET /v1/indikator dan /v1/jadwal-data.
+  { prefix: "/data/indikator", perm: "sumber.lihat" },
   { prefix: "/ews", perm: "ews.lihat" },
   { prefix: "/prediksi", perm: "prediksi.lihat" },
   { prefix: "/peta", perm: "spasial.lihat" },

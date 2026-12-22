@@ -1,5 +1,6 @@
 //! Spatial map HTTP routes `/v1/spasial/*`: region borders, supply balance, real truck routes (Valhalla on
-//! OpenStreetMap) with detours around road disruptions, trips with a ferry, and the distribution optimiser.
+//! OpenStreetMap) with detours around road disruptions, trips with a ferry, the distribution optimiser, and the
+//! inflation spillover analysis with its equalisation plan (`/pemerataan-inflasi`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -7,14 +8,14 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use http::{Method, StatusCode};
 use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{
     KernelError, Principal, normalize_multiline, normalize_single_line, validate_aceh_coords, validate_bounded_int,
-    validate_code, validate_enum, validate_iso_date, validate_wilayah_kode,
+    validate_code, validate_enum, validate_iso_date, validate_komoditas_kode, validate_wilayah_kode,
 };
 use postgres_primary::{GangguanInput, GangguanUbah, PgOps1116, RencanaBaru, RuteRencana, SaldoWilayah};
 use routing_valhalla::{
@@ -25,6 +26,9 @@ use serde_json::{Value, json};
 use spasial::geometri::{Titik, sederhanakan_garis};
 use spasial::optimasi::{
     Batas, FAKTOR_JALAN_BAWAAN, Posisi, TARIF_BAWAAN_TON_KM, bandingkan, optimalkan, pisah_posisi, serakah,
+};
+use spasial::pemerataan::{
+    EFEKTIVITAS_BAWAAN, Parameter as ParameterPemerataan, PenyesuaianNeraca, Skenario, analisis as analisis_pemerataan,
 };
 use spasial::rute::{KECEPATAN_ESTIMASI_KMJ, SumberRute, bulat1};
 use spasial::{Koordinat, haversine_km, route_cache_key};
@@ -47,6 +51,8 @@ pub const SPASIAL_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::DELETE, "/v1/spasial/gangguan-jalan/{id}", "logistik.kelola", 64 * 1024, 10, "Hapus gangguan jalan (+ invalidasi cache)"),
     (Method::POST, "/v1/spasial/optimasi-rute", "spasial.lihat", 256 * 1024, 20, "Rencana distribusi surplus ke defisit berbiaya terendah; `simpan` butuh izin logistik.kelola"),
     (Method::GET, "/v1/spasial/optimasi-rute", "spasial.lihat", 64 * 1024, 10, "Riwayat optimasi rute"),
+    (Method::GET, "/v1/spasial/pemerataan-inflasi", "spasial.lihat", 64 * 1024, 20, "Rambatan inflasi antar kab/kota (Moran's I global/lokal) dan paket pemerataan surplus → defisit dengan estimasi dampak kab/kota, provinsi, nasional"),
+    (Method::POST, "/v1/spasial/pemerataan-inflasi/simulasi", "spasial.lihat", 256 * 1024, 20, "Simulasi pemerataan inflasi (efektivitas, batas jam, penyesuaian neraca, gangguan tambahan); tidak menyimpan apa pun"),
 ];
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
@@ -683,6 +689,104 @@ async fn run_optimasi(
     }))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct PemerataanQuery {
+    komoditas: Option<String>,
+    komoditas_kode: Option<String>,
+    periode: Option<String>,
+}
+
+fn komoditas_opsional(kode: Option<&str>) -> Result<Option<String>, Response> {
+    isi(kode).map(validate_komoditas_kode).transpose().map_err(map_err)
+}
+
+fn periode_opsional(periode: Option<&str>) -> Result<Option<NaiveDate>, Response> {
+    isi(periode).map(|p| validate_iso_date("periode", p)).transpose().map_err(map_err)
+}
+
+/// Spillover of food-price inflation and the equalisation plan for the newest (or the requested) period.
+async fn get_pemerataan(deps: Deps, Query(q): Query<PemerataanQuery>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let komoditas = komoditas_opsional(isi(q.komoditas.as_deref()).or(isi(q.komoditas_kode.as_deref())))?;
+    let periode = periode_opsional(q.periode.as_deref())?;
+    let input = ops.input_pemerataan(periode, komoditas.as_deref()).await.map_err(map_err)?;
+    let parameter = ParameterPemerataan { komoditas, ..ParameterPemerataan::default() };
+    ok(analisis_pemerataan(&input, &parameter).map_err(map_err)?)
+}
+
+#[derive(Debug, Deserialize)]
+struct PenyesuaianPemerataanReq {
+    kabupaten_kode: String,
+    komoditas_kode: Option<String>,
+    ton: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct SimulasiPemerataanReq {
+    komoditas_kode: Option<String>,
+    periode: Option<String>,
+    efektivitas: Option<f64>,
+    maks_jam_tempuh: Option<f64>,
+    #[serde(default)]
+    penyesuaian: Vec<PenyesuaianPemerataanReq>,
+    #[serde(default)]
+    gangguan_tambahan: Vec<String>,
+}
+
+/// At most every regency of the province.
+const MAKS_GANGGUAN_TAMBAHAN: usize = 30;
+
+/// What-if run of the analysis. Nothing is written.
+async fn run_simulasi_pemerataan(deps: Deps, LimitedJson(body): LimitedJson<SimulasiPemerataanReq>) -> Hasil {
+    let (_, ops) = siap(deps)?;
+    let komoditas = komoditas_opsional(body.komoditas_kode.as_deref())?;
+    let periode = periode_opsional(body.periode.as_deref())?;
+    let efektivitas = body.efektivitas.unwrap_or(EFEKTIVITAS_BAWAAN);
+    if !(0.0..=1.0).contains(&efektivitas) {
+        return Err(salah("efektivitas harus di antara 0 dan 1"));
+    }
+    let maks_jam = body.maks_jam_tempuh.unwrap_or(0.0);
+    if !(0.0..=240.0).contains(&maks_jam) {
+        return Err(salah("maks_jam_tempuh harus di antara 0 dan 240"));
+    }
+    if body.penyesuaian.len() > MAKS_PENYESUAIAN {
+        return Err(salah(format!("penyesuaian paling banyak {MAKS_PENYESUAIAN} baris")));
+    }
+    if body.gangguan_tambahan.len() > MAKS_GANGGUAN_TAMBAHAN {
+        return Err(salah(format!("gangguan_tambahan paling banyak {MAKS_GANGGUAN_TAMBAHAN} kab/kota")));
+    }
+    let mut penyesuaian = Vec::with_capacity(body.penyesuaian.len());
+    for u in &body.penyesuaian {
+        let kabupaten_kode = validate_wilayah_kode(&u.kabupaten_kode).map_err(map_err)?;
+        if !u.ton.is_finite() || u.ton.abs() > 1_000_000.0 {
+            return Err(salah(format!("penyesuaian {kabupaten_kode} di luar rentang")));
+        }
+        penyesuaian.push(PenyesuaianNeraca {
+            komoditas_kode: komoditas_opsional(u.komoditas_kode.as_deref())?,
+            kabupaten_kode,
+            ton: u.ton,
+        });
+    }
+    let gangguan_tambahan = body
+        .gangguan_tambahan
+        .iter()
+        .map(|k| validate_wilayah_kode(k).map_err(map_err))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let input = ops.input_pemerataan(periode, komoditas.as_deref()).await.map_err(map_err)?;
+    let parameter = ParameterPemerataan {
+        komoditas,
+        efektivitas,
+        maks_jam,
+        penyesuaian,
+        gangguan_tambahan,
+        ..ParameterPemerataan::default()
+    };
+    let mut hasil = analisis_pemerataan(&input, &parameter).map_err(map_err)?;
+    hasil.skenario = Some(Skenario::from(&parameter));
+    ok(hasil)
+}
+
 pub fn routes() -> Router {
     Router::new()
         .route("/v1/spasial/wilayah", get(get_wilayah))
@@ -705,6 +809,8 @@ pub fn routes() -> Router {
             "/v1/spasial/optimasi-rute",
             get(list_optimasi).post(run_optimasi),
         )
+        .route("/v1/spasial/pemerataan-inflasi", get(get_pemerataan))
+        .route("/v1/spasial/pemerataan-inflasi/simulasi", post(run_simulasi_pemerataan))
 }
 
 #[cfg(test)]

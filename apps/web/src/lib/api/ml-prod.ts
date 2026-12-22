@@ -5,7 +5,8 @@
 
 import type { RingkasanEksekutifResponse } from "./eksekutif";
 import type { EwsAlertResponse } from "./ews";
-import type { BarisModel, BarisProyeksi } from "./prediksi";
+import type { BarisModel, BarisProyeksi, ProyeksiResponse, ProyeksiXaiLengkap } from "./prediksi";
+import { adaKonteks, isDemo, toKonteksProyeksi } from "./prediksi";
 import type { SiklusAktif, SiklusAktifResponse } from "./siklus";
 import { ApiError } from "./client";
 import { toRingkasanEksekutif, tanggalLokal } from "./eksekutif";
@@ -431,7 +432,27 @@ export function toBarisProyeksiProd(ml?: LampiranMlResponse): BarisProyeksi[] {
   });
 }
 
+/**
+ * Mode Prod hanya memakai lampiran ML. Konteks kesegaran (cutoff, seri crawler/lapangan, kartu kendala, model terpilih)
+ * ikut dibawa dari `data` bila detail itu berasal dari siklus ML sungguhan, bukan DEMO.
+ */
 export function toProyeksiXaiProd(
+  komoditasKode: string,
+  ml?: LampiranMlResponse,
+  data?: ProyeksiResponse | null,
+): ProyeksiXaiLengkap {
+  const xai = toProyeksiXaiLampiran(komoditasKode, ml);
+  if (!data || isDemo(data.sumber) || !adaKonteks(data)) return xai;
+  return {
+    ...xai,
+    kabupatenKode: data.kabupaten_kode,
+    kabupatenNama: data.kabupaten_nama,
+    sumber: data.sumber,
+    konteks: toKonteksProyeksi(data),
+  };
+}
+
+function toProyeksiXaiLampiran(
   komoditasKode: string,
   ml?: LampiranMlResponse,
 ): ProyeksiXai {

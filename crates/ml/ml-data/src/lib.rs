@@ -14,6 +14,8 @@ pub mod lock_manager;
 pub mod medallion;
 pub mod raw_discovery;
 pub mod raw_reader;
+pub mod region_context;
+pub mod registry_sync;
 pub mod schemas;
 pub mod serving_writer;
 pub mod time_utils;

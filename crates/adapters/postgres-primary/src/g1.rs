@@ -12,6 +12,11 @@ use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use spasial::moran::KategoriSpasial;
+use spasial::pemerataan::{
+    Aliran, HasilPemerataan, MetodeInflasi, Parameter as ParameterPemerataan, StatusNeraca,
+    analisis as analisis_pemerataan,
+};
 use sqlx::{PgPool, Row};
 
 const WIB_SECS: i32 = 7 * 3600;
@@ -641,6 +646,9 @@ impl PgG1Repo {
             .await?
             .map_or_else(|| "normal".into(), |s| s.siklus);
 
+        // 7. Regencies, spillover and equalisation plan (all 23 regencies of the province).
+        let pemerataan = self.ringkasan_pemerataan(wilayah).await;
+
         Ok(EksekutifResponse {
             demo,
             inflasi,
@@ -649,7 +657,123 @@ impl PgG1Repo {
             ews,
             intervensi,
             siklus_dominan,
+            prioritas: pemerataan.prioritas,
+            daerah: pemerataan.daerah,
+            dampak_agregat: pemerataan.dampak_agregat,
+            pemerataan_ringkas: pemerataan.pemerataan_ringkas,
         })
+    }
+
+    /// Executive view of `spasial::pemerataan`. A failure leaves these blocks empty instead of failing the summary,
+    /// so the existing blocks keep working where the neighbour graph is not migrated yet.
+    async fn ringkasan_pemerataan(&self, wilayah: &str) -> PemerataanEksekutif {
+        let hasil = match crate::pemerataan_ops::muat_input_pemerataan(&self.pool, None, None).await {
+            Ok(input) => analisis_pemerataan(&input, &ParameterPemerataan::default()),
+            Err(e) => Err(e),
+        };
+        match hasil {
+            Ok(h) => susun_pemerataan_eksekutif(&h, wilayah),
+            Err(e) => {
+                tracing::warn!(error = ?e, "ringkasan pemerataan untuk dashboard eksekutif tidak tersedia");
+                PemerataanEksekutif::default()
+            }
+        }
+    }
+}
+
+/// Most urgent packages shown to the steering committee.
+const MAKS_PRIORITAS: usize = 10;
+const MAKS_ALIRAN_TERATAS: usize = 5;
+
+#[derive(Debug, Clone, Default)]
+struct PemerataanEksekutif {
+    prioritas: Vec<PrioritasEksekutif>,
+    daerah: Vec<DaerahEksekutif>,
+    dampak_agregat: DampakAgregat,
+    pemerataan_ringkas: PemerataanRingkas,
+}
+
+/// Executive blocks from one analysis. A 4-digit `wilayah` narrows the priorities to that regency.
+fn susun_pemerataan_eksekutif(h: &HasilPemerataan, wilayah: &str) -> PemerataanEksekutif {
+    let satu_kab = wilayah.len() == 4;
+    let prioritas = h
+        .paket
+        .iter()
+        .filter(|p| !satu_kab || p.kabupaten_kode == wilayah)
+        .take(MAKS_PRIORITAS)
+        .map(|p| PrioritasEksekutif {
+            prioritas: p.prioritas,
+            kabupaten_kode: p.kabupaten_kode.clone(),
+            kabupaten_nama: p.kabupaten_nama.clone(),
+            komoditas_kode: p.komoditas_kode.clone(),
+            komoditas_nama: p.komoditas_nama.clone(),
+            // The larger of the observed pressure and the one the deficit implies, which the target is based on.
+            tekanan_inflasi_pct: p.tekanan_pct.max(p.tekanan_neraca_pct),
+            status_neraca: p.status_neraca,
+            penyebab_utama: p.penyebab_utama.clone(),
+            aksi_rekomendasi: p.langkah.iter().take(2).map(|l| l.judul.as_str()).collect::<Vec<_>>().join("; "),
+            target_penurunan_inflasi_pct: p.estimasi.penurunan_inflasi_kab_pp,
+            estimasi_biaya_intervensi: p.total_biaya_rp(),
+        })
+        .collect();
+    let nama_komoditas = |kode: &str| {
+        h.paket
+            .iter()
+            .find(|p| p.komoditas_kode == kode)
+            .map(|p| p.komoditas_nama.clone())
+            .or_else(|| h.aliran.iter().find(|a| a.komoditas_kode == kode).map(|a| a.komoditas_nama.clone()))
+            .unwrap_or_else(|| kode.to_string())
+    };
+    let daerah = h
+        .wilayah
+        .iter()
+        .map(|w| DaerahEksekutif {
+            kabupaten_kode: w.kode.clone(),
+            kabupaten_nama: w.nama.clone(),
+            lat: w.lat,
+            lng: w.lng,
+            inflasi_mtm_pct: w.inflasi_mtm_pct,
+            inflasi_yoy_pct: w.inflasi_yoy_pct,
+            andil_provinsi_pct: ((w.inflasi_mtm_pct * w.porsi_penduduk) * 10_000.0).round() / 10_000.0,
+            status_neraca: w.status_neraca,
+            surplus_defisit_ton: w.surplus_defisit_ton,
+            komoditas_pemicu: w.komoditas_pemicu.iter().map(|k| nama_komoditas(k)).collect(),
+            penyebab_ringkas: w.penyebab.iter().map(|p| p.ringkasan.clone()).collect(),
+            skor_risiko: w.skor_risiko,
+            kategori_spasial: w.kategori,
+            metode: w.metode_inflasi,
+        })
+        .collect();
+    let mut aliran_teratas = h.aliran.clone();
+    aliran_teratas.sort_by(|a, b| {
+        b.volume_ton
+            .total_cmp(&a.volume_ton)
+            .then_with(|| (&a.asal_kode, &a.tujuan_kode).cmp(&(&b.asal_kode, &b.tujuan_kode)))
+    });
+    aliran_teratas.truncate(MAKS_ALIRAN_TERATAS);
+    PemerataanEksekutif {
+        prioritas,
+        daerah,
+        dampak_agregat: DampakAgregat {
+            penurunan_inflasi_kab_pp: h
+                .dampak
+                .per_kabupaten
+                .iter()
+                .map(|d| PenurunanKab {
+                    kode: d.kode.clone(),
+                    pp: d.penurunan_inflasi_pp,
+                })
+                .collect(),
+            penurunan_inflasi_provinsi_pp: h.dampak.provinsi_pp,
+            andil_nasional_bps: h.dampak.nasional_bps,
+            asumsi: h.asumsi.clone(),
+        },
+        pemerataan_ringkas: PemerataanRingkas {
+            aliran_teratas,
+            total_volume_ton: h.ringkasan.total_volume_ton,
+            total_biaya_rp: h.ringkasan.total_biaya_rp,
+            periode: Some(h.periode.format("%Y-%m-%d").to_string()),
+        },
     }
 }
 
@@ -762,6 +886,76 @@ pub struct EksekutifResponse {
     pub ews: BTreeMap<String, i32>,
     pub intervensi: BTreeMap<String, IntervensiHitung>,
     pub siklus_dominan: String,
+    /// Most urgent regency × commodity packages of the equalisation plan.
+    #[serde(default)]
+    pub prioritas: Vec<PrioritasEksekutif>,
+    /// All 23 regencies with inflation, balance, causes and spatial category.
+    #[serde(default)]
+    pub daerah: Vec<DaerahEksekutif>,
+    #[serde(default)]
+    pub dampak_agregat: DampakAgregat,
+    #[serde(default)]
+    pub pemerataan_ringkas: PemerataanRingkas,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrioritasEksekutif {
+    pub prioritas: u32,
+    pub kabupaten_kode: String,
+    pub kabupaten_nama: String,
+    pub komoditas_kode: String,
+    pub komoditas_nama: String,
+    pub tekanan_inflasi_pct: f64,
+    pub status_neraca: StatusNeraca,
+    pub penyebab_utama: String,
+    pub aksi_rekomendasi: String,
+    /// Estimated drop of the regency's monthly inflation, percentage points.
+    pub target_penurunan_inflasi_pct: f64,
+    /// Rupiah, sum of the priced steps.
+    pub estimasi_biaya_intervensi: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DaerahEksekutif {
+    pub kabupaten_kode: String,
+    pub kabupaten_nama: String,
+    pub lat: f64,
+    pub lng: f64,
+    pub inflasi_mtm_pct: f64,
+    pub inflasi_yoy_pct: Option<f64>,
+    /// Contribution to the province's monthly inflation (population share), percentage points.
+    pub andil_provinsi_pct: f64,
+    pub status_neraca: StatusNeraca,
+    pub surplus_defisit_ton: f64,
+    /// Commodity names.
+    pub komoditas_pemicu: Vec<String>,
+    pub penyebab_ringkas: Vec<String>,
+    pub skor_risiko: u8,
+    pub kategori_spasial: KategoriSpasial,
+    pub metode: MetodeInflasi,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PenurunanKab {
+    pub kode: String,
+    pub pp: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DampakAgregat {
+    pub penurunan_inflasi_kab_pp: Vec<PenurunanKab>,
+    pub penurunan_inflasi_provinsi_pp: f64,
+    pub andil_nasional_bps: f64,
+    pub asumsi: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PemerataanRingkas {
+    pub aliran_teratas: Vec<Aliran>,
+    pub total_volume_ton: f64,
+    pub total_biaya_rp: i64,
+    /// Period of the supply balance behind the plan.
+    pub periode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

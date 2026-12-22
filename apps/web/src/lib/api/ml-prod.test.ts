@@ -15,6 +15,7 @@ import type { SiklusAktifResponse } from "./siklus";
 import { qk } from "@/lib/query/keys";
 import { getLingkunganData, useUi } from "@/lib/stores/ui-store";
 import type { RingkasanEksekutifResponse } from "./eksekutif";
+import type { ProyeksiResponse } from "./prediksi";
 
 const fetchAsli = globalThis.fetch;
 afterEach(() => {
@@ -318,6 +319,45 @@ describe("Mapper Prod (MongoDB datasafe/dataunseen) tanpa fallback DEMO", () => 
       toProyeksiXaiProd("CBM-KRT", ml).model.nama,
       "Persistensi (belum ada model yang mengalahkan baseline)",
     );
+  });
+
+  it("toProyeksiXaiProd membawa konteks kesegaran dari siklus ML sungguhan, tidak dari DEMO", () => {
+    const ml: LampiranMlResponse = {
+      ...ML_NYATA,
+      forecast: {
+        tersedia: true,
+        komoditas_kode: "CBM-KRT",
+        kabupaten_kode: "1171",
+        wilayah_tersedia: ["1171"],
+        item: { ...ML_NYATA.forecast_ringkas!.items[0], riwayat: [], penjelasan: null },
+      },
+    };
+    const data: ProyeksiResponse = {
+      komoditas_kode: "CBM-KRT",
+      komoditas_nama: "Cabai merah keriting",
+      kabupaten_kode: "1107",
+      kabupaten_nama: "Kabupaten Aceh Barat",
+      horizon_hari: 14,
+      harga_kini: 50000,
+      perubahan_pct: 2,
+      bawah_pct: 1,
+      atas_pct: 3,
+      seri: [],
+      faktor: [],
+      narasi: "",
+      model: { nama: "naive", versi: "x", mape: 5, dilatih: "2026-12-22T00:00:00Z" },
+      rekomendasi: [],
+      sumber: "SIKLUS_ML",
+      cutoff_data: "2026-12-21",
+      kabupaten_tersedia: ["1107", "1171"],
+    };
+    const nyata = toProyeksiXaiProd("CBM-KRT", ml, data);
+    assert.equal(nyata.kabupatenKode, "1107");
+    assert.equal(nyata.konteks?.cutoffData, "2026-12-21");
+
+    const demo = toProyeksiXaiProd("CBM-KRT", ml, { ...data, sumber: "DEMO" });
+    assert.equal(demo.konteks, undefined);
+    assert.equal(demo.kabupatenKode, undefined);
   });
 
   it("toBarisProyeksiProd, toBarisModelProd, dan toProyeksiXaiProd memakai datasafe tanpa fallback demo", () => {

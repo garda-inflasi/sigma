@@ -57,7 +57,10 @@ export function alasanBelumAndal(
 
 const NAMA_MODEL: Record<string, string> = {
   lightgbm_quantile: "LightGBM kuantil",
-  hgb_quantile: "HistGradientBoosting kuantil",
+  hgb_quantile: "GBDT kuantil (fitur eksogen)",
+  ridge_quantile: "Ridge kuantil",
+  ridge_ets_ensemble: "Ensembel ridge + Holt-Winters",
+  spatial_sar: "Spasial SAR (atensi graf)",
   sarimax: "SARIMAX",
   holt_winters: "Holt-Winters",
   lightgbm: "LightGBM",

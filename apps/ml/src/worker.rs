@@ -30,38 +30,34 @@ use ml_data::raw_discovery::{
     PRICE_SOURCES, RawBatch, RawLocation, WEATHER_SOURCES, list_fresh_runs, load_runs, validate_raw_key,
 };
 use ml_data::raw_reader::filter_and_dedup_raw_prices;
+use ml_data::region_context::load_region_context;
 use ml_data::schemas::RawPriceRecord;
 use ml_data::serving_writer::{commit_cycle_3step, notify_redis};
 use ml_data::time_utils::{build_cycle_id, seconds_until_next_cycle, to_wib_date, wib_date_str};
-use ml_domain::constants::{DEFAULT_HORIZONS, FORECAST_HISTORY_DAYS, INFERENCE_Z_80, MAX_LABEL_STALE_DAYS};
-use ml_domain::entities::{
-    AlertSignal, CycleOutputs, CycleSummary, ForecastResult, QuantilePoint,
-    RiskPrediction, XaiExplanation,
-};
-use ml_domain::enums::{ContributionUnit, CycleStatus, ModelFamily, SourceStatus};
+use ml_domain::entities::{AlertSignal, CycleOutputs, CycleSummary, RiskPrediction};
+use ml_domain::enums::{CycleStatus, SourceStatus};
 use ml_eval::calibration::{
     compute_pressure_score, determine_cycle_phase, evaluate_classification_eligibility,
 };
-use ml_eval::metrics::price_pair_scores;
-use ml_eval::selector::{FoldScores, choose_champion};
-use ml_eval::walk_forward::build_walk_forward_folds;
-use ml_features::builder::build_feature_panel;
 use ml_features::cluster_features::summarize_regency_profiles;
+use ml_features::panel::WeatherIndex;
+use ml_http::control::CycleRequest;
 use ml_incremental::drift::{evaluate_reconciliation_gate, population_stability_index};
 use ml_incremental::state::IncrementalSmoothingState;
 use ml_models::clustering::fit_regency_clusters;
-use ml_models::forecasting::{fit_smoothing_params, forecast_smoothing_path};
+use ml_models::forecasting::fit_smoothing_params;
 use ml_post::anomaly_detector::{IsolationForestModel, classify_anomaly_severity};
-use ml_post::explainability::{aggregate_factor_groups, narrate_forecast};
-use ml_http::control::CycleRequest;
 use ml_post::signal_builder::{build_pressure_signals, consolidate_ews_signals};
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::config::MlConfig;
+use crate::fusion::build_fused_series;
 use crate::inference::wait_for_shutdown_signal;
-use crate::series::{build_daily_series, build_weather_history};
+use crate::macro_ihk::{DATASET_MARKER, macro_points_from_records};
+use crate::pipeline::{PipelineInput, run_pipeline};
+use crate::series::build_weather_history;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum RunMode {
@@ -89,7 +85,8 @@ pub fn validate_worker_mode(
 ) -> Result<(), String> {
     if mode == RunMode::Live && (seed_shadow || shadow_prefix.is_some()) {
         return Err(
-            "kombinasi tidak valid: --seed-shadow / --shadow-prefix hanya boleh dipakai dengan --mode shadow".into(),
+            "kombinasi tidak valid: --seed-shadow / --shadow-prefix hanya boleh dipakai dengan --mode shadow"
+                .into(),
         );
     }
     Ok(())
@@ -138,14 +135,16 @@ pub async fn cleanup_synthetic(cfg: &MlConfig, apply: bool) -> Result<serde_json
         }));
     }
 
-    let mut tx = pool.begin().await.map_err(|e| format!("begin tx cleanup gagal: {e}"))?;
-    let del_preds = sqlx::query(
-        "DELETE FROM public.ml_predictions WHERE is_synthetic = true AND run_origin = 'shadow'",
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| format!("hapus ml_predictions sintetis gagal: {e}"))?
-    .rows_affected();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin tx cleanup gagal: {e}"))?;
+    let del_preds =
+        sqlx::query("DELETE FROM public.ml_predictions WHERE is_synthetic = true AND run_origin = 'shadow'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("hapus ml_predictions sintetis gagal: {e}"))?
+            .rows_affected();
     let del_cycles = sqlx::query(
         "DELETE FROM public.ml_training_cycles WHERE is_synthetic = true AND run_origin = 'shadow'",
     )
@@ -153,7 +152,9 @@ pub async fn cleanup_synthetic(cfg: &MlConfig, apply: bool) -> Result<serde_json
     .await
     .map_err(|e| format!("hapus ml_training_cycles sintetis gagal: {e}"))?
     .rows_affected();
-    tx.commit().await.map_err(|e| format!("commit tx cleanup gagal: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit tx cleanup gagal: {e}"))?;
 
     Ok(json!({
         "dry_run": false,
@@ -169,7 +170,10 @@ pub async fn cleanup_synthetic(cfg: &MlConfig, apply: bool) -> Result<serde_json
 struct SeedRng(u64);
 impl SeedRng {
     fn next_f64(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
     }
     fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
@@ -274,6 +278,38 @@ struct LiveInputs {
     weather: RawBatch,
 }
 
+/// Newest `BPS_TABLES` run of the food CPI dataset. A missing or unreadable run only drops the macro feature.
+async fn load_macro_records(
+    store: &S3ObjectStore,
+    pool: &PgPool,
+    loc: RawLocation<'_>,
+    today: NaiveDate,
+) -> (Vec<RawPriceRecord>, String) {
+    let runs = match list_fresh_runs(pool, &["BPS_TABLES"], today).await {
+        Ok(runs) => runs,
+        Err(e) => {
+            tracing::warn!(error = %e, "run BPS_TABLES tidak terbaca; fitur makro dilewati");
+            return (Vec::new(), "crawl_runs BPS_TABLES tidak terbaca".into());
+        }
+    };
+    let Some(run) = runs.into_iter().find(|r| r.dataset.contains(DATASET_MARKER)) else {
+        return (
+            Vec::new(),
+            "belum ada run BPS_TABLES IHK makanan yang segar dalam 400 hari".into(),
+        );
+    };
+    let batch = load_runs(store, loc, std::slice::from_ref(&run)).await;
+    if let Some(reason) = batch.rejected.first() {
+        tracing::warn!(%reason, "Parquet IHK makanan BPS tidak dipakai");
+    }
+    let status = if batch.records.is_empty() {
+        format!("run {} tidak menghasilkan baris IHK makanan", run.run_id)
+    } else {
+        format!("dimuat dari run {} ({} baris)", run.run_id, batch.records.len())
+    };
+    (batch.records, status)
+}
+
 /// Read the raw history of a live cycle from `crawl_runs`, plus an explicitly named file.
 async fn load_live_inputs(
     store: &S3ObjectStore,
@@ -282,8 +318,12 @@ async fn load_live_inputs(
     raw_key: Option<&str>,
     today: NaiveDate,
 ) -> Result<LiveInputs, String> {
-    let price_runs = list_fresh_runs(pool, PRICE_SOURCES, today).await.map_err(|e| e.to_string())?;
-    let weather_runs = list_fresh_runs(pool, WEATHER_SOURCES, today).await.map_err(|e| e.to_string())?;
+    let price_runs = list_fresh_runs(pool, PRICE_SOURCES, today)
+        .await
+        .map_err(|e| e.to_string())?;
+    let weather_runs = list_fresh_runs(pool, WEATHER_SOURCES, today)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut prices = load_runs(store, loc, &price_runs).await;
     let weather = load_runs(store, loc, &weather_runs).await;
 
@@ -358,6 +398,8 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
 
     let run_result = async {
         // 1. Load or seed raw Parquet in Zone 1 (`raw/` or `<shadow>/raw/`).
+        let mut macro_records: Vec<RawPriceRecord> = Vec::new();
+        let mut macro_status = "tidak dimuat di mode shadow".to_string();
         let (raw_records, weather_records, raw_keys) = if opts.seed_shadow {
             let run_id = format!("SHADOW-{}", now.format("%Y%m%dT%H%M%SZ"));
             let records = build_shadow_raw_records(cutoff, &run_id);
@@ -414,6 +456,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 };
                 return Ok(CycleRun::Skipped { reason });
             }
+            (macro_records, macro_status) = load_macro_records(&raw_store, &pool, loc, cutoff).await;
             (inputs.prices.records, inputs.weather.records, inputs.prices.keys)
         };
 
@@ -424,39 +467,29 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             Err(_) => TrainedLedger::default(),
         };
         let silver_rows = filter_and_dedup_raw_prices(&raw_records, None);
-        let built = build_daily_series(&silver_rows, cutoff);
-        if built.series.is_empty() {
+        let fused = build_fused_series(&silver_rows, cutoff);
+        if fused.series.is_empty() {
             return Ok(CycleRun::Skipped {
                 reason: format!(
-                    "belum ada deret harga yang layak dari {} berkas ({} terlalu pendek, {} terlalu usang); \
+                    "belum ada deret harga yang layak dari {} berkas ({} terlalu pendek); \
                      jalankan backfill PIHPS untuk melengkapi riwayat",
                     raw_keys.len(),
-                    built.too_short,
-                    built.too_stale
+                    fused.too_short,
                 ),
             });
         }
-        let series_list = built.series;
-        let weather = build_weather_history(&weather_records);
+        let series_list: Vec<ml_domain::entities::PriceSeries> =
+            fused.series.iter().map(|f| f.series.clone()).collect();
 
-        // 3. M2 feature panel & regency profiles (retained & propagated to XAI stage).
-        let panel = build_feature_panel(&series_list, &weather, cutoff);
-        let weather_present = panel
-            .weather_features
-            .values()
-            .filter(|rows| rows.last().and_then(|r| r.cuaca_hujan_7).is_some())
-            .count();
-        let weather_coverage_pct = if panel.weather_features.is_empty() {
-            0.0
-        } else {
-            (weather_present as f64) / (panel.weather_features.len() as f64) * 100.0
-        };
-        if weather_present == 0 {
-            tracing::warn!(
-                cycle_id = %cycle_id,
-                weather_coverage_pct,
-                "feature panel dibangun tanpa observasi cuaca; cuaca_hujan_7 dilaporkan kosong, bukan 0"
-            );
+        // 3. Exogenous context: weather, regional graph & balances, road disruptions, BPS food CPI.
+        let weather = WeatherIndex::new(&build_weather_history(&weather_records));
+        if weather.is_empty() {
+            tracing::warn!(cycle_id = %cycle_id, "tidak ada observasi cuaca; fitur cuaca dibiarkan kosong, bukan 0");
+        }
+        let context = load_region_context(&pool, cutoff).await;
+        let macro_points = macro_points_from_records(&macro_records);
+        if macro_points.is_empty() && !macro_records.is_empty() {
+            macro_status = format!("{macro_status}; belum ada dua bulan berurutan untuk perubahan bulanan");
         }
         let profiles = summarize_regency_profiles(&series_list);
         let regency_codes: Vec<String> = profiles.keys().cloned().collect();
@@ -482,116 +515,82 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 .collect()
         };
 
-        // 5. M3/M4 forecasting, walk-forward evaluation, anomaly detection, XAI, & incremental `.safetensors`.
+        // 5. Champion-challenger backtest, forecasts, validation, cause cards (see `pipeline`).
+        let pipeline_started = Instant::now();
+        // CPU-bound for seconds: off the async runtime, so the inference and ops endpoints stay responsive.
+        let pipeline_cycle_id = cycle_id.clone();
+        let (fused, context, weather, macro_points, result) = tokio::task::spawn_blocking(move || {
+            let result = run_pipeline(&PipelineInput {
+                fused: &fused.series,
+                context: &context,
+                weather: &weather,
+                macro_points: &macro_points,
+                cycle_date: cutoff,
+                cycle_id: &pipeline_cycle_id,
+                trained_at: now,
+            });
+            (fused, context, weather, macro_points, result)
+        })
+        .await
+        .map_err(|e| format!("tahap seleksi model berhenti tak terduga: {e}"))?;
+        let pipeline_ms = pipeline_started.elapsed().as_millis() as u64;
+        tracing::info!(
+            cycle_id = %cycle_id,
+            seri = fused.series.len(),
+            terbit = result.published.len(),
+            ditolak = ?result.rejected,
+            pipeline_ms,
+            "seleksi model & proyeksi selesai"
+        );
+
         let mut forecasts = Vec::new();
         let mut xai = Vec::new();
         let mut ews_candidates = Vec::new();
         let mut anomaly_rows = Vec::new();
         let mut state_artifacts: BTreeMap<String, String> = BTreeMap::new();
         let mut state_uploads: Vec<(String, Bytes)> = Vec::new();
-        let mut winner_counts: BTreeMap<String, u64> = BTreeMap::new();
-        let mut mapes = Vec::new();
-        let mut rmses = Vec::new();
 
-        for s in &series_list {
+        for published in &result.published {
+            let s = &fused.series[published.fused_index].series;
+            let mut forecast = published.forecast.clone();
             let y: Vec<f64> = s.log_prices.iter().map(|v| v.exp()).collect();
-            let latest_price = *y.last().unwrap_or(&1.0);
-            // The grid ends at the cutoff; the last real observation can be older.
-            let grid_end = s.dates.last().copied().unwrap_or(cutoff);
-            let latest_date = s.latest_date().unwrap_or(grid_end);
-
-            // Walk-forward selection: naive vs holt_winters on last 4 weekly origins.
-            let mut fold_scores = FoldScores::new();
-            let origins = build_walk_forward_folds(grid_end);
-            let mut naive_map = BTreeMap::new();
-            let mut hw_map = BTreeMap::new();
-            let hw_params = fit_smoothing_params(&y, true).map_err(|e| e.to_string())?;
-            for (fi, block) in origins.iter().take(4).enumerate() {
-                if let Some(&orig_day) = block.first()
-                    && let Some(pos) = s.dates.iter().position(|&d| d == orig_day)
-                    && pos >= 30
-                    && pos + 30 < y.len()
-                    // A forward-filled target would reward "nothing changes" for missing data.
-                    && s.ages[pos + 30] <= f64::from(MAX_LABEL_STALE_DAYS)
-                {
-                    let train_slice = &y[..pos];
-                    let actual_30 = y[pos + 30].ln();
-                    let naive_p = y[pos - 1].ln();
-                    let hw_p = forecast_smoothing_path("holt_winters", train_slice, hw_params, 30)
-                        .map(|t| t.values[29].max(1.0).ln())
-                        .unwrap_or(naive_p);
-                    naive_map.insert(fi, price_pair_scores(&[(naive_p, actual_30)]));
-                    hw_map.insert(fi, price_pair_scores(&[(hw_p, actual_30)]));
-                }
-            }
-            fold_scores.insert("naive".into(), naive_map);
-            fold_scores.insert("holt_winters".into(), hw_map);
-            let chosen = choose_champion(&fold_scores, None, None).unwrap_or_else(|_| "naive".into());
-            let model_family = if chosen == "holt_winters" {
-                ModelFamily::HoltWinters
-            } else {
-                ModelFamily::Naive
-            };
-            *winner_counts.entry(model_family.as_str().into()).or_insert(0) += 1;
-
-            let evaluated = fold_scores
-                .get(model_family.as_str())
-                .and_then(|m| m.values().next().copied());
-            // Without a testable fold there is no error to report; 0% would read as a perfect model.
-            if let Some(sc) = evaluated {
-                mapes.push(sc.mape);
-                rmses.push(sc.rmse);
-            }
-            let best_scores =
-                evaluated.unwrap_or(ml_eval::metrics::RegressionScores { rmse: 0.0, mape: 0.0 });
-
-            let traj = forecast_smoothing_path(model_family.as_str(), &y, hw_params, 30)
-                .map_err(|e| e.to_string())?;
-            let sd = best_scores.rmse.max(latest_price * 0.01);
-            let quantiles: Vec<QuantilePoint> = DEFAULT_HORIZONS
-                .iter()
-                .map(|&h| {
-                    let mid = traj.values[h as usize - 1];
-                    let spread = INFERENCE_Z_80 * sd * (f64::from(h) / 30.0).sqrt();
-                    QuantilePoint {
-                        horizon_days: h,
-                        target_date: grid_end + TimeDelta::days(i64::from(h)),
-                        p10: (mid - spread).max(1.0),
-                        p50: mid.max(1.0),
-                        p90: (mid + spread).max(1.0),
-                    }
-                    .sorted()
-                })
-                .collect();
+            let latest_price = forecast.latest_price;
 
             // M6: Persist O(1) incremental `state.safetensors` + PSI drift check.
-            let mut inc_state = IncrementalSmoothingState {
-                alpha: hw_params.alpha,
-                beta: hw_params.beta,
-                gamma: hw_params.gamma,
-                phi: hw_params.phi,
-                level: latest_price,
-                trend: 0.0,
-                season: [0.0; 7],
-                step_index: y.len() as u64,
-            };
-            let _ = inc_state.update_one(latest_price);
-            let st_bytes = Bytes::from(inc_state.to_safetensors_bytes().map_err(|e| e.to_string())?);
-            let st_sha = sha256_hex(&st_bytes);
-            let st_key = prefix_key(
-                shadow,
-                &format!("models/state/{}_{}/{cycle_id}/state.safetensors", s.commodity_code, s.regency_code),
-            );
-            state_uploads.push((st_key.clone(), st_bytes));
-            state_artifacts.insert(st_key, st_sha);
+            if let Ok(hw_params) = fit_smoothing_params(&y, true) {
+                let mut inc_state = IncrementalSmoothingState {
+                    alpha: hw_params.alpha,
+                    beta: hw_params.beta,
+                    gamma: hw_params.gamma,
+                    phi: hw_params.phi,
+                    level: latest_price,
+                    trend: 0.0,
+                    season: [0.0; 7],
+                    step_index: y.len() as u64,
+                };
+                let _ = inc_state.update_one(latest_price);
+                let st_bytes = Bytes::from(inc_state.to_safetensors_bytes().map_err(|e| e.to_string())?);
+                let st_sha = sha256_hex(&st_bytes);
+                let st_key = prefix_key(
+                    shadow,
+                    &format!("models/state/{}_{}/{cycle_id}/state.safetensors", s.commodity_code, s.regency_code),
+                );
+                state_uploads.push((st_key.clone(), st_bytes));
+                state_artifacts.insert(st_key, st_sha);
+            }
 
             let mid_split = y.len() / 2;
             let psi = population_stability_index(&y[..mid_split], &y[mid_split..], 10);
-            let gate = evaluate_reconciliation_gate(best_scores.mape, best_scores.mape, 0.5, psi, 0.25);
+            let mape = forecast.metrics.get("mape").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+            let gate = evaluate_reconciliation_gate(mape, mape, 0.5, psi, 0.25);
+            forecast.metrics.insert("psi".into(), json!(psi));
+            forecast.metrics.insert("gate".into(), json!(format!("{gate:?}")));
+            forecast.cluster_id = clusters.iter().find(|c| c.regency_code == s.regency_code).map(|c| c.cluster_id);
 
-            // Anomaly check on latest deviation vs 7d mean.
-            let recent_mean = y[y.len().saturating_sub(8)..y.len() - 1].iter().sum::<f64>()
-                / (y.len() - 1 - y.len().saturating_sub(8)).max(1) as f64;
+            // Anomaly check on latest deviation vs 7d mean (up to the last real observation).
+            let end = s.dates.iter().position(|d| *d == forecast.latest_date).map_or(y.len(), |i| i + 1);
+            let window = &y[end.saturating_sub(8)..end.saturating_sub(1)];
+            let recent_mean = window.iter().sum::<f64>() / window.len().max(1) as f64;
             let dev_pct = (latest_price - recent_mean) / recent_mean.max(1.0) * 100.0;
             let z_est = dev_pct / 5.0;
             anomaly_rows.push(vec![dev_pct / 100.0, z_est / 10.0]);
@@ -610,67 +609,17 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                     is_active: true,
                 });
             }
-
-            let mut metrics = BTreeMap::new();
-            metrics.insert("mape".into(), json!(evaluated.map(|sc| sc.mape)));
-            metrics.insert("rmse".into(), json!(evaluated.map(|sc| sc.rmse)));
-            let baseline = fold_scores.get("naive").and_then(|m| m.values().next().copied());
-            metrics.insert("mape_baseline".into(), json!(baseline.map(|sc| sc.mape)));
-            metrics.insert("psi".into(), json!(psi));
-            let rain_7d = panel
-                .weather_features
-                .get(&(s.commodity_code.clone(), s.regency_code.clone()))
-                .and_then(|rows| rows.last())
-                .and_then(|w| w.cuaca_hujan_7);
-            metrics.insert("cuaca_hujan_7_mm".into(), json!(rain_7d));
-            metrics.insert("gate".into(), json!(format!("{gate:?}")));
-
-            forecasts.push(ForecastResult {
-                commodity_code: s.commodity_code.clone(),
-                regency_code: s.regency_code.clone(),
-                latest_price,
-                latest_date,
-                unit: s.unit.clone(),
-                model_name: model_family,
-                is_fallback: model_family == ModelFamily::Naive,
-                reason: if evaluated.is_some() {
-                    "seleksi walk-forward naive vs holt_winters".into()
-                } else {
-                    "riwayat belum cukup untuk uji walk-forward".into()
-                },
-                metrics,
-                quantiles,
-                candidate_count: Some(2),
-                cluster_id: clusters
-                    .iter()
-                    .find(|c| c.regency_code == s.regency_code)
-                    .map(|c| c.cluster_id),
-                history: s.recent_observations(FORECAST_HISTORY_DAYS),
-            });
-
-            // XAI: how much each forecast component moves the 30-day price, relative to the latest price.
-            // Weather and calendar are not inputs of these models, so they are not presented as causes.
-            let feature_change = |delta: f64| delta / latest_price.max(1.0);
-            let (feat_names, feat_vals): (Vec<String>, Vec<f64>) = [
-                ("tren_harga", feature_change(traj.level_delta[29] + traj.trend_delta[29])),
-                ("kal_pola_pekanan", feature_change(traj.seasonal_delta[29])),
-            ]
-            .into_iter()
-            .filter(|(_, v)| v.abs() > 1e-6)
-            .map(|(name, v)| (name.to_string(), v))
-            .unzip();
-            let factors = aggregate_factor_groups(&feat_names, &feat_vals, 100.0, 3);
-            let narrative = narrate_forecast(&s.commodity_code, &s.regency_code, factors.first());
-            xai.push(XaiExplanation {
-                target: "forecast".into(),
-                commodity_code: Some(s.commodity_code.clone()),
-                regency_code: s.regency_code.clone(),
-                method: "dekomposisi".into(),
-                contribution_unit: ContributionUnit::PricePercentagePoints,
-                factors,
-                narrative,
-                probability: None,
-                baseline_probability: None,
+            forecasts.push(forecast);
+            xai.push(published.xai.clone());
+        }
+        if forecasts.is_empty() {
+            return Ok(CycleRun::Skipped {
+                reason: format!(
+                    "tidak ada seri yang layak terbit: {} seri, ditolak {:?} (cutoff data > {} hari)",
+                    fused.series.len(),
+                    result.rejected,
+                    crate::publish::MAX_CUTOFF_AGE_DAYS
+                ),
             });
         }
 
@@ -702,8 +651,12 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         ews_candidates.extend(build_pressure_signals(&risk_predictions));
         let ews_signals = consolidate_ews_signals(ews_candidates, &BTreeSet::new());
 
-        let mean = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
-        let (mean_mape, mean_rmse) = (mean(&mapes), mean(&rmses));
+        let median = |v: &[f64]| {
+            let mut v = v.to_vec();
+            v.sort_by(f64::total_cmp);
+            (!v.is_empty()).then(|| if v.len() % 2 == 1 { v[v.len() / 2] } else { 0.5 * (v[v.len() / 2 - 1] + v[v.len() / 2]) })
+        };
+        let (mean_mape, mean_rmse) = (median(&result.mapes), median(&result.rmses));
 
         let mut counts = BTreeMap::new();
         counts.insert("forecasts".into(), forecasts.len() as u64);
@@ -731,10 +684,31 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 counts,
                 model_metrics: json!({
                     "regresi": {
-                        "pemenang": winner_counts,
+                        "pemenang": result.winners,
                         "mape_median": mean_mape,
                         "rmse_median": mean_rmse,
                         "n_seri": forecasts.len(),
+                        "n_fallback": result.fallbacks,
+                        "metode_seleksi": crate::backtest::METODE_SELEKSI,
+                        "durasi_seleksi_ms": pipeline_ms,
+                    },
+                    "seri_ditolak": result.rejected,
+                    "spasial": result.spasial,
+                    "fusi": {
+                        "seri": fused.series.len(),
+                        "terlalu_pendek": fused.too_short,
+                        "lapangan_dikecualikan": fused.field_excluded,
+                        "lapangan_pencilan": fused.field_outliers,
+                    },
+                    "konteks": {
+                        "tepi_graf": context.edges.len(),
+                        "gangguan_jalan": context.disruptions.len(),
+                        "neraca": context.balances.len(),
+                        "stok_cold_storage": context.cold_stock.len(),
+                        "cuaca_kabupaten": weather.regencies(),
+                        "makro_ihk_wilayah": macro_points.len(),
+                        "makro_status": macro_status,
+                        "peringatan": context.warnings,
                     },
                     "klasifikasi": {
                         "layak": is_eligible,
@@ -834,10 +808,16 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
     if opts.once {
         match run_cycle_once(cfg, &opts).await? {
             CycleRun::Completed(outputs) => {
-                println!("{}", serde_json::to_string_pretty(&outputs.summary).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&outputs.summary).unwrap_or_default()
+                );
             }
             CycleRun::Skipped { reason } => {
-                println!("{}", json!({ "status": ml_http::control::STATUS_SKIPPED, "pesan": reason }));
+                println!(
+                    "{}",
+                    json!({ "status": ml_http::control::STATUS_SKIPPED, "pesan": reason })
+                );
             }
         }
         return Ok(());
@@ -860,9 +840,12 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
         .map_err(|e| format!("gagal bind control port {}: {e}", cfg.control_addr))?;
     let scheduler_state = control_state.clone();
     let control_task = tokio::spawn(async move {
-        let _ = axum::serve(control_listener, ml_http::control::build_control_router(control_state))
-            .with_graceful_shutdown(wait_for_shutdown_signal())
-            .await;
+        let _ = axum::serve(
+            control_listener,
+            ml_http::control::build_control_router(control_state),
+        )
+        .with_graceful_shutdown(wait_for_shutdown_signal())
+        .await;
     });
 
     let shutdown = wait_for_shutdown_signal();

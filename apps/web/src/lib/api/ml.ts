@@ -6,6 +6,12 @@
  * (tanpa backend) tidak mengarang hasil training: semua blok dilaporkan tidak tersedia.
  */
 import { apiFetch, apiFetchEnvelope, MODE_MOCK } from "./client";
+import {
+  adaKonteks,
+  toKonteksProyeksi,
+  type KonteksProyeksi,
+  type KonteksResponse,
+} from "./prediksi";
 
 // ── Respons mentah (snake_case, apa adanya dari API) ─────────────────────────
 
@@ -84,7 +90,8 @@ interface TitikKurvaMentah {
   perubahan_p50_pct?: number | null;
 }
 
-interface ForecastMentah {
+/** Konteks kesegaran/penjelasan (API baru): ringkas di `forecast_ringkas`, lengkap di `forecast.item`. */
+interface ForecastMentah extends KonteksResponse {
   komoditas_kode: string;
   kabupaten_kode: string;
   harga_terakhir: number | null;
@@ -431,6 +438,8 @@ export interface ForecastMl {
   kurva: TitikKurvaMl[];
   model: ModelForecastMl;
   metrik: MetrikForecastMl;
+  /** Cutoff, umur data, model terpilih, seri crawler/lapangan, kartu kendala, peringatan; tidak ada pada API lama. */
+  konteks?: KonteksProyeksi;
 }
 
 export interface ForecastDetailMl extends ForecastMl {
@@ -808,6 +817,7 @@ export function toForecastMl(f: ForecastMentah): ForecastMl {
       nLipatanSeleksi: num(f.metrik.n_lipatan_seleksi),
       horizon: f.metrik.horizon ?? kurva.map((t) => t.horizon),
     },
+    ...(adaKonteks(f) ? { konteks: toKonteksProyeksi(f) } : {}),
   };
 }
 

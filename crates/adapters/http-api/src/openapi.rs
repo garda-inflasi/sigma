@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::AUTH_ROUTE_SPECS;
 use crate::cold_storage::COLD_STORAGE_ROUTE_SPECS;
+use crate::crawler_dataset::CRAWLER_DATASET_ROUTE_SPECS;
 use crate::dashboard::DASHBOARD_ROUTE_SPECS;
 use crate::eksekutif::EKSEKUTIF_ROUTE_SPECS;
 use crate::ews::EWS_ROUTE_SPECS;
@@ -81,6 +82,7 @@ pub fn build_api_openapi() -> Value {
 
     insert_perm_routes(&mut paths, MASTER_ROUTE_SPECS);
     insert_perm_routes(&mut paths, SUMBER_DATA_ROUTE_SPECS);
+    insert_perm_routes(&mut paths, CRAWLER_DATASET_ROUTE_SPECS);
     insert_perm_routes(&mut paths, HARGA_ROUTE_SPECS);
     insert_perm_routes(&mut paths, LAPANGAN_ROUTE_SPECS);
     insert_perm_routes(&mut paths, EKSEKUTIF_ROUTE_SPECS);

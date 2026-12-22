@@ -139,7 +139,28 @@ pub fn optimalkan(
     jalur: impl Fn(&str, &str) -> Option<Jalur>,
     batas: Batas,
 ) -> Rencana {
-    let pasangan = pasangan_terjangkau(pasokan, kebutuhan, &jalur, batas);
+    alirkan(pasokan, kebutuhan, &jalur, batas, |l| (l.km * 100.0).round() as i64)
+}
+
+/// Like [`optimalkan`], but the cheapest pair is the fastest one: each deficit is served by the surplus that
+/// reaches it in the shortest travel time, which is what matters for perishable food and closed roads.
+pub fn optimalkan_waktu(
+    pasokan: &[Posisi],
+    kebutuhan: &[Posisi],
+    jalur: impl Fn(&str, &str) -> Option<Jalur>,
+    batas: Batas,
+) -> Rencana {
+    alirkan(pasokan, kebutuhan, &jalur, batas, |l| (l.jam * 100.0).round() as i64)
+}
+
+fn alirkan(
+    pasokan: &[Posisi],
+    kebutuhan: &[Posisi],
+    jalur: &impl Fn(&str, &str) -> Option<Jalur>,
+    batas: Batas,
+    bobot: impl Fn(&Jalur) -> i64,
+) -> Rencana {
+    let pasangan = pasangan_terjangkau(pasokan, kebutuhan, jalur, batas);
     let (s, d) = (pasokan.len(), kebutuhan.len());
     let (sumber, muara, n) = (s + d, s + d + 1, s + d + 2);
     // Edges come in pairs: edge `e ^ 1` is the reverse of edge `e`.
@@ -162,7 +183,7 @@ pub fn optimalkan(
         .iter()
         .map(|(i, j, l)| {
             let muat = satuan(pasokan[*i].ton).min(satuan(kebutuhan[*j].ton));
-            tambah(*i, s + j, muat, (l.km * 100.0).round() as i64)
+            tambah(*i, s + j, muat, bobot(l))
         })
         .collect();
 
@@ -301,6 +322,23 @@ mod tests {
         let r = optimalkan(&[p("C", 5.0)], &[p("X", 5.0)], jalur, BATAS);
         assert!(r.alokasi.is_empty());
         assert_eq!(r.belum_terpenuhi, vec![p("X", 5.0)]);
+    }
+
+    #[test]
+    fn varian_waktu_memilih_rute_tercepat_bukan_terpendek() {
+        // A–X is shorter, but B–X is faster (e.g. a highway against a mountain road).
+        let jalur = |a: &str, b: &str| match (a, b) {
+            ("A", "X") => Some(Jalur { km: 50.0, jam: 4.0 }),
+            ("B", "X") => Some(Jalur { km: 80.0, jam: 1.5 }),
+            _ => None,
+        };
+        let (s, d) = ([p("A", 5.0), p("B", 5.0)], [p("X", 5.0)]);
+        assert_eq!(optimalkan(&s, &d, jalur, BATAS).alokasi[0].asal_kode, "A");
+        let cepat = optimalkan_waktu(&s, &d, jalur, BATAS);
+        assert_eq!(cepat.alokasi.len(), 1);
+        assert_eq!((cepat.alokasi[0].asal_kode.as_str(), cepat.alokasi[0].volume_ton), ("B", 5.0));
+        assert_eq!(cepat.alokasi[0].biaya, 5 * 80 * 1000);
+        assert_eq!(cepat.surplus_sisa, vec![p("A", 5.0)]);
     }
 
     #[test]

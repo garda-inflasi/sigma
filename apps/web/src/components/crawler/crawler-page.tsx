@@ -10,9 +10,11 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Database,
   Play,
   RefreshCw,
   RotateCcw,
+  Table2,
   Terminal,
   Workflow,
 } from "lucide-react";
@@ -24,6 +26,11 @@ import {
   RingkasanKeputusan,
   type ItemRingkas,
 } from "@/components/garda/halaman-pas";
+import {
+  DatasetViewerDialog,
+  type TargetDataset,
+} from "@/components/crawler/dataset-viewer/dataset-viewer-dialog";
+import { runBerdata } from "@/components/crawler/dataset-viewer/util";
 import { PageHeader } from "@/components/garda/page-header";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { ViewTabs } from "@/components/garda/view-tabs";
@@ -140,6 +147,9 @@ export function CrawlerPage() {
   const bolehKelolaSumber = useCan("sumber.kelola") || sesi?.role === "ADMIN_SISTEM";
   const bolehKelolaModel = useCan("model.kelola") || sesi?.role === "ADMIN_SISTEM";
   const bolehEksekusi = bolehKelolaSumber || bolehKelolaModel;
+  const bolehLihatData = useCan("sumber.lihat") || sesi?.role === "ADMIN_SISTEM";
+  // Dataset viewer: null = tertutup; objek kosong = jelajahi semua dataset.
+  const [viewer, setViewer] = useState<TargetDataset | null>(null);
 
   const [tab, setTab] = useTabHalaman(TAB, "monitoring");
   const [sseConnected, setSseConnected] = useState(false);
@@ -365,7 +375,7 @@ export function CrawlerPage() {
       },
       {
         id: "aksi",
-        header: "Aksi manual",
+        header: "Aksi",
         meta: { sematKanan: true },
         cell: ({ row }) => {
           const isError =
@@ -377,8 +387,35 @@ export function CrawlerPage() {
           const duplikat = row.original.run_terakhir?.status === "SKIPPED_DUPLICATE";
           const nonaktif = !bolehEksekusi || sedangBerjalan || triggerCrawler.isPending || lapangan;
           const judulLapangan = lapangan ? "Data lapangan disinkronkan otomatis tiap jam" : undefined;
+          // Run terbaru yang menyimpan Parquet; run duplikat, dilewati, gagal, atau yang masih berjalan tidak.
+          const berdata = runBerdata(row.original.run_terakhir, row.original.run_segar_terakhir);
           return (
             <div className="flex items-center justify-end gap-1.5">
+              {bolehLihatData && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!berdata}
+                  title={
+                    berdata
+                      ? `Lihat isi Parquet run ${berdata.run_id}`
+                      : "Belum ada run selesai yang menyimpan data untuk dataset ini"
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!berdata) return;
+                    setViewer({
+                      sumber: row.original.sumber,
+                      dataset: row.original.dataset,
+                      runId: berdata.run_id,
+                    });
+                  }}
+                >
+                  <Table2 className="size-3 mr-1" />
+                  Lihat Data
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant={isError ? "default" : "outline"}
@@ -424,7 +461,7 @@ export function CrawlerPage() {
         },
       },
     ],
-    [bolehEksekusi, sedangBerjalan, triggerCrawler],
+    [bolehEksekusi, bolehLihatData, sedangBerjalan, triggerCrawler],
   );
 
   const kolomSiklus = useMemo<ColumnDef<SiklusMlResponse>[]>(
@@ -617,6 +654,18 @@ export function CrawlerPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {bolehLihatData && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setViewer({})}
+                title="Buka isi Parquet hasil crawl semua sumber, dataset, dan riwayat run"
+              >
+                <Database className="size-3.5 mr-1" />
+                Jelajahi Semua Dataset
+              </Button>
+            )}
             <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
               {progresAktifPct}%
             </span>
@@ -723,6 +772,14 @@ export function CrawlerPage() {
           />
         )}
       </IsiPas>
+
+      {bolehLihatData && (
+        <DatasetViewerDialog
+          open={viewer !== null}
+          onOpenChange={(o) => !o && setViewer(null)}
+          awal={viewer}
+        />
+      )}
     </HalamanPas>
   );
 }

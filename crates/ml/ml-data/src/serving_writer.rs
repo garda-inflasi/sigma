@@ -20,6 +20,7 @@ use sqlx::PgPool;
 
 use crate::artifact_store::{AsyncObjectStore, sha256_hex};
 use crate::medallion::{models_active_manifest_key, models_ledger_key, serving_archive_key};
+use crate::registry_sync::sync_registry;
 use crate::schemas::ActiveManifest;
 use crate::time_utils::wib_date_str;
 
@@ -103,7 +104,16 @@ pub async fn commit_to_postgres(
     s3_serving_prefix: &str,
     manifest_uri: &str,
 ) -> Result<(), DomainError> {
-    commit_to_postgres_with_origin(pool, outputs, model_version, s3_serving_prefix, manifest_uri, false, "live").await
+    commit_to_postgres_with_origin(
+        pool,
+        outputs,
+        model_version,
+        s3_serving_prefix,
+        manifest_uri,
+        false,
+        "live",
+    )
+    .await
 }
 
 /// Persist one cycle atomically with explicit `is_synthetic` and `run_origin` (`'live' | 'shadow'`).
@@ -224,6 +234,19 @@ pub async fn commit_to_postgres_with_origin(
     }
 
     write_forecast_series(&mut tx, outputs).await?;
+
+    // Winners of a live cycle reach the model registry in the same transaction; synthetic data never does.
+    if !is_synthetic && run_origin == "live" {
+        let report = sync_registry(&mut tx, outputs).await?;
+        tracing::info!(
+            cycle_id = %s.cycle_id,
+            model = report.model,
+            prediksi = report.prediksi,
+            dihapus = report.dihapus,
+            dilewati = ?report.dilewati,
+            "registri model disinkronkan dari siklus ML"
+        );
+    }
 
     // 3. Clusters -> existing `region_clusters` table.
     for cl in &outputs.clusters {
@@ -366,7 +389,8 @@ async fn write_forecast_series(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     outputs: &CycleOutputs,
 ) -> Result<(), DomainError> {
-    let storage = |what: &str, e: sqlx::Error| DomainError::Storage(format!("gagal {what} ml_forecast_series: {e}"));
+    let storage =
+        |what: &str, e: sqlx::Error| DomainError::Storage(format!("gagal {what} ml_forecast_series: {e}"));
     let ready: bool = sqlx::query_scalar("SELECT to_regclass('public.ml_forecast_series') IS NOT NULL")
         .fetch_one(&mut **tx)
         .await
@@ -375,6 +399,18 @@ async fn write_forecast_series(
         tracing::warn!("tabel ml_forecast_series belum ada; jalankan migrasi 000143");
         return Ok(());
     }
+
+    // Columns of migration 000147; an older schema still gets the base columns.
+    let detailed: bool = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*) = 5 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'ml_forecast_series'
+          AND column_name IN ('model_terpilih', 'seri_sumber', 'kartu_kendala', 'peringatan', 'cutoff_data')
+        "#,
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| storage("memeriksa kolom", e))?;
 
     let cycle_id = &outputs.summary.cycle_id;
     sqlx::query("DELETE FROM ml_forecast_series WHERE cycle_id = $1")
@@ -387,34 +423,64 @@ async fn write_forecast_series(
             fc.metrics
                 .get(key)
                 .and_then(serde_json::Value::as_f64)
-                .filter(|v| v.is_finite())
+                .filter(|v| v.is_finite() && *v >= 0.0)
         };
-        sqlx::query(
+        let json_or = |v: &serde_json::Value, object: bool| {
+            let ok = if object { v.is_object() } else { v.is_array() };
+            if ok {
+                v.clone()
+            } else if object {
+                serde_json::json!({})
+            } else {
+                serde_json::json!([])
+            }
+        };
+        let base = if detailed {
+            r#"
+            INSERT INTO ml_forecast_series (
+                cycle_id, kode_bps, komoditas_kode, harga_terakhir, tanggal_terakhir, satuan, model_nama,
+                is_fallback, alasan, n_kandidat, mape, rmse, mape_baseline, psi, riwayat,
+                model_terpilih, seri_sumber, kartu_kendala, peringatan, cutoff_data
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+            "#
+        } else {
             r#"
             INSERT INTO ml_forecast_series (
                 cycle_id, kode_bps, komoditas_kode, harga_terakhir, tanggal_terakhir, satuan, model_nama,
                 is_fallback, alasan, n_kandidat, mape, rmse, mape_baseline, psi, riwayat
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-            "#,
-        )
-        .bind(cycle_id)
-        .bind(&fc.regency_code)
-        .bind(&fc.commodity_code)
-        .bind(fc.latest_price)
-        .bind(fc.latest_date)
-        .bind(&fc.unit)
-        .bind(fc.model_name.as_str())
-        .bind(fc.is_fallback)
-        .bind(&fc.reason)
-        .bind(fc.candidate_count.map(|n| n as i32))
-        .bind(metric("mape"))
-        .bind(metric("rmse"))
-        .bind(metric("mape_baseline"))
-        .bind(metric("psi"))
-        .bind(serde_json::to_value(&fc.history).unwrap_or_else(|_| serde_json::json!([])))
-        .execute(&mut **tx)
-        .await
-        .map_err(|e| storage("insert", e))?;
+            "#
+        };
+        let mut q = sqlx::query(base)
+            .bind(cycle_id)
+            .bind(&fc.regency_code)
+            .bind(&fc.commodity_code)
+            .bind(fc.latest_price)
+            .bind(fc.latest_date)
+            .bind(&fc.unit)
+            .bind(fc.model_name.as_str())
+            .bind(fc.is_fallback)
+            .bind(&fc.reason)
+            .bind(fc.candidate_count.map(|n| n as i32))
+            .bind(metric("mape"))
+            .bind(metric("rmse"))
+            .bind(metric("mape_baseline"))
+            .bind(
+                fc.metrics
+                    .get("psi")
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|v| v.is_finite()),
+            )
+            .bind(serde_json::to_value(&fc.history).unwrap_or_else(|_| serde_json::json!([])));
+        if detailed {
+            q = q
+                .bind(json_or(&fc.detail.model_terpilih, true))
+                .bind(json_or(&fc.detail.seri_sumber, true))
+                .bind(json_or(&fc.detail.kartu_kendala, false))
+                .bind(json_or(&fc.detail.peringatan, false))
+                .bind(fc.detail.cutoff_data);
+        }
+        q.execute(&mut **tx).await.map_err(|e| storage("insert", e))?;
     }
     // Cycles run hourly and repeat almost the same history; only the newest one of each origin is read.
     sqlx::query(
@@ -428,10 +494,28 @@ async fn write_forecast_series(
           AND f.riwayat <> '[]'::jsonb
         "#,
     )
+    .bind(cycle_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| storage("merapikan riwayat", e))?;
+    if detailed {
+        // The 90-day source split repeats just as much; model choice and cards stay for the audit trail.
+        sqlx::query(
+            r#"
+            UPDATE ml_forecast_series f SET seri_sumber = '{}'::jsonb
+            FROM ml_training_cycles lama, ml_training_cycles baru
+            WHERE baru.cycle_id = $1
+              AND lama.cycle_id = f.cycle_id
+              AND lama.run_origin = baru.run_origin
+              AND lama.cycle_timestamp < baru.cycle_timestamp
+              AND f.seri_sumber <> '{}'::jsonb
+            "#,
+        )
         .bind(cycle_id)
         .execute(&mut **tx)
         .await
-        .map_err(|e| storage("merapikan riwayat", e))?;
+        .map_err(|e| storage("merapikan seri_sumber", e))?;
+    }
     Ok(())
 }
 

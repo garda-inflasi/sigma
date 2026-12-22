@@ -119,6 +119,8 @@
       "lightgbm_quantile",
       "hgb_quantile",
       "pytorch_gnn",
+      "ridge_ets_ensemble",
+      "spatial_sar",
       "logistic_regression",
       "random_forest_classifier",
       "kmeans"

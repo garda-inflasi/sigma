@@ -3,9 +3,12 @@ import { describe, it } from "node:test";
 import { createGangguanJalan, hitungJarakSpasial, updateGangguanJalan } from "@/lib/api/spasial-jarak";
 import type { JarakSpasialResult, OpsiRuteJalan, SegmenRute } from "@/lib/api/spasial-jarak";
 import { toRencanaOptimasi } from "@/lib/api/spasial";
+import type { AliranPemerataan } from "@/lib/data/types";
 import {
+  GAYA_GARIS,
   formatDurasi,
   formatSelisih,
+  garisAliran,
   garisLurus,
   garisPerjalanan,
   garisRencana,
@@ -169,5 +172,59 @@ describe("format", () => {
 
   it("garis lurus sementara memakai urutan GeoJSON", () => {
     assert.deepEqual(garisLurus({ lat: 5.5, lng: 95.3 }, { lat: 4.1, lng: 96.1 }, "x").garis[0].koordinat, [[95.3, 5.5], [96.1, 4.1]]);
+  });
+});
+
+describe("garisAliran", () => {
+  const aliran = (sisip: Partial<AliranPemerataan>): AliranPemerataan => ({
+    asalKode: "1106",
+    asalNama: "Kab. Aceh Tengah",
+    tujuanKode: "1171",
+    tujuanNama: "Kota Banda Aceh",
+    komoditasKode: "CBM-KRT",
+    komoditasNama: "Cabai merah keriting",
+    volumeTon: 100,
+    jarakKm: 310.4,
+    jamTempuh: 6.9,
+    biayaRp: 130_000_000,
+    moda: "DARAT",
+    jalur: ["1106", "1171"],
+    koordinat: [
+      [96.85, 4.62],
+      [95.32, 5.55],
+    ],
+    ...sisip,
+  });
+
+  it("menggambar aliran berkoordinat sebagai garis berpanah dengan tebal sebanding volume", () => {
+    const g = garisAliran([
+      aliran({}),
+      aliran({ volumeTon: 25, asalKode: "1104", asalNama: "Kab. Aceh Tenggara", moda: "CAMPURAN" }),
+      aliran({ koordinat: [[96, 4]] }),
+    ]);
+    assert.equal(g.garis.length, 2, "aliran tanpa geometri dilewati");
+    assert.ok(g.garis.every((x) => x.jenis === "aliran" && x.aktif));
+    assert.deepEqual(
+      g.garis.map((x) => x.pilihan),
+      [0, 1],
+    );
+    assert.equal(g.garis[0].tebal, 6.5);
+    assert.equal(g.garis[1].tebal, 4.5);
+    assert.deepEqual(g.garis[0].keterangan, [
+      "Kab. Aceh Tengah → Kota Banda Aceh",
+      "Cabai merah keriting: 100 ton",
+      "310,4 km, 6 jam 54 mnt",
+    ]);
+    assert.match(g.garis[1].keterangan[2], /dengan kapal/);
+    assert.ok(GAYA_GARIS.aliran.panah && GAYA_GARIS.aliran.kelas);
+    assert.deepEqual(jenisTampil(g), ["aliran"]);
+  });
+
+  it("aliran terpilih tetap menonjol, sisanya meredup", () => {
+    const g = garisAliran([aliran({}), aliran({ asalKode: "1117" })], 1);
+    assert.deepEqual(
+      g.garis.map((x) => x.aktif),
+      [false, true],
+    );
   });
 });

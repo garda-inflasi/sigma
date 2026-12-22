@@ -1,10 +1,9 @@
-//! Runtime backend resolver & canonical 12-family model registry.
+//! Runtime backend resolver & canonical 14-family model registry.
 //!
 //! Mirrors `apps/ml/src/garda_ml/models/{registry,backend_resolver}.py`.
 
 use ml_domain::constants::{
-    FORECAST_MIN_POINTS, GLOBAL_MIN_POINTS, GNN_MIN_POINTS, HOLT_WINTERS_MIN_POINTS,
-    SARIMAX_MIN_POINTS,
+    FORECAST_MIN_POINTS, GLOBAL_MIN_POINTS, GNN_MIN_POINTS, HOLT_WINTERS_MIN_POINTS, SARIMAX_MIN_POINTS,
 };
 use ml_domain::enums::{BoostingBackend, ModelFamily, TaskType};
 
@@ -50,8 +49,8 @@ pub struct ModelRegistration {
     pub requires_optional_feature: Option<&'static str>,
 }
 
-/// Return registrations for all 12 canonical model families.
-pub fn all_registrations() -> [ModelRegistration; 12] {
+/// Return registrations for all 14 canonical model families.
+pub fn all_registrations() -> [ModelRegistration; 14] {
     [
         ModelRegistration {
             family: ModelFamily::Naive,
@@ -108,6 +107,19 @@ pub fn all_registrations() -> [ModelRegistration; 12] {
             requires_optional_feature: Some("deep"),
         },
         ModelRegistration {
+            family: ModelFamily::RidgeEtsEnsemble,
+            task_type: TaskType::Forecasting,
+            // Pooled training rows of the ridge part; the Holt-Winters part needs its own minimum.
+            min_observations: GLOBAL_MIN_POINTS,
+            requires_optional_feature: None,
+        },
+        ModelRegistration {
+            family: ModelFamily::SpatialSar,
+            task_type: TaskType::Forecasting,
+            min_observations: GLOBAL_MIN_POINTS,
+            requires_optional_feature: None,
+        },
+        ModelRegistration {
             family: ModelFamily::LogisticRegression,
             task_type: TaskType::Classification,
             min_observations: 12,
@@ -126,6 +138,11 @@ pub fn all_registrations() -> [ModelRegistration; 12] {
             requires_optional_feature: None,
         },
     ]
+}
+
+/// Registration of one family.
+pub fn registration(family: ModelFamily) -> Option<ModelRegistration> {
+    all_registrations().into_iter().find(|r| r.family == family)
 }
 
 /// Return eligible statistical forecasting families given valid observation count.
@@ -153,10 +170,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_covers_all_twelve_families_and_tier_thresholds() {
+    fn registry_covers_all_fourteen_families_and_tier_thresholds() {
         let regs = all_registrations();
-        assert_eq!(regs.len(), 12);
-        assert_eq!(statistical_candidates(16), vec![ModelFamily::Naive, ModelFamily::SeasonalNaive]);
+        assert_eq!(regs.len(), 14);
+        for family in ModelFamily::ALL {
+            assert_eq!(registration(family).map(|r| r.family), Some(family));
+        }
+        assert_eq!(
+            statistical_candidates(16),
+            vec![ModelFamily::Naive, ModelFamily::SeasonalNaive]
+        );
         assert_eq!(statistical_candidates(45).len(), 3);
         assert_eq!(statistical_candidates(120).len(), 4);
 

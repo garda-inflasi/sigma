@@ -5,6 +5,7 @@
 
 import type { JarakSpasialResult, OpsiRuteJalan, SegmenRute } from "@/lib/api/spasial-jarak";
 import type { RencanaOptimasi } from "@/lib/api/spasial";
+import type { AliranPemerataan } from "@/lib/data/types";
 
 export type JenisGaris =
   | "utama"
@@ -13,11 +14,21 @@ export type JenisGaris =
   | "terhambat"
   | "terblokir"
   | "laut"
-  | "estimasi";
+  | "estimasi"
+  | "aliran";
 
 export const GAYA_GARIS: Record<
   JenisGaris,
-  { label: string; warna: string; tebal: number; putus?: string }
+  {
+    label: string;
+    warna: string;
+    tebal: number;
+    putus?: string;
+    /** Kelas CSS path SVG Leaflet (mis. animasi putus-putus yang bergerak). */
+    kelas?: string;
+    /** Gambar mata panah searah garis (asal → tujuan). */
+    panah?: boolean;
+  }
 > = {
   utama: { label: "Jalur utama", warna: "#0284c7", tebal: 4.5 },
   pengalihan: { label: "Jalur pengalihan", warna: "#059669", tebal: 4.5 },
@@ -26,6 +37,14 @@ export const GAYA_GARIS: Record<
   terblokir: { label: "Jalur terblokir", warna: "#dc2626", tebal: 4, putus: "6 9" },
   laut: { label: "Kapal penyeberangan", warna: "#0e7490", tebal: 4.5, putus: "1 9" },
   estimasi: { label: "Perkiraan garis lurus", warna: "#64748b", tebal: 3.5, putus: "9 8" },
+  aliran: {
+    label: "Aliran pemerataan (surplus → defisit)",
+    warna: "#7c3aed",
+    tebal: 4,
+    putus: "10 8",
+    kelas: "garda-garis-aliran",
+    panah: true,
+  },
 };
 
 export interface GarisPeta {
@@ -38,6 +57,8 @@ export interface GarisPeta {
   aktif: boolean;
   /** Nomor pilihan yang dipilih saat garis diklik. */
   pilihan?: number;
+  /** Tebal khusus garis aktif (mis. sebanding volume); bawaan dari `GAYA_GARIS`. */
+  tebal?: number;
 }
 
 export interface GarisUkurPeta {
@@ -189,4 +210,32 @@ export function garisRencana(rencana: RencanaOptimasi, dipilih?: number): GarisU
 export function jenisTampil(g?: GarisUkurPeta | null): JenisGaris[] {
   const ada = new Set(g?.garis.map((x) => x.jenis));
   return (Object.keys(GAYA_GARIS) as JenisGaris[]).filter((j) => ada.has(j));
+}
+
+/**
+ * Aliran pemerataan surplus → defisit dari `aliran[].koordinat`. Tebal garis sebanding akar volume; aliran tanpa
+ * koordinat dilewati (tetap tampil di daftar). `pilihan` = indeks aliran di array masukan.
+ */
+export function garisAliran(aliran: AliranPemerataan[], dipilih?: number): GarisUkurPeta {
+  const maks = Math.max(1, ...aliran.map((a) => a.volumeTon));
+  return {
+    garis: aliran.flatMap((a, i) =>
+      a.koordinat.length < 2
+        ? []
+        : [
+            {
+              jenis: "aliran" as const,
+              koordinat: a.koordinat,
+              keterangan: [
+                `${a.asalNama} → ${a.tujuanNama}`,
+                `${a.komoditasNama}: ${a.volumeTon.toLocaleString("id-ID", { maximumFractionDigits: 1 })} ton`,
+                `${formatKm(a.jarakKm)}, ${formatDurasi(a.jamTempuh * 60)}${a.moda === "DARAT" ? "" : " (dengan kapal)"}`,
+              ],
+              aktif: dipilih === undefined || dipilih === i,
+              pilihan: i,
+              tebal: Math.round((2.5 + 4 * Math.sqrt(Math.max(0, a.volumeTon) / maks)) * 10) / 10,
+            },
+          ],
+    ),
+  };
 }

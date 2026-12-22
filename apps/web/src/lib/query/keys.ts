@@ -2,6 +2,7 @@ import type { AuditFilter } from "@/lib/api/audit";
 import type { FilterOperasional, SaringanOperasional } from "@/lib/api/dashboard";
 import type { HargaParams } from "@/lib/api/harga";
 import type { ColdStorageParams } from "@/lib/api/cold-storage-query";
+import type { ParamDaftarDataset, SaringPratinjau } from "@/lib/api/crawler-dataset";
 import type { KecamatanParams, PedagangParams } from "@/lib/api/master";
 import type { PerubahanParams } from "@/lib/api/master-perubahan";
 import { getLingkunganData } from "@/lib/stores/ui-store";
@@ -30,7 +31,10 @@ export const qk = {
   eksekutif: {
     ringkasan: () => ["eksekutif", "ringkasan", env()] as const,
     xaiAll: () => ["eksekutif", "xai"] as const,
-    xai: (kode: string) => ["eksekutif", "xai", kode, env()] as const,
+    xai: (kode: string, kabupaten?: string) =>
+      kabupaten
+        ? (["eksekutif", "xai", kode, env(), kabupaten] as const)
+        : (["eksekutif", "xai", kode, env()] as const),
   },
   spasial: {
     rute: () => ["spasial", "rute", env()] as const,
@@ -42,10 +46,15 @@ export const qk = {
     jarak: (params: Record<string, unknown>) => ["spasial", "jarak", params, env()] as const,
     gangguanJalan: (aktif?: boolean) =>
       ["spasial", "gangguan-jalan", aktif === undefined ? "all" : String(aktif), env()] as const,
+    pemerataan: (komoditas = "", periode = "") =>
+      ["spasial", "pemerataan", komoditas, periode, env()] as const,
   },
   prediksi: {
     all: () => ["prediksi"] as const,
-    ringkasan: () => ["prediksi", "ringkasan", env()] as const,
+    ringkasan: (kabupaten?: string) =>
+      kabupaten
+        ? (["prediksi", "ringkasan", env(), kabupaten] as const)
+        : (["prediksi", "ringkasan", env()] as const),
     model: () => ["prediksi", "model", env()] as const,
     ml: () => ["prediksi", "ml", env()] as const,
   },
@@ -91,6 +100,10 @@ export const qk = {
     freshness: () => ["crawler", "freshness", env()] as const,
     cycles: (limit = 24) => ["crawler", "cycles", limit, env()] as const,
     jobs: () => ["crawler", "jobs", env()] as const,
+    /** Dataset viewer: daftar run berarsip Parquet dan pratinjau isi satu run. */
+    datasets: (params: ParamDaftarDataset = {}) => ["crawler", "datasets", params, env()] as const,
+    pratinjau: (runId: string, saring: SaringPratinjau, page: number, limit: number) =>
+      ["crawler", "datasets", "pratinjau", runId, saring, page, limit, env()] as const,
   },
   kpi: {
     list: () => ["kpi", "list", env()] as const,

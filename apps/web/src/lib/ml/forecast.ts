@@ -3,7 +3,11 @@
  * wilayah (kesegaran harga terakhir), dan baris tabel proyeksi lama. Tidak ada angka yang dikarang: titik tanpa nilai
  * dibiarkan kosong.
  */
-import type { BarisProyeksi } from "@/lib/api/prediksi";
+import type {
+  BarisProyeksi,
+  TitikCrawler,
+  TitikLapangan,
+} from "@/lib/api/prediksi";
 import type { ForecastDetailMl, ForecastMl, TitikKurvaMl } from "@/lib/api/ml";
 import { namaKomoditasMl } from "./label";
 
@@ -100,7 +104,111 @@ export function barisDariForecast(f: ForecastMl): BarisProyeksi {
     hi: perubahanPersen(t?.p90, kini),
     mape: f.metrik.mape,
     demo: false,
+    ...(f.konteks
+      ? {
+          cutoffData: f.konteks.cutoffData,
+          umurDataHari: f.konteks.umurDataHari,
+          dataBasi: f.konteks.dataBasi,
+          kabupatenTersedia: f.konteks.kabupatenTersedia,
+          peringatan: f.konteks.peringatan,
+        }
+      : {}),
   };
+}
+
+/** Satu titik grafik gabungan: data crawler, data lapangan, riwayat lama, dan proyeksi dengan pitanya. */
+export interface TitikGrafikGabungan {
+  ts: number;
+  tanggal: string;
+  aktual?: number;
+  crawler?: number;
+  lapangan?: number;
+  /** Jumlah entri lapangan hari itu. */
+  lapanganN?: number;
+  proyeksi?: number;
+  rentang?: [number, number];
+}
+
+export interface BahanGrafikGabungan {
+  /** Riwayat harga lama (dipakai bila tidak ada seri crawler maupun lapangan). */
+  aktual?: readonly { tanggal: string; nilai: number | null }[];
+  crawler?: readonly TitikCrawler[];
+  lapangan?: readonly TitikLapangan[];
+  proyeksi?: readonly {
+    tanggal: string;
+    nilai: number | null;
+    bawah: number | null;
+    atas: number | null;
+  }[];
+  /** Harga riil terakhir pada cutoff: titik awal garis proyeksi (pita selebar nol). */
+  jangkar?: { tanggal: string; nilai: number } | null;
+}
+
+const rataRata = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+
+/**
+ * Seri grafik gabungan menurut tanggal. Beberapa sumber crawler pada hari yang sama dirata-rata; titik tanpa harga
+ * positif dibuang; pita hanya digambar bila bawah ≤ nilai ≤ atas. Riwayat lama hanya dipakai bila tidak ada seri
+ * crawler/lapangan, agar garis yang sama tidak tergambar dua kali.
+ */
+export function seriGrafikGabungan(
+  b: BahanGrafikGabungan,
+): TitikGrafikGabungan[] {
+  const per = new Map<string, TitikGrafikGabungan>();
+  const titik = (tanggal: string) => {
+    const kunci = tanggal.slice(0, 10);
+    let t = per.get(kunci);
+    if (!t) {
+      t = { ts: ts(kunci), tanggal: kunci };
+      per.set(kunci, t);
+    }
+    return t;
+  };
+  const sah = (v: number | null | undefined): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v > 0;
+
+  const crawler = new Map<string, number[]>();
+  for (const c of b.crawler ?? []) {
+    if (!sah(c.nilai)) continue;
+    const k = c.tanggal.slice(0, 10);
+    crawler.set(k, [...(crawler.get(k) ?? []), c.nilai]);
+  }
+  for (const [k, v] of crawler) titik(k).crawler = Math.round(rataRata(v));
+
+  const lapangan = new Map<string, { nilai: number[]; n: number }>();
+  for (const l of b.lapangan ?? []) {
+    if (!sah(l.nilai)) continue;
+    const k = l.tanggal.slice(0, 10);
+    const ada = lapangan.get(k) ?? { nilai: [], n: 0 };
+    lapangan.set(k, { nilai: [...ada.nilai, l.nilai], n: ada.n + (l.n ?? 1) });
+  }
+  for (const [k, v] of lapangan) {
+    const t = titik(k);
+    t.lapangan = Math.round(rataRata(v.nilai));
+    t.lapanganN = v.n;
+  }
+
+  if (crawler.size === 0 && lapangan.size === 0) {
+    for (const a of b.aktual ?? [])
+      if (sah(a.nilai)) titik(a.tanggal).aktual = a.nilai;
+  }
+
+  if (b.jangkar && sah(b.jangkar.nilai)) {
+    const t = titik(b.jangkar.tanggal);
+    t.proyeksi = b.jangkar.nilai;
+    t.rentang = [b.jangkar.nilai, b.jangkar.nilai];
+  }
+  const cutoff = b.jangkar?.tanggal.slice(0, 10);
+  for (const p of b.proyeksi ?? []) {
+    if (!sah(p.nilai)) continue;
+    // Proyeksi selalu sesudah cutoff; titik pada atau sebelum cutoff bukan proyeksi.
+    if (cutoff && p.tanggal.slice(0, 10) <= cutoff) continue;
+    const t = titik(p.tanggal);
+    t.proyeksi = p.nilai;
+    if (sah(p.bawah) && sah(p.atas) && p.bawah <= p.nilai && p.nilai <= p.atas)
+      t.rentang = [p.bawah, p.atas];
+  }
+  return [...per.values()].sort((a, c) => a.ts - c.ts);
 }
 
 export interface RingkasanWilayahForecast {

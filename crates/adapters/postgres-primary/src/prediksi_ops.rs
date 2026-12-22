@@ -4,21 +4,27 @@
 //! computes. Commodities without a registry projection fall back to the published ML cycle (`ml_terbit_ops`), always
 //! marked with its own source. Days are counted in WIB, the day a field officer writes down.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use backoffice::sanitize_csv_cell;
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use kernel::{KernelError, Principal};
+use prediksi::kesegaran::{
+    Asal, KonteksProyeksi, RingkasModel, baca_faktor, kartu_dari_json, model_terpilih_bawaan,
+    model_terpilih_dari_json, peringatan_dari_json, pilih_terbaru, seri_dari_json,
+};
 use prediksi::komoditas::nama_di_luar_master;
-use prediksi::pelatihan::{MetrikModel, ModelBaru, ProyeksiBaru, SUMBER_ENTRI, SeriHarga, TitikHarga, hari_libur};
-use prediksi::proyeksi::{BahanProyeksi, Faktor, HargaHarian, TitikProyeksi};
+use prediksi::pelatihan::{
+    MetrikModel, ModelBaru, ProyeksiBaru, SUMBER_ENTRI, SeriHarga, TitikHarga, hari_libur,
+};
+use prediksi::proyeksi::{BahanProyeksi, HargaHarian, TitikProyeksi};
 use prediksi::{ProyeksiDasar, SimulasiHasil, SimulasiInput};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
-use crate::ml_terbit_ops::PgMlTerbitOps;
+use crate::ml_terbit_ops::{PgMlTerbitOps, SiklusMl};
 use crate::rujukan::Rujukan;
 
 const RIWAYAT_GRAFIK_HARI: u64 = 30;
@@ -45,6 +51,25 @@ fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
 
 fn kode_galat(e: &sqlx::Error) -> Option<String> {
     e.as_database_error().and_then(|d| d.code()).map(|c| c.into_owned())
+}
+
+/// Today as a field officer in Aceh writes it down.
+fn hari_ini_wib() -> NaiveDate {
+    (Utc::now() + TimeDelta::hours(7)).date_naive()
+}
+
+/// One projection per commodity: the one with the newest data, seed data only when nothing else exists.
+fn pilih_per_komoditas(calon: Vec<BahanProyeksi>) -> Vec<BahanProyeksi> {
+    let mut per: BTreeMap<String, Vec<BahanProyeksi>> = BTreeMap::new();
+    for b in calon {
+        per.entry(b.komoditas_kode.clone()).or_default().push(b);
+    }
+    per.into_values().filter_map(pilih_satu).collect()
+}
+
+fn pilih_satu(mut calon: Vec<BahanProyeksi>) -> Option<BahanProyeksi> {
+    let kunci: Vec<(Asal, Option<NaiveDate>)> = calon.iter().map(|b| (b.asal(), b.cutoff())).collect();
+    pilih_terbaru(&kunci).map(|i| calon.swap_remove(i))
 }
 
 /// Production model of one commodity.
@@ -128,25 +153,32 @@ impl PgPrediksiOps {
 
     // ── Reading ─────────────────────────────────────────────────────────────
 
-    /// Newest projection of every commodity in one regency: registry models first, then the published ML cycle for
-    /// commodities without one.
-    pub async fn daftar(&self, kabupaten: &str, horizon: i32, tanpa_demo: bool) -> Result<Vec<Value>, KernelError> {
-        let mut bahan = self.proyeksi_registri(None, kabupaten, horizon, tanpa_demo).await?;
-        let ada: HashSet<String> = bahan.iter().map(|b| b.komoditas_kode.clone()).collect();
-        if let Some(siklus) = self.terbit.siklus_terbaru().await? {
+    /// Newest projection of every commodity in one regency: per commodity the production registry model or the
+    /// published ML cycle, whichever has the newer data. Seed models only fill commodities that have nothing else.
+    pub async fn daftar(
+        &self,
+        kabupaten: &str,
+        horizon: i32,
+        tanpa_demo: bool,
+    ) -> Result<Vec<Value>, KernelError> {
+        let hari_ini = hari_ini_wib();
+        let mut calon = self.proyeksi_registri(None, kabupaten, horizon, tanpa_demo).await?;
+        let siklus = self.terbit.siklus_terbaru().await?;
+        if let Some(siklus) = &siklus {
             let forecast = self.terbit.forecast(&siklus.cycle_id, Some(kabupaten), None).await?;
-            bahan.extend(
-                forecast
-                    .iter()
-                    .filter(|f| !ada.contains(&f.komoditas_kode))
-                    .filter_map(|f| f.bahan(&siklus, horizon, vec![])),
-            );
+            calon.extend(forecast.iter().filter_map(|f| f.bahan(siklus, horizon, vec![])));
         }
-        bahan.sort_by(|a, b| a.komoditas_kode.cmp(&b.komoditas_kode));
+        let mut tersedia = self.kabupaten_tersedia(None, horizon, tanpa_demo, siklus.as_ref()).await?;
+        let mut bahan = pilih_per_komoditas(calon);
+        for b in &mut bahan {
+            b.konteks.kabupaten_tersedia = tersedia.remove(&b.komoditas_kode).unwrap_or_default();
+            b.lengkapi(hari_ini);
+        }
         Ok(bahan.iter().filter_map(BahanProyeksi::ringkasan).collect())
     }
 
-    /// One projection with its chart, factors, narration and suggested actions.
+    /// One projection with its chart, factors, narration, suggested actions, the prices observed around it and
+    /// how old its data is.
     pub async fn detail(
         &self,
         komoditas: &str,
@@ -154,11 +186,80 @@ impl PgPrediksiOps {
         horizon: i32,
         tanpa_demo: bool,
     ) -> Result<Option<Value>, KernelError> {
-        let bahan = match self.proyeksi_registri(Some(komoditas), kabupaten, horizon, tanpa_demo).await?.pop() {
-            Some(b) => Some(b),
-            None => self.terbit.proyeksi(komoditas, kabupaten, horizon).await?,
+        let hari_ini = hari_ini_wib();
+        let (bahan, siklus) = self.pilih(komoditas, kabupaten, horizon, tanpa_demo).await?;
+        let Some(mut bahan) = bahan else {
+            return Ok(None);
         };
-        Ok(bahan.as_ref().and_then(BahanProyeksi::detail))
+        let k = &mut bahan.konteks;
+        if k.seri_crawler.is_empty() || k.seri_lapangan.is_empty() {
+            let (crawler, lapangan) = self.terbit.seri_observasi(komoditas, kabupaten, hari_ini).await?;
+            if k.seri_crawler.is_empty() {
+                k.seri_crawler = crawler;
+            }
+            if k.seri_lapangan.is_empty() {
+                k.seri_lapangan = lapangan;
+            }
+        }
+        k.kabupaten_tersedia = self
+            .kabupaten_tersedia(Some(komoditas), horizon, tanpa_demo, siklus.as_ref())
+            .await?
+            .remove(komoditas)
+            .unwrap_or_default();
+        bahan.lengkapi(hari_ini);
+        Ok(bahan.detail())
+    }
+
+    /// The projection of one commodity and regency that readers see, with the newest published cycle.
+    async fn pilih(
+        &self,
+        komoditas: &str,
+        kabupaten: &str,
+        horizon: i32,
+        tanpa_demo: bool,
+    ) -> Result<(Option<BahanProyeksi>, Option<SiklusMl>), KernelError> {
+        let mut calon = self.proyeksi_registri(Some(komoditas), kabupaten, horizon, tanpa_demo).await?;
+        let siklus = self.terbit.siklus_terbaru().await?;
+        if let Some(siklus) = &siklus
+            && let Some(b) = self.terbit.proyeksi_siklus(siklus, komoditas, kabupaten, horizon).await?
+        {
+            calon.push(b);
+        }
+        Ok((pilih_satu(calon), siklus))
+    }
+
+    /// Regencies with a projection at `horizon`, per commodity: production registry models and the newest cycle.
+    async fn kabupaten_tersedia(
+        &self,
+        komoditas: Option<&str>,
+        horizon: i32,
+        tanpa_demo: bool,
+        siklus: Option<&SiklusMl>,
+    ) -> Result<BTreeMap<String, Vec<String>>, KernelError> {
+        let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+            "SELECT p.komoditas_kode::text, array_agg(DISTINCT p.kabupaten_kode::text)
+               FROM prediksi_harga p JOIN model_registry m ON m.id = p.model_id
+              WHERE m.status = 'PRODUKSI' AND p.horizon_hari = $1
+                AND ($2::text IS NULL OR p.komoditas_kode = $2)
+                AND NOT ($3 AND (p.sumber = 'DEMO' OR m.sumber = 'DEMO'))
+              GROUP BY p.komoditas_kode",
+        )
+        .bind(horizon)
+        .bind(komoditas)
+        .bind(tanpa_demo)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("kabupaten_tersedia", e))?;
+        let mut per: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (kode, wilayah) in rows {
+            per.entry(kode).or_default().extend(wilayah);
+        }
+        if let Some(siklus) = siklus {
+            for (kode, wilayah) in self.terbit.wilayah_forecast(&siklus.cycle_id, komoditas, horizon).await? {
+                per.entry(kode).or_default().extend(wilayah);
+            }
+        }
+        Ok(per.into_iter().map(|(kode, wilayah)| (kode, wilayah.into_iter().collect())).collect())
     }
 
     /// Newest projection of the production model per commodity. With `komoditas`, the path to the horizon and the
@@ -174,8 +275,9 @@ impl PgPrediksiOps {
             "SELECT DISTINCT ON (p.komoditas_kode)
                     p.model_id, p.komoditas_kode, k.nama AS komoditas_nama, p.kabupaten_kode,
                     kb.nama AS kabupaten_nama, p.tanggal_target, p.horizon_hari, p.nilai, p.bawah, p.atas,
-                    p.harga_dasar, p.faktor, p.sumber, m.nama AS model_nama, m.versi AS model_versi, m.mape,
-                    m.dilatih_pada
+                    p.harga_dasar, p.faktor,
+                    CASE WHEN p.sumber = 'DEMO' OR m.sumber = 'DEMO' THEN 'DEMO' ELSE p.sumber END AS sumber,
+                    m.nama AS model_nama, m.versi AS model_versi, m.mape, m.dilatih_pada, m.algorithm, m.metrics
                FROM prediksi_harga p
                JOIN komoditas k ON k.kode = p.komoditas_kode
                JOIN kabupaten kb ON kb.kode = p.kabupaten_kode
@@ -199,8 +301,8 @@ impl PgPrediksiOps {
             let dasar = target.checked_sub_days(Days::new(u64::from(horizon.unsigned_abs()))).unwrap_or(target);
             let kode: String = r.get("komoditas_kode");
             let sumber: String = r.get("sumber");
+            let model_id: i64 = r.get("model_id");
             let (riwayat, jalur) = if komoditas.is_some() {
-                let model_id: i64 = r.get("model_id");
                 (
                     self.riwayat(&kode, kabupaten, model_id, dasar).await?,
                     self.jalur(&kode, kabupaten, model_id, horizon, dasar).await?,
@@ -215,6 +317,50 @@ impl PgPrediksiOps {
                 };
                 (Vec::new(), vec![titik])
             };
+            let (faktor, kartu) = baca_faktor(&r.get::<Value, _>("faktor"));
+            let dilatih: DateTime<Utc> = r.get("dilatih_pada");
+            let metrics: Value = r.get("metrics");
+            let mape: f64 = r.get("mape");
+            let asal = Asal::dari_sumber(&sumber);
+            let model_nama: String = r.get("model_nama");
+            let model_versi: String = r.get("model_versi");
+            // A promoted model of an ML cycle keeps what the cycle published about it.
+            let lampiran = match metrics["cycle_id"].as_str() {
+                Some(cycle_id) if metrics["sumber"] == "SIKLUS_ML" => {
+                    self.terbit.lampiran_seri(cycle_id, kabupaten, &kode).await?
+                }
+                _ => None,
+            };
+            let lampiran = lampiran.unwrap_or_default();
+            let (seri_crawler, seri_lapangan) = seri_dari_json(&lampiran.seri_sumber);
+            let model_terpilih =
+                model_terpilih_dari_json(&lampiran.model_terpilih, asal).unwrap_or_else(|| {
+                    let kandidat = metrics["baseline_mape"]
+                        .as_f64()
+                        .map(|b| vec![("naive".to_string(), "Baseline naif".to_string(), Some(b))])
+                        .unwrap_or_default();
+                    let ringkas = RingkasModel {
+                        nama: model_nama.clone(),
+                        family: r.get("algorithm"),
+                        versi: model_versi.clone(),
+                        mape: Some(mape),
+                        rmse: metrics["rmse"].as_f64(),
+                        horizon_hari: Some(horizon),
+                        dilatih_pada: Some(dilatih.to_rfc3339_opts(SecondsFormat::Secs, true)),
+                        cutoff_data: lampiran.cutoff_data.or(Some(dasar)),
+                        kandidat,
+                        metode_seleksi: Some(
+                            if asal == Asal::Demo {
+                                "data contoh (seed demo)"
+                            } else {
+                                "uji mundur model registri"
+                            }
+                            .to_string(),
+                        ),
+                    };
+                    model_terpilih_bawaan(&ringkas, asal)
+                });
+            let kartu_lampiran = kartu_dari_json(&lampiran.kartu_kendala);
             hasil.push(BahanProyeksi {
                 komoditas_kode: kode,
                 komoditas_nama: r.get("komoditas_nama"),
@@ -224,19 +370,29 @@ impl PgPrediksiOps {
                 tanggal_dasar: Some(dasar),
                 riwayat,
                 jalur,
-                faktor: serde_json::from_value::<Vec<Faktor>>(r.get("faktor")).unwrap_or_default(),
-                model_nama: r.get("model_nama"),
-                model_versi: r.get("model_versi"),
-                mape: Some(r.get("mape")),
-                dilatih: r.get::<DateTime<Utc>, _>("dilatih_pada").date_naive(),
+                faktor,
+                model_nama,
+                model_versi,
+                mape: Some(mape),
+                dilatih: dilatih.date_naive(),
                 sumber,
                 catatan: None,
+                konteks: KonteksProyeksi {
+                    cutoff_data: lampiran.cutoff_data.or(Some(dasar)),
+                    model_terpilih: Some(model_terpilih),
+                    seri_crawler,
+                    seri_lapangan,
+                    kartu_kendala: if kartu_lampiran.is_empty() { kartu } else { kartu_lampiran },
+                    peringatan: peringatan_dari_json(&lampiran.peringatan),
+                    ..KonteksProyeksi::default()
+                },
             });
         }
         Ok(hasil)
     }
 
-    /// Prices of the last days before the base date, from the source the model was trained on.
+    /// Prices of the last days before the base date, from the source the model was trained on; a model trained on
+    /// fused prices shows the daily average of every source.
     async fn riwayat(
         &self,
         komoditas: &str,
@@ -245,10 +401,12 @@ impl PgPrediksiOps {
         dasar: NaiveDate,
     ) -> Result<Vec<HargaHarian>, KernelError> {
         let rows: Vec<(NaiveDate, f64)> = sqlx::query_as(&format!(
-            "SELECT h.tanggal, h.harga FROM ({HARGA_ENTRI} UNION ALL {HARGA_RESMI}) h
-              WHERE h.kabupaten_kode = $3 AND h.tanggal < $4
-                AND h.sumber = COALESCE(
-                    (SELECT m.metrics->'seri'->$3->>'sumber_harga' FROM model_registry m WHERE m.id = $5), 'ENTRI')
+            "SELECT h.tanggal, AVG(h.harga)::float8 FROM ({HARGA_ENTRI} UNION ALL {HARGA_RESMI}) h
+              CROSS JOIN (SELECT COALESCE(
+                    (SELECT m.metrics->'seri'->$3->>'sumber_harga' FROM model_registry m WHERE m.id = $5),
+                    'ENTRI') AS kode) s
+              WHERE h.kabupaten_kode = $3 AND h.tanggal < $4 AND (s.kode = 'FUSI' OR h.sumber = s.kode)
+              GROUP BY h.tanggal
               ORDER BY h.tanggal"
         ))
         .bind(komoditas)
@@ -342,7 +500,15 @@ impl PgPrediksiOps {
                  SELECT m.id::text AS id, m.kode, m.komoditas_kode, k.nama AS komoditas_nama, m.nama, m.versi, m.mape,
                         m.drift, m.status, m.dilatih_pada, m.sumber, m.catatan,
                         (m.metrics->>'baseline_mape')::float8 AS baseline_mape, ev.mape_realisasi,
-                        COALESCE(ev.n_evaluasi, 0) AS n_evaluasi
+                        COALESCE(ev.n_evaluasi, 0) AS n_evaluasi,
+                        CASE WHEN m.sumber = 'DEMO' THEN 'DEMO'
+                             WHEN m.metrics->>'sumber' = 'SIKLUS_ML' THEN 'SIKLUS_ML'
+                             ELSE 'PELATIHAN' END AS asal_model,
+                        CASE WHEN m.sumber = 'DEMO' THEN 'Data demo (seed)'
+                             WHEN m.metrics->>'sumber' = 'SIKLUS_ML'
+                                  THEN 'Siklus ML · ' || COALESCE(m.metrics->>'cycle_id', m.versi)
+                             ELSE 'Pelatihan registri' END AS label_sumber,
+                        m.metrics->>'cycle_id' AS cycle_id, m.metrics->>'cutoff_data' AS cutoff_data
                    FROM model_registry m
                    JOIN komoditas k ON k.kode = m.komoditas_kode
                    LEFT JOIN (SELECT p.model_id, ROUND(AVG(ABS(e.galat_pct)), 2)::float8 AS mape_realisasi,
@@ -358,13 +524,20 @@ impl PgPrediksiOps {
         .await
         .map_err(|e| map_db("registri_model", e))?;
         if id.is_none() {
+            let terbit = self.terbit.model(kabupaten).await?;
+            // A cycle that already wrote its own registry rows needs no read-only copy of them.
+            let siklus_terbit = terbit.first().and_then(|m| m["cycle_id"].as_str()).map(str::to_string);
             let ada: HashSet<String> = rows
                 .iter()
-                .filter(|m| m["status"] == "PRODUKSI")
+                .filter(|m| {
+                    m["status"] == "PRODUKSI"
+                        || siklus_terbit.as_deref().is_some_and(|c| m["cycle_id"].as_str() == Some(c))
+                })
                 .filter_map(|m| m["komoditas_kode"].as_str().map(str::to_string))
                 .collect();
-            let terbit = self.terbit.model(kabupaten).await?;
-            rows.extend(terbit.into_iter().filter(|m| m["komoditas_kode"].as_str().is_some_and(|k| !ada.contains(k))));
+            rows.extend(
+                terbit.into_iter().filter(|m| m["komoditas_kode"].as_str().is_some_and(|k| !ada.contains(k))),
+            );
             rows.sort_by(|a, b| a["komoditas_kode"].as_str().cmp(&b["komoditas_kode"].as_str()));
         }
         Ok(rows)
@@ -472,9 +645,9 @@ impl PgPrediksiOps {
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| match kode_galat(&e).as_deref() {
-            Some("23505") => {
-                KernelError::Conflict("Model dengan versi ini sudah ada; tunggu sebentar lalu coba lagi.".into())
-            }
+            Some("23505") => KernelError::Conflict(
+                "Model dengan versi ini sudah ada; tunggu sebentar lalu coba lagi.".into(),
+            ),
             _ => map_db("simpan_model", e),
         })?;
         simpan_proyeksi_tx(&mut tx, &m.komoditas_kode, id, &m.versi, &m.proyeksi).await?;
@@ -728,13 +901,10 @@ impl PgPrediksiOps {
                 "{nama} belum terdaftar di master komoditas, jadi simulasinya belum dapat disimpan."
             )));
         }
-        let bahan = match self.proyeksi_registri(Some(komoditas), kabupaten, horizon, tanpa_demo).await?.pop() {
-            Some(b) => b,
-            None => match self.terbit.proyeksi(komoditas, kabupaten, horizon).await? {
-                Some(b) => b,
-                None => return Ok(None),
-            },
+        let Some(mut bahan) = self.pilih(komoditas, kabupaten, horizon, tanpa_demo).await?.0 else {
+            return Ok(None);
         };
+        bahan.lengkapi(hari_ini_wib());
         let Some(harga) = bahan.harga_dasar else {
             return Err(KernelError::Conflict(format!(
                 "Harga terakhir {} belum tercatat. Coba lagi setelah siklus ML berikutnya selesai (tiap jam).",

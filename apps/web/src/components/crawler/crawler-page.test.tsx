@@ -6,7 +6,7 @@ import { activeNav, NAV_FLAT, remahRoti } from "@/lib/nav";
 import { ENTITAS } from "@/lib/data/master";
 import { getCrawlerFreshness, getPipelineJobs } from "@/lib/api/pipeline-jobs";
 import type { RunKesegaranMl, SumberKesegaranMlResponse } from "@/lib/api/ml-prod";
-import { amplop, pasangFetchPalsu, renderHalaman, type FetchPalsu } from "@/test/render";
+import { amplop, pasangFetchPalsu, penggunaSesi, renderHalaman, type FetchPalsu } from "@/test/render";
 import { CrawlerPage, keteranganUmurData, teksCrawlTerakhir, teksDokumenBaru } from "./crawler-page";
 
 describe("navigasi, master entitas, & pipeline jobs", () => {
@@ -214,5 +214,205 @@ describe("CrawlerPage: kolom data dari crawl_runs", () => {
     assert.equal(keteranganUmurData(tanggalWib(0), 0), "hari ini");
     assert.equal(keteranganUmurData("2024-01-01", 1_086), "1.086 hari lalu");
     assert.equal(teksCrawlTerakhir(null), "Belum ada");
+  });
+});
+
+describe("CrawlerPage: dataset viewer", () => {
+  const pathPratinjau = (runId: string) =>
+    `/v1/crawler/datasets/${encodeURIComponent(runId)}/preview`;
+  const pratinjauKosong = (runId: string, sumber: string, dataset: string) =>
+    amplop({
+      meta: {
+        run_id: runId,
+        sumber,
+        dataset,
+        status: "FRESH",
+        status_label: "FRESH",
+        pemicu: "JADWAL",
+        mulai: iso(2 * JAM),
+        selesai: iso(2 * JAM),
+        selesai_wib: "2026-12-22 07:00:30 WIB",
+        crawl_date: tanggalWib(0),
+        last_available_date: tanggalWib(-1),
+        jumlah_baru: 1,
+        jumlah_diteruskan: 0,
+        jumlah_baris: 1,
+        payload_sha256: "",
+        sha256_berkas: "ab",
+        sha256_cocok: null,
+        ukuran_byte: 2_048,
+        lokasi_arsip: "raw/x/",
+        pesan: "",
+      },
+      columns: [{ nama: "kabupaten_kode", tipe: "teks" }],
+      rows: [{ kabupaten_kode: "1171" }],
+      raw_json: { manifest: null, baris: [{ kabupaten_kode: "1171" }] },
+      halaman: {
+        page: 1,
+        limit: 100,
+        total_cocok: 1,
+        total_baris: 1,
+        jumlah_halaman: 1,
+      },
+    });
+
+  it("Lihat Data membuka modal pada run berdata baris itu, Jelajahi Semua Dataset tanpa sasaran", async () => {
+    const pihps = SUMBER[0].run_terakhir!;
+    const bpsSegar = SUMBER[1].run_segar_terakhir!;
+    const runTerbaru = (
+      sumber: string,
+      dataset: string,
+      r: RunKesegaranMl,
+    ) => ({
+      ...r,
+      sumber,
+      dataset,
+      status_label: r.status,
+      selesai_wib: null,
+      payload_sha256: "",
+      arsip_tersedia: true,
+      lokasi_arsip: "raw/x/",
+      jumlah_diteruskan: 0,
+      pesan: "",
+    });
+    api = pasangFetchPalsu({
+      "GET /v1/ml/freshness": amplop({
+        tersedia: true,
+        dihitung_pada: new Date().toISOString(),
+        ringkasan: {
+          segar: 4,
+          basi: 0,
+          gagal: 0,
+          dilewati: 0,
+          belum_ada_run_terjadwal: 1,
+        },
+        sumber: SUMBER,
+        sinyal_sumber: [],
+      }),
+      "GET /v1/ml/cycles": amplop({
+        tersedia: true,
+        page: 1,
+        limit: 24,
+        total: 0,
+        items: [],
+      }),
+      "GET /v1/ml/jobs": amplop(SNAPSHOT),
+      "GET /v1/crawler/datasets": amplop({
+        runs: [],
+        grup: [
+          {
+            sumber: "PIHPS",
+            dataset: "pihps_harga_pangan_harian",
+            jumlah_run: 1,
+            run_terbaru: runTerbaru(
+              "PIHPS",
+              "pihps_harga_pangan_harian",
+              pihps,
+            ),
+          },
+          {
+            sumber: "BPS_TABLES",
+            dataset: "bps_tbl_01_ihk_01_makanan",
+            jumlah_run: 3,
+            run_terbaru: runTerbaru(
+              "BPS_TABLES",
+              "bps_tbl_01_ihk_01_makanan",
+              bpsSegar,
+            ),
+          },
+        ],
+        halaman: { page: 1, limit: 50, total: 0 },
+        object_storage_siap: true,
+      }),
+      [`GET ${pathPratinjau(pihps.run_id)}`]: pratinjauKosong(
+        pihps.run_id,
+        "PIHPS",
+        "pihps_harga_pangan_harian",
+      ),
+      [`GET ${pathPratinjau(bpsSegar.run_id)}`]: pratinjauKosong(
+        bpsSegar.run_id,
+        "BPS_TABLES",
+        "bps_tbl_01_ihk_01_makanan",
+      ),
+    });
+    renderHalaman(<CrawlerPage />, { url: "/crawler" });
+
+    const barisPihps = await barisTabel("pihps_harga_pangan_harian");
+    await userEvent.click(
+      barisPihps.getByRole("button", { name: /Lihat Data/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      assert.equal(api.ke("GET", pathPratinjau(pihps.run_id)).length, 1),
+    );
+    assert.ok(await within(dialog).findByText("2,0 KiB"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+
+    // A duplicate as newest run: the viewer opens the newest run that stored data.
+    const bps = await barisTabel("bps_tbl_01_ihk_01_makanan");
+    await userEvent.click(bps.getByRole("button", { name: /Lihat Data/ }));
+    await waitFor(() =>
+      assert.equal(api.ke("GET", pathPratinjau(bpsSegar.run_id)).length, 1),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+
+    // Without a finished run that stored data the button is disabled.
+    const sp2kp = await barisTabel("sp2kp_kemendag_harian");
+    assert.equal(
+      (sp2kp.getByRole("button", { name: /Lihat Data/ }) as HTMLButtonElement)
+        .disabled,
+      true,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Jelajahi Semua Dataset/ }),
+    );
+    const jelajah = await screen.findByRole("dialog");
+    // Without a target the dataset with the newest finished run opens (PIHPS, 2 hours ago); the catalog comes from cache.
+    assert.ok(
+      await within(jelajah).findByText("PIHPS / pihps_harga_pangan_harian"),
+    );
+    assert.ok(within(jelajah).getByRole("combobox", { name: "Pilih sumber" }));
+  });
+
+  it("tombol dataset viewer tidak tampil tanpa izin sumber.lihat", async () => {
+    api = pasangFetchPalsu({
+      "GET /v1/ml/freshness": amplop({
+        tersedia: true,
+        dihitung_pada: new Date().toISOString(),
+        ringkasan: {
+          segar: 1,
+          basi: 0,
+          gagal: 0,
+          dilewati: 0,
+          belum_ada_run_terjadwal: 0,
+        },
+        sumber: SUMBER.slice(0, 1),
+        sinyal_sumber: [],
+      }),
+      "GET /v1/ml/cycles": amplop({
+        tersedia: true,
+        page: 1,
+        limit: 24,
+        total: 0,
+        items: [],
+      }),
+      "GET /v1/ml/jobs": amplop(SNAPSHOT),
+    });
+    renderHalaman(<CrawlerPage />, {
+      url: "/crawler",
+      sesi: penggunaSesi({
+        role: "STRATEGIS_BI",
+        permissions: ["prediksi.lihat"],
+      }),
+    });
+    await barisTabel("pihps_harga_pangan_harian");
+    assert.equal(screen.queryByRole("button", { name: /Lihat Data/ }), null);
+    assert.equal(
+      screen.queryByRole("button", { name: /Jelajahi Semua Dataset/ }),
+      null,
+    );
   });
 });

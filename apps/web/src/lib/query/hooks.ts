@@ -44,9 +44,10 @@ import {
   type JenisTitikDesa,
   type UpdateGangguanInput,
 } from "@/lib/api/spasial-jarak";
+import { getPemerataanInflasi, simulasiPemerataanInflasi } from "@/lib/api/pemerataan";
 import { unduhLaporanKpi } from "@/lib/api/kpi-laporan";
 import { unduhProyeksiCsv } from "@/lib/api/prediksi-ekspor";
-import type { EwsAlert, StokColdStorage } from "@/lib/data/types";
+import type { EwsAlert, SkenarioPemerataan, StokColdStorage } from "@/lib/data/types";
 import { adaSinyalBelumDijembatani } from "@/lib/ews/kritis";
 import { formatAngka } from "@/lib/format";
 import { ROLES, type Role } from "@/lib/rbac/roles";
@@ -252,13 +253,38 @@ export const useRingkasanEksekutif = (opsi?: LiveQueryOptions) => {
     placeholderData: keepPreviousData,
   });
 };
-export const useXai = (kode: string, enabled = true) => {
+/** Analisis tetangga & pemerataan inflasi; `komoditas` "" = semua komoditas. Izin `spasial.lihat`. */
+export const usePemerataanInflasi = (komoditas = "", opsi?: { enabled?: boolean; periode?: string }) => {
   useDataEnv();
-  return useQuery({ queryKey: qk.eksekutif.xai(kode), queryFn: () => api.eksekutif.xai(kode), placeholderData: (prev) => prev, enabled });
+  return useQuery({
+    queryKey: qk.spasial.pemerataan(komoditas, opsi?.periode ?? ""),
+    queryFn: () => getPemerataanInflasi(komoditas || undefined, opsi?.periode),
+    enabled: opsi?.enabled ?? true,
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  });
 };
-export const useProyeksiRingkasan = () => {
+/** Simulasi what-if pemerataan; tidak menulis apa pun di server, jadi tidak ada invalidasi. */
+export const useSimulasiPemerataan = () =>
+  useMutation({
+    mutationFn: (s: SkenarioPemerataan) => simulasiPemerataanInflasi(s),
+    onError: (err) => {
+      toast.error("Simulasi pemerataan gagal", { description: err instanceof Error ? err.message : "Coba lagi beberapa saat." });
+    },
+  });
+/** Proyeksi + XAI; `kabupaten` (opsional) memilih kab/kota, tanpa itu server memakai Kota Banda Aceh. */
+export const useXai = (kode: string, enabled = true, kabupaten?: string) => {
   useDataEnv();
-  return useQuery({ queryKey: qk.prediksi.ringkasan(), queryFn: api.prediksi.ringkasan });
+  return useQuery({
+    queryKey: qk.eksekutif.xai(kode, kabupaten),
+    queryFn: () => api.eksekutif.xai(kode, kabupaten),
+    placeholderData: (prev) => prev,
+    enabled,
+  });
+};
+export const useProyeksiRingkasan = (kabupaten?: string) => {
+  useDataEnv();
+  return useQuery({ queryKey: qk.prediksi.ringkasan(kabupaten), queryFn: () => api.prediksi.ringkasan(kabupaten) });
 };
 export const useModelPrediksi = () => {
   useDataEnv();
@@ -316,7 +342,9 @@ export function useEvaluasiPrediksi() {
 /** Mengunduh proyeksi satu komoditas (CSV). */
 export function useUnduhProyeksi() {
   return useMutation({
-    mutationFn: (komoditasKode: string) => unduhProyeksiCsv(komoditasKode),
+    // Satu kode = kab/kota bawaan server; objek membawa kab/kota terpilih.
+    mutationFn: (arg: string | { kode: string; kabupaten?: string }) =>
+      typeof arg === "string" ? unduhProyeksiCsv(arg) : unduhProyeksiCsv(arg.kode, arg.kabupaten),
     onSuccess: () => toast.success("Proyeksi diunduh"),
     onError: (err) => {
       toast.error("Unduhan proyeksi gagal", { description: err instanceof Error ? err.message : "Coba lagi beberapa saat." });

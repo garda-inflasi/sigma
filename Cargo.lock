@@ -2304,6 +2304,7 @@ name = "ml-post"
 version = "0.2.0"
 dependencies = [
  "ml-domain",
+ "ml-models",
  "serde",
 ]
 
@@ -2437,11 +2438,13 @@ name = "object-store-adapter"
 version = "0.2.0"
 dependencies = [
  "arrow-array",
+ "arrow-schema",
  "bytes",
  "kernel",
  "object_store",
  "parquet",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 

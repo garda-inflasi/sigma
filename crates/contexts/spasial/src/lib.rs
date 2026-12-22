@@ -1,10 +1,14 @@
 //! Pure spatial routing bounded context: road detours around disruptions ([`rute`]), trips with a ferry ([`feri`]),
-//! the distribution optimiser ([`optimasi`]), geometry helpers ([`geometri`]) and the haversine estimate used when
-//! the routing engine is down.
+//! the distribution optimiser ([`optimasi`]), geometry helpers ([`geometri`]), the neighbour graph ([`graf`]),
+//! spatial autocorrelation ([`moran`]), inflation spillover and equalisation ([`pemerataan`]) and the haversine
+//! estimate used when the routing engine is down.
 
 pub mod feri;
 pub mod geometri;
+pub mod graf;
+pub mod moran;
 pub mod optimasi;
+pub mod pemerataan;
 pub mod rute;
 
 use kernel::KernelError;

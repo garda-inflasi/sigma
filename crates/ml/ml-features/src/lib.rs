@@ -8,7 +8,9 @@ pub mod calendar_features;
 pub mod cluster_features;
 pub mod graph_builder;
 pub mod macro_features;
+pub mod panel;
 pub mod price_features;
+pub mod region_graph;
 pub mod weather_features;
 
 pub use ml_domain;

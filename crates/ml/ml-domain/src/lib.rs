@@ -4,6 +4,7 @@
 //! or native C/FFI ML backend. All external interactions are expressed as traits in [`protocols`].
 
 pub mod constants;
+pub mod context;
 pub mod entities;
 pub mod enums;
 pub mod errors;

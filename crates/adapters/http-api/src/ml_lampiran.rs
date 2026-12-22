@@ -11,7 +11,8 @@ use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use kernel::{KernelError, Principal};
 use postgres_primary::ml_terbit_ops::{BlokSiklus, ForecastTerbit, SiklusMl};
 use postgres_primary::{CakupanPeran, PgMlTerbitOps};
-use prediksi::proyeksi::{KABUPATEN_BAWAAN, perubahan_pct};
+use prediksi::kesegaran::{Asal, KonteksProyeksi, Peringatan, rapikan_jalur};
+use prediksi::proyeksi::{KABUPATEN_BAWAAN, TitikProyeksi, perubahan_pct};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -277,17 +278,77 @@ pub async fn kesegaran(ops: &PgMlTerbitOps) -> Result<Value, KernelError> {
     Ok(susun_kesegaran(sumber, siklus.as_ref(), Some(BELUM_ADA_SIKLUS), &sinyal, Utc::now()))
 }
 
-fn forecast_json(f: &ForecastTerbit) -> Value {
-    let kurva: Vec<Value> = f
+fn hari_ini_wib() -> NaiveDate {
+    (Utc::now() + TimeDelta::hours(7)).date_naive()
+}
+
+/// The published curve as it may be shown: only days after the cutoff, a positive median and an ordered band
+/// (`p10 <= p50 <= p90`). A horizon the worker left empty stays empty. The notes say what had to be dropped or fixed.
+fn kurva_aman(f: &ForecastTerbit) -> (Vec<Value>, Vec<Peringatan>) {
+    let cutoff = f.cutoff();
+    let mut jalur: Vec<TitikProyeksi> = f
         .kurva
         .iter()
-        .map(|t| {
-            json!({
-                "horizon": t.horizon, "tanggal": t.tanggal, "p10": t.p10, "p50": t.p50, "p90": t.p90,
-                "perubahan_p50_pct": perubahan_pct(t.p50, f.harga_terakhir),
+        .filter_map(|t| {
+            Some(TitikProyeksi {
+                horizon_hari: t.horizon,
+                tanggal: t.tanggal,
+                nilai: t.p50?,
+                bawah: t.p10,
+                atas: t.p90,
             })
         })
         .collect();
+    let peringatan = rapikan_jalur(&mut jalur, cutoff);
+    let mut kurva: Vec<(i32, Value)> = jalur
+        .iter()
+        .map(|t| {
+            let titik = json!({
+                "horizon": t.horizon_hari, "tanggal": t.tanggal, "p10": t.bawah, "p50": t.nilai, "p90": t.atas,
+                "perubahan_p50_pct": perubahan_pct(Some(t.nilai), f.harga_terakhir),
+            });
+            (t.horizon_hari, titik)
+        })
+        .collect();
+    kurva.extend(f.kurva.iter().filter(|t| t.p50.is_none() && cutoff.is_none_or(|c| t.tanggal > c)).map(
+        |t| {
+            let titik = json!({
+                "horizon": t.horizon, "tanggal": t.tanggal, "p10": null, "p50": null, "p90": null,
+                "perubahan_p50_pct": null,
+            });
+            (t.horizon, titik)
+        },
+    ));
+    kurva.sort_by_key(|(h, _)| *h);
+    (kurva.into_iter().map(|(_, t)| t).collect(), peringatan)
+}
+
+/// Age and notes of a forecast before its observed series are known.
+fn konteks_forecast(f: &ForecastTerbit, s: &SiklusMl, catatan_kurva: Vec<Peringatan>) -> KonteksProyeksi {
+    let mut k = f.konteks(s);
+    k.peringatan.extend(catatan_kurva);
+    k
+}
+
+/// A forecast row of `forecast_ringkas`: the curve, metrics and how old its data is.
+fn forecast_ringkas_json(f: &ForecastTerbit, s: &SiklusMl, hari_ini: NaiveDate) -> Value {
+    let (kurva, catatan) = kurva_aman(f);
+    let mut v = forecast_json(f, kurva);
+    let mut k = konteks_forecast(f, s, catatan);
+    k.lengkapi(Asal::SiklusMl, hari_ini, &[], f.harga_terakhir);
+    let lengkap = k.json_ringkas();
+    if let Some(m) = v.as_object_mut() {
+        for kunci in ["cutoff_data", "umur_data_hari", "data_basi", "peringatan"] {
+            if let Some(isi) = lengkap.get(kunci) {
+                m.insert(kunci.into(), isi.clone());
+            }
+        }
+    }
+    v
+}
+
+fn forecast_json(f: &ForecastTerbit, kurva: Vec<Value>) -> Value {
+    let horizon: Vec<i64> = kurva.iter().filter_map(|t| t["horizon"].as_i64()).collect();
     json!({
         "komoditas_kode": f.komoditas_kode,
         "komoditas_nama": f.komoditas_nama,
@@ -311,7 +372,7 @@ fn forecast_json(f: &ForecastTerbit) -> Value {
             "mengalahkan_baseline":
                 f.mape.zip(f.mape_baseline).map(|(m, b)| !f.is_baseline() && m < b),
             "evaluasi": f.mape.map(|_| "uji_mundur"),
-            "horizon": f.kurva.iter().map(|t| t.horizon).collect::<Vec<_>>(),
+            "horizon": horizon,
         },
     })
 }
@@ -465,10 +526,11 @@ impl Perakit<'_> {
         let mut v = Value::Object(meta);
         v["kabupaten_kode"] = json!(kab);
         v["wilayah_tersedia"] = json!(self.wilayah_tersedia(&semua));
+        let hari_ini = hari_ini_wib();
         let items: Vec<Value> = semua
             .iter()
             .filter(|f| self.boleh_wilayah(&f.kabupaten_kode) && kab.is_none_or(|k| k == f.kabupaten_kode))
-            .map(forecast_json)
+            .map(|f| forecast_ringkas_json(f, s, hari_ini))
             .collect();
         if items.is_empty() {
             v["tersedia"] = json!(false);
@@ -491,19 +553,38 @@ impl Perakit<'_> {
             Err(v) => return Ok(v),
         };
         let semua = self.ops.forecast(&s.cycle_id, None, Some(kom)).await?;
+        let wilayah = self.wilayah_tersedia(&semua);
         let mut v = Value::Object(meta);
         v["komoditas_kode"] = json!(kom);
         v["kabupaten_kode"] = json!(kab);
-        v["wilayah_tersedia"] = json!(self.wilayah_tersedia(&semua));
+        v["wilayah_tersedia"] = json!(wilayah);
         v["item"] = Value::Null;
         let alasan = if !self.boleh_wilayah(kab) {
             LUAR_CAKUPAN
         } else if let Some(f) = semua.iter().find(|f| f.kabupaten_kode == kab) {
             let xai = self.ops.blok(&s.cycle_id, BlokSiklus::Penjelasan).await?;
-            let mut item = forecast_json(f);
+            let hari_ini = hari_ini_wib();
+            let (kurva, catatan) = kurva_aman(f);
+            let mut item = forecast_json(f, kurva);
             item["riwayat"] =
                 f.riwayat.iter().map(|r| json!({ "tanggal": r.tanggal, "nilai": r.harga })).collect();
             item["penjelasan"] = json!(penjelasan(&xai, "forecast", kab, Some(&f.komoditas_kode)));
+            let mut k = konteks_forecast(f, s, catatan);
+            if k.seri_crawler.is_empty() || k.seri_lapangan.is_empty() {
+                let (crawler, lapangan) = self.ops.seri_observasi(&f.komoditas_kode, kab, hari_ini).await?;
+                if k.seri_crawler.is_empty() {
+                    k.seri_crawler = crawler;
+                }
+                if k.seri_lapangan.is_empty() {
+                    k.seri_lapangan = lapangan;
+                }
+            }
+            k.kabupaten_tersedia = wilayah;
+            let faktor = self.ops.faktor_forecast(&s.cycle_id, kab, &f.komoditas_kode).await?;
+            k.lengkapi(Asal::SiklusMl, hari_ini, &faktor, f.harga_terakhir);
+            if let Some(m) = item.as_object_mut() {
+                m.extend(k.json_lengkap());
+            }
             v["item"] = item;
             return Ok(v);
         } else {
@@ -756,6 +837,60 @@ mod tests {
         assert_eq!((&w["proyeksi"]["yoy"], &w["bukan_inflasi_resmi"]), (&Value::Null, &json!(true)));
         let siap = json!({ "wilayah_kode": "11", "layak": true, "probabilitas": 0.7, "target": "RESMI_BPS" });
         assert_eq!(inflasi_wilayah(&siap, &[])["probabilitas"], 0.7);
+    }
+
+    fn siklus_uji() -> SiklusMl {
+        serde_json::from_value(json!({
+            "cycle_id": "C20261222T01Z", "cycle_timestamp": "2026-12-22T01:19:51Z", "data_cutoff": "2026-12-22",
+            "duration_ms": 10, "status": "BERHASIL", "pesan": "", "versi_kode": "0.3.0", "target_inflasi": null,
+            "jumlah": {}, "source_freshness": [], "model_metrics": {},
+        }))
+        .unwrap()
+    }
+
+    fn forecast_uji(cutoff: &str, kurva: Value) -> ForecastTerbit {
+        serde_json::from_value(json!({
+            "komoditas_kode": "CBM-KRT", "komoditas_nama": "Cabai merah keriting", "kabupaten_kode": "1171",
+            "kabupaten_nama": "KOTA BANDA ACEH", "harga_terakhir": 60_000.0, "tanggal_terakhir": cutoff,
+            "satuan": "Rp/kg", "model_nama": "holt", "model_versi": "0.3.0", "is_fallback": false, "alasan": null,
+            "n_kandidat": 3, "mape": 3.0, "rmse": 900.0, "mape_baseline": 4.0, "psi": null, "riwayat": [],
+            "kurva": kurva, "cutoff_data": cutoff,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_published_curve_is_cleaned_and_says_how_old_it_is() {
+        let hari_ini = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let kurva = json!([
+            { "horizon": 1, "tanggal": "2026-12-22", "p10": 62_000.0, "p50": 61_000.0, "p90": 59_000.0 },
+            { "horizon": 2, "tanggal": "2026-12-23", "p10": 1.0, "p50": -3.0, "p90": 2.0 },
+            { "horizon": 30, "tanggal": "2027-01-20", "p10": null, "p50": null, "p90": null },
+        ]);
+        let segar =
+            forecast_ringkas_json(&forecast_uji("2026-12-21", kurva.clone()), &siklus_uji(), hari_ini);
+        assert_eq!(segar["kurva"].as_array().map(Vec::len), Some(2));
+        let titik = &segar["kurva"][0];
+        assert_eq!(
+            (&titik["tanggal"], &titik["p10"], &titik["p90"]),
+            (&json!("2026-12-22"), &json!(59_000.0), &json!(62_000.0))
+        );
+        assert_eq!(segar["metrik"]["horizon"], json!([1, 30]));
+        assert_eq!(
+            (&segar["cutoff_data"], &segar["umur_data_hari"], &segar["data_basi"]),
+            (&json!("2026-12-21"), &json!(1), &json!(false))
+        );
+        let kode: Vec<&str> =
+            segar["peringatan"].as_array().unwrap().iter().filter_map(|p| p["kode"].as_str()).collect();
+        assert_eq!(kode, ["NILAI_TIDAK_VALID", "INTERVAL_DIPERBAIKI"]);
+
+        let basi = forecast_ringkas_json(&forecast_uji("2026-11-08", kurva), &siklus_uji(), hari_ini);
+        assert_eq!(
+            (&basi["umur_data_hari"], &basi["data_basi"], &basi["peringatan"][0]["kode"]),
+            (&json!(44), &json!(true), &json!("DATA_BASI"))
+        );
+        // Older fields stay as they were.
+        assert_eq!((&basi["harga_terakhir"], &basi["model"]["nama"]), (&json!(60_000.0), &json!("holt")));
     }
 
     #[test]

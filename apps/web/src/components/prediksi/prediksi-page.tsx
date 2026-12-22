@@ -10,11 +10,12 @@ import {
   FlaskConical,
   LineChart,
   ListOrdered,
+  MapPinOff,
   RefreshCw,
   Rocket,
 } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
 import { EmptyState } from "@/components/garda/empty-state";
@@ -50,9 +51,10 @@ import {
   type BarisModel,
   type BarisProyeksi,
 } from "@/lib/api/prediksi";
+import { ApiError } from "@/lib/api/client";
 import { useCan } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
-import { KOMODITAS } from "@/lib/data/reference";
+import { KABUPATEN, KOMODITAS } from "@/lib/data/reference";
 import {
   formatPersen,
   formatRelatif,
@@ -76,14 +78,21 @@ import { cn } from "@/lib/utils";
 import { PemilihSiklusMl } from "@/components/ml/siklus-ml";
 import { namaKomoditasMl } from "@/lib/ml/label";
 import { useMlAktif } from "@/lib/query/ml-hooks";
+import { BannerPeringatan, labelKabupaten } from "./konteks-proyeksi";
 import { PanelPenjelasan, PanelProyeksi } from "./panel-proyeksi";
 import {
   barisKomoditasMl,
   KABUPATEN_ML_BAWAAN,
+  PilihWilayahMl,
   TabModelMl,
   TabProyeksiMl,
   usePrediksiMl,
+  wilayahTersediaMl,
 } from "./prediksi-ml";
+
+/** Kode kabupaten/kota dari URL bila termasuk 23 kab/kota Aceh; selain itu bawaan. */
+const kabupatenSah = (kode: string | null) =>
+  kode && KABUPATEN.some((k) => k.kode === kode) ? kode : KABUPATEN_ML_BAWAAN;
 
 const TAB = ["proyeksi", "komoditas", "simulasi", "model"] as const;
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
@@ -160,20 +169,22 @@ function Slider({
 function SimulasiSkenario({
   kode,
   nama,
+  kabupaten,
   className,
 }: {
   kode: string;
   nama: string;
+  kabupaten: string;
   className?: string;
 }) {
   const [hujan, setHujan] = useState(100);
   const [pasokan, setPasokan] = useState(0);
   const [subsidi, setSubsidi] = useState(0);
   const { mutate, data: hasil, isPending, reset } = useSimulasi();
-  // Hasil milik komoditas sebelumnya tidak boleh tampak berlaku untuk yang baru dipilih.
+  // Hasil milik komoditas atau wilayah sebelumnya tidak boleh tampak berlaku untuk yang baru dipilih.
   useEffect(() => {
     reset();
-  }, [kode, reset]);
+  }, [kode, kabupaten, reset]);
 
   return (
     <IsiPas
@@ -182,7 +193,7 @@ function SimulasiSkenario({
     >
       <PanelPas
         judul="Simulasi skenario"
-        deskripsi={`${nama}, Banda Aceh, 14 hari`}
+        deskripsi={`${nama}, ${labelKabupaten(kabupaten)}, 14 hari`}
       >
         <div className="space-y-4">
           <Slider
@@ -214,6 +225,7 @@ function SimulasiSkenario({
             onClick={() =>
               mutate({
                 komoditasKode: kode,
+                kabupatenKode: kabupaten,
                 hujanPct: hujan,
                 pasokanPct: pasokan,
                 subsidiPct: subsidi,
@@ -288,9 +300,25 @@ function SimulasiSkenario({
 export function PrediksiPage() {
   const params = useSearchParams();
   const router = useRouter();
+  const pathname = usePathname();
   const [tab, setTab] = useTabHalaman(TAB, "proyeksi");
   const mlAktif = useMlAktif();
   const [kode, setKode] = useState(params.get("komoditas") ?? "CBM-KRT");
+  // Kabupaten/kota berlaku di kedua mode (Staging: /v1/prediksi?kabupaten=, Prod: lampiran ML) dan tersimpan di URL.
+  const [kabupaten, setKabupatenState] = useState(() =>
+    kabupatenSah(params.get("kabupaten")),
+  );
+  const setKabupaten = useCallback(
+    (kab: string) => {
+      setKabupatenState(kab);
+      const q = new URLSearchParams(window.location.search);
+      if (kab === KABUPATEN_ML_BAWAAN) q.delete("kabupaten");
+      else q.set("kabupaten", kab);
+      const qs = q.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [router, pathname],
+  );
   const {
     data: xai,
     isLoading: memuatXai,
@@ -298,16 +326,13 @@ export function PrediksiPage() {
     isError: xaiGalat,
     error: galatXai,
     refetch: muatUlangXai,
-  } = useXai(kode, !mlAktif);
-  const ringkasanProyeksi = useProyeksiRingkasan();
+  } = useXai(kode, !mlAktif, kabupaten);
+  const ringkasanProyeksi = useProyeksiRingkasan(kabupaten);
   const { data: proyeksiLama, isLoading: memuatProyeksiLama } =
     ringkasanProyeksi;
   const registri = useModelPrediksi();
   const { data: model, isLoading: memuatModel } = registri;
   // Mode Prod dengan hasil training: proyeksi, tabel komoditas, dan metrik model mengikuti siklus pilihan (?cycle_id=).
-  const [kabupaten, setKabupaten] = useState(
-    params.get("kabupaten") ?? KABUPATEN_ML_BAWAAN,
-  );
   const ml = usePrediksiMl(kode, kabupaten);
   const barisMl = ml.aktif ? barisKomoditasMl(ml) : undefined;
   const proyeksi = ml.aktif ? barisMl : proyeksiLama;
@@ -325,6 +350,28 @@ export function PrediksiPage() {
   }, [kode, resetSegarkan]);
   const barisTerpilih = proyeksi?.find((p) => p.id === kode);
   const namaTerpilih = barisTerpilih?.nama ?? namaKomoditasMl(kode);
+  const namaWilayah = labelKabupaten(kabupaten);
+  // Kab/kota yang punya proyeksi komoditas ini; diingat per komoditas agar tetap terlihat saat wilayah terpilih kosong.
+  const tersediaXai =
+    xai?.komoditasKode === kode ? xai.konteks?.kabupatenTersedia : undefined;
+  const [tersediaTerakhir, setTersediaTerakhir] = useState<{
+    kode: string;
+    daftar: string[];
+  }>({ kode, daftar: [] });
+  if (
+    tersediaXai?.length &&
+    (tersediaTerakhir.kode !== kode || tersediaTerakhir.daftar !== tersediaXai)
+  ) {
+    setTersediaTerakhir({ kode, daftar: tersediaXai });
+  }
+  const kabupatenTersedia =
+    mlAktif && ml.aktif
+      ? wilayahTersediaMl(ml)
+      : (tersediaXai ??
+        barisTerpilih?.kabupatenTersedia ??
+        (tersediaTerakhir.kode === kode ? tersediaTerakhir.daftar : []));
+  const xaiTanpaWilayah =
+    xaiGalat && galatXai instanceof ApiError && galatXai.status === 404;
   const semuaBaris = [...(proyeksi ?? []), ...(model ?? [])];
   const demo = semuaBaris.some((r) => r.demo);
   const alasanSegarkan = alasanTakBisaSegarkan(
@@ -440,6 +487,11 @@ export function PrediksiPage() {
                 {formatTanggal(r.tanggalHarga)}
               </span>
             )}
+            {r.dataBasi && (
+              <StatusBadge tone="waspada" className="mt-0.5">
+                Data basi
+              </StatusBadge>
+            )}
           </span>
         ),
       },
@@ -553,6 +605,11 @@ export function PrediksiPage() {
             {modelUsang(r) && <StatusBadge tone="waspada">Usang</StatusBadge>}
             {r.demo && <StatusBadge tone="netral">Demo</StatusBadge>}
             {r.terbitan && <StatusBadge tone="data">Otomatis</StatusBadge>}
+            {!r.terbitan && r.asalModel === "SIKLUS_ML" && (
+              <span title={r.labelSumber ?? undefined}>
+                <StatusBadge tone="data">Siklus ML</StatusBadge>
+              </span>
+            )}
           </span>
         ),
       },
@@ -634,6 +691,12 @@ export function PrediksiPage() {
         }
         actions={
           <>
+            <PilihWilayahMl
+              value={kabupaten}
+              onChange={setKabupaten}
+              tersedia={kabupatenTersedia}
+              className="h-9 lg:w-40 min-[88rem]:w-48"
+            />
             <Select value={kode} onValueChange={setKode}>
               <SelectTrigger
                 aria-label="Pilih komoditas"
@@ -711,6 +774,7 @@ export function PrediksiPage() {
           onKomoditas={setKode}
           bukaKomoditas={() => setTab("komoditas")}
           bukaModel={() => setTab("model")}
+          tanpaPilihWilayah
         />
       )}
 
@@ -733,18 +797,57 @@ export function PrediksiPage() {
 
       {tab === "proyeksi" && !mlAktif && (
         <>
+          {xai && <BannerPeringatan peringatan={xai.konteks?.peringatan} />}
           <RingkasanKeputusan items={ringkasan} label="Ringkasan proyeksi" />
           <IsiPas kolom="lg:grid-cols-[minmax(0,1fr)_22rem]">
             {xai ? (
               <>
                 <PanelProyeksi
                   data={xai}
+                  wilayah={
+                    xai.kabupatenKode
+                      ? labelKabupaten(xai.kabupatenKode, xai.kabupatenNama)
+                      : namaWilayah
+                  }
                   memuatUlang={menyegarkanXai}
                   aksiModel={tombolModel}
                   catatan={catatanSegarkan}
                 />
                 <PanelPenjelasan data={xai} />
               </>
+            ) : xaiTanpaWilayah ? (
+              <PanelPas
+                judul={`Proyeksi harga ${namaTerpilih}`}
+                deskripsi={namaWilayah}
+                className="lg:col-span-2"
+              >
+                <EmptyState
+                  icon={MapPinOff}
+                  title={`Belum ada proyeksi ${namaTerpilih} untuk ${namaWilayah}`}
+                  description={
+                    kabupatenTersedia.length > 0
+                      ? `Proyeksi komoditas ini tersedia untuk ${kabupatenTersedia.map((k) => labelKabupaten(k)).join(", ")}.`
+                      : "Pilih kabupaten/kota lain atau komoditas lain."
+                  }
+                  action={
+                    kabupatenTersedia.length > 0 ? (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {kabupatenTersedia.map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setKabupaten(k)}
+                            className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-secondary"
+                          >
+                            {labelKabupaten(k)}
+                          </button>
+                        ))}
+                      </div>
+                    ) : undefined
+                  }
+                  className="py-10"
+                />
+              </PanelPas>
             ) : xaiGalat ? (
               <PanelGalat
                 judul="Proyeksi gagal dimuat."
@@ -833,6 +936,7 @@ export function PrediksiPage() {
       <SimulasiSkenario
         kode={kode}
         nama={namaTerpilih}
+        kabupaten={kabupaten}
         className={cn(tab !== "simulasi" && "hidden lg:hidden")}
       />
 

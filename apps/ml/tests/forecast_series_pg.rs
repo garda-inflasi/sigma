@@ -49,7 +49,11 @@ fn outputs(cycle_id: &str, at: DateTime<Utc>, mape: Option<f64>) -> CycleOutputs
             }],
             candidate_count: Some(2),
             cluster_id: None,
-            history: vec![ObservedPrice { tanggal: day - TimeDelta::days(1), harga: 51_500.0 }],
+            history: vec![ObservedPrice {
+                tanggal: day - TimeDelta::days(1),
+                harga: 51_500.0,
+            }],
+            detail: Default::default(),
         }],
         clusters: vec![],
         risk_predictions: vec![],
@@ -66,19 +70,33 @@ async fn cycle_commit_stores_the_last_price_and_keeps_history_of_the_newest_cycl
     };
     let pool = PgPool::connect(&dsn).await.unwrap();
     // Old timestamps, so that no reader of the shared test database picks these up as the latest cycle.
-    let at = DateTime::parse_from_rfc3339("1999-12-20T01:00:00Z").unwrap().to_utc();
+    let at = DateTime::parse_from_rfc3339("1999-12-20T01:00:00Z")
+        .unwrap()
+        .to_utc();
     let ids = ["C19991220T01Z", "C19991220T02Z"];
     let clear = async || {
-        sqlx::query("DELETE FROM ml_predictions WHERE cycle_id = ANY($1)").bind(ids).execute(&pool).await.unwrap();
-        sqlx::query("DELETE FROM ml_training_cycles WHERE cycle_id = ANY($1)").bind(ids).execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM ml_predictions WHERE cycle_id = ANY($1)")
+            .bind(ids)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM ml_training_cycles WHERE cycle_id = ANY($1)")
+            .bind(ids)
+            .execute(&pool)
+            .await
+            .unwrap();
     };
     clear().await;
 
-    commit_to_postgres_with_origin(&pool, &outputs(ids[0], at, None), "uji", "p", "m", false, "live").await.unwrap();
+    commit_to_postgres_with_origin(&pool, &outputs(ids[0], at, None), "uji", "p", "m", false, "live")
+        .await
+        .unwrap();
     let newer = outputs(ids[1], at + TimeDelta::hours(1), Some(4.5));
     // The same cycle twice: rows are replaced, not duplicated.
     for _ in 0..2 {
-        commit_to_postgres_with_origin(&pool, &newer, "uji", "p", "m", false, "live").await.unwrap();
+        commit_to_postgres_with_origin(&pool, &newer, "uji", "p", "m", false, "live")
+            .await
+            .unwrap();
     }
 
     let rows: Vec<Value> = sqlx::query_scalar(
@@ -98,11 +116,18 @@ async fn cycle_commit_stores_the_last_price_and_keeps_history_of_the_newest_cycl
         .unwrap();
 
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["mape"], Value::Null, "an untested model has no error, not 0%");
+    assert_eq!(
+        rows[0]["mape"],
+        Value::Null,
+        "an untested model has no error, not 0%"
+    );
     assert_eq!(rows[0]["riwayat"], json!([]));
     assert_eq!(rows[1]["harga_terakhir"], 51_500.0);
     assert_eq!(rows[1]["tanggal_terakhir"], "1999-12-19");
     assert_eq!(rows[1]["mape_baseline"], 4.5);
-    assert_eq!(rows[1]["riwayat"], json!([{ "tanggal": "1999-12-19", "harga": 51_500.0 }]));
+    assert_eq!(
+        rows[1]["riwayat"],
+        json!([{ "tanggal": "1999-12-19", "harga": 51_500.0 }])
+    );
     assert_eq!(left, 0, "rows follow their cycle");
 }

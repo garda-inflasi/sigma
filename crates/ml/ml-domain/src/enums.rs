@@ -17,13 +17,17 @@ pub enum ModelFamily {
     LightgbmQuantile,
     HgbQuantile,
     PytorchGnn,
+    /// Direct ridge regression on exogenous features blended with Holt-Winters (weights from backtest error).
+    RidgeEtsEnsemble,
+    /// Native spatial autoregressive lag model with graph attention over neighbouring regencies.
+    SpatialSar,
     LogisticRegression,
     RandomForestClassifier,
     Kmeans,
 }
 
 impl ModelFamily {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Naive,
         Self::SeasonalNaive,
         Self::HoltWinters,
@@ -33,6 +37,8 @@ impl ModelFamily {
         Self::LightgbmQuantile,
         Self::HgbQuantile,
         Self::PytorchGnn,
+        Self::RidgeEtsEnsemble,
+        Self::SpatialSar,
         Self::LogisticRegression,
         Self::RandomForestClassifier,
         Self::Kmeans,
@@ -49,6 +55,8 @@ impl ModelFamily {
             Self::LightgbmQuantile => "lightgbm_quantile",
             Self::HgbQuantile => "hgb_quantile",
             Self::PytorchGnn => "pytorch_gnn",
+            Self::RidgeEtsEnsemble => "ridge_ets_ensemble",
+            Self::SpatialSar => "spatial_sar",
             Self::LogisticRegression => "logistic_regression",
             Self::RandomForestClassifier => "random_forest_classifier",
             Self::Kmeans => "kmeans",
@@ -65,7 +73,9 @@ impl ModelFamily {
             | Self::RandomForestQuantile
             | Self::LightgbmQuantile
             | Self::HgbQuantile
-            | Self::PytorchGnn => TaskType::Forecasting,
+            | Self::PytorchGnn
+            | Self::RidgeEtsEnsemble
+            | Self::SpatialSar => TaskType::Forecasting,
             Self::LogisticRegression | Self::RandomForestClassifier => TaskType::Classification,
             Self::Kmeans => TaskType::Clustering,
         }
@@ -73,6 +83,31 @@ impl ModelFamily {
 
     pub const fn is_baseline(self) -> bool {
         matches!(self, Self::Naive | Self::SeasonalNaive)
+    }
+
+    /// Indonesian display name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Naive => "Persistensi (naif)",
+            Self::SeasonalNaive => "Persistensi musiman pekanan",
+            Self::HoltWinters => "Holt-Winters",
+            Self::Sarimax => "SARIMAX",
+            Self::RidgeQuantile => "Ridge kuantil",
+            Self::RandomForestQuantile => "Random forest kuantil",
+            Self::LightgbmQuantile => "LightGBM kuantil",
+            Self::HgbQuantile => "GBDT kuantil (fitur eksogen)",
+            Self::PytorchGnn => "GNN",
+            Self::RidgeEtsEnsemble => "Ensembel ridge + Holt-Winters",
+            Self::SpatialSar => "Spasial SAR (atensi graf)",
+            Self::LogisticRegression => "Regresi logistik",
+            Self::RandomForestClassifier => "Random forest klasifikasi",
+            Self::Kmeans => "K-Means",
+        }
+    }
+
+    /// Parse a canonical key (`as_str`) back into a family.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.as_str() == key)
     }
 }
 
@@ -171,7 +206,7 @@ pub enum SourceStatus {
 }
 
 /// Policy factor groups for unified XAI attribution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum FactorGroup {
     #[serde(rename = "CUACA")]
     Weather,
@@ -187,6 +222,45 @@ pub enum FactorGroup {
     FieldPriceTrend,
     #[serde(rename = "KALENDER")]
     Calendar,
+    /// Own regency food balance (surplus/deficit) and cold-storage stock.
+    #[serde(rename = "NERACA")]
+    Balance,
+    /// Road disruptions in the regency and on its neighbour edges.
+    #[serde(rename = "LOGISTIK")]
+    Logistics,
+    /// Price changes and supply of neighbouring regencies.
+    #[serde(rename = "TETANGGA")]
+    Neighbours,
+    /// Validated field-team prices against the official level.
+    #[serde(rename = "LAPANGAN")]
+    FieldEntries,
+    /// Own price momentum, moving averages and volatility.
+    #[serde(rename = "TREN")]
+    Trend,
+    /// Official BPS macro indicators.
+    #[serde(rename = "MAKRO")]
+    Macro,
+}
+
+impl FactorGroup {
+    /// Contract key as written in JSON (`kelompok`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Weather => "CUACA",
+            Self::Supply => "PASOKAN",
+            Self::ConsumptionIncome => "KONSUMSI_PENDAPATAN",
+            Self::Labor => "TENAGA_KERJA",
+            Self::EconomicBalance => "NERACA_EKONOMI",
+            Self::FieldPriceTrend => "TREN_HARGA_LAPANGAN",
+            Self::Calendar => "KALENDER",
+            Self::Balance => "NERACA",
+            Self::Logistics => "LOGISTIK",
+            Self::Neighbours => "TETANGGA",
+            Self::FieldEntries => "LAPANGAN",
+            Self::Trend => "TREN",
+            Self::Macro => "MAKRO",
+        }
+    }
 }
 
 /// XAI contribution unit distinguishing forecast vs inflation probability attributions.
@@ -204,7 +278,17 @@ mod tests {
 
     #[test]
     fn model_family_serializes_with_canonical_python_keys() {
-        assert_eq!(ModelFamily::ALL.len(), 12);
+        assert_eq!(ModelFamily::ALL.len(), 14);
+        assert_eq!(
+            ModelFamily::from_key("spatial_sar"),
+            Some(ModelFamily::SpatialSar)
+        );
+        assert_eq!(ModelFamily::from_key("tidak_ada"), None);
+        assert_eq!(
+            serde_json::to_string(&FactorGroup::Neighbours).unwrap(),
+            "\"TETANGGA\""
+        );
+        assert_eq!(FactorGroup::Neighbours.as_str(), "TETANGGA");
         let json = serde_json::to_string(&ModelFamily::LightgbmQuantile).unwrap();
         assert_eq!(json, "\"lightgbm_quantile\"");
         let parsed: CycleStatus = serde_json::from_str("\"SEBAGIAN\"").unwrap();

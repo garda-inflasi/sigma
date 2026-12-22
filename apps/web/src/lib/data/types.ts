@@ -3,7 +3,8 @@ import type { IkonKomoditas } from "./reference";
 
 export type TipeHarga = "PRODUSEN" | "KONSUMEN";
 export type Kualitas = "PREMIUM" | "MEDIUM" | "ASALAN";
-export type StatusEntri = "DRAF" | "DIAJUKAN" | "DIVALIDASI" | "DIPUBLIKASI" | "DITOLAK";
+export type StatusEntri =
+  "DRAF" | "DIAJUKAN" | "DIVALIDASI" | "DIPUBLIKASI" | "DITOLAK";
 
 export interface EntriHarga {
   /** ID BIGINT dari API, string angka tak bermakna ("1024"); dipakai untuk tautan dan aksi massal. */
@@ -33,7 +34,15 @@ export interface EntriHarga {
 }
 
 /** Aksi yang menghasilkan satu versi isi entri harga (tabel entri_harga_versi). */
-export type AksiVersiHarga = "INPUT" | "AJUKAN" | "VALIDASI" | "PUBLIKASI" | "TOLAK" | "KEMBALIKAN" | "UBAH" | "MIGRASI";
+export type AksiVersiHarga =
+  | "INPUT"
+  | "AJUKAN"
+  | "VALIDASI"
+  | "PUBLIKASI"
+  | "TOLAK"
+  | "KEMBALIKAN"
+  | "UBAH"
+  | "MIGRASI";
 
 /** Satu versi isi entri harga: siapa, kapan, status dan harga saat itu, dan kolom yang berubah. */
 export interface VersiEntriHarga {
@@ -288,7 +297,8 @@ export interface SumberData {
   /** Waktu eksekusi terakhir; null bila sumber belum pernah dijalankan. */
   terakhir: string | null;
   /** NONAKTIF: sengaja tidak dijalankan (opsional, atau kuncinya belum diisi); alasannya di `keterangan`. */
-  status: "BELUM_AKTIF" | "SEHAT" | "TERTUNDA" | "GAGAL" | "DIJEDA" | "NONAKTIF";
+  status:
+    "BELUM_AKTIF" | "SEHAT" | "TERTUNDA" | "GAGAL" | "DIJEDA" | "NONAKTIF";
   /** Persen 0-100; null bila belum ada eksekusi untuk dihitung. */
   keberhasilan7h: number | null;
   latensiMs: number;
@@ -299,7 +309,14 @@ export interface SumberData {
   /** Tanggal data terbaru yang diterbitkan sumber (YYYY-MM-DD); null bila belum ada. */
   dataTerakhir?: string | null;
   /** Hasil crawl terakhir per dataset, dijumlahkan. */
-  crawl?: { dataset: number; segar: number; duplikat: number; dilewati: number; gagal: number; barisBaru: number };
+  crawl?: {
+    dataset: number;
+    segar: number;
+    duplikat: number;
+    dilewati: number;
+    gagal: number;
+    barisBaru: number;
+  };
 }
 
 /** Isi lapisan medallion dan mutu data (persen 0-100, null bila belum ada bahan untuk menghitung). */
@@ -316,13 +333,21 @@ export interface PipelineSumber {
     konsistensi: number | null;
   };
   /** Hasil crawl 7 hari terakhir per status (jumlah dataset-run) dan baris barunya. */
-  crawl7h?: { segar: number; duplikat: number; diteruskan: number; dilewati: number; gagal: number; barisBaru: number };
+  crawl7h?: {
+    segar: number;
+    duplikat: number;
+    diteruskan: number;
+    dilewati: number;
+    gagal: number;
+    barisBaru: number;
+  };
   /** Arsip Parquet di S3/R2. */
   arsip?: { dataset: number; terakhir: string | null };
   dataTerakhir?: string | null;
 }
 
-export type StatusEksekusi = "BERJALAN" | "SUKSES" | "SEBAGIAN" | "GAGAL" | "DILEWATI";
+export type StatusEksekusi =
+  "BERJALAN" | "SUKSES" | "SEBAGIAN" | "GAGAL" | "DILEWATI";
 
 /** Satu run ingestion sebuah sumber (riwayat eksekusi). */
 export interface EksekusiSumber {
@@ -474,7 +499,8 @@ export interface PolicyBrief {
   periode: string;
   judul: string;
   /** DIPROSES = draf sedang disusun di server; GAGAL = penyusunan gagal dan dapat diulang. */
-  status: "DIPROSES" | "GAGAL" | "DRAF" | "TELAAH" | "DISETUJUI" | "DIDISTRIBUSIKAN";
+  status:
+    "DIPROSES" | "GAGAL" | "DRAF" | "TELAAH" | "DISETUJUI" | "DIDISTRIBUSIKAN";
   disusunOleh: string;
   diperbarui: string;
   jumlahRekomendasi: number;
@@ -564,7 +590,12 @@ export interface RingkasanEksekutif {
   neraca: {
     periode: string;
     sumber: SumberAngka;
-    items: { komoditasKode: string; nama: string; produksi: number; kebutuhan: number }[];
+    items: {
+      komoditasKode: string;
+      nama: string;
+      produksi: number;
+      kebutuhan: number;
+    }[];
   } | null;
   fiskal: {
     sumber: SumberAngka;
@@ -578,6 +609,178 @@ export interface RingkasanEksekutif {
   ews: Record<Severity, number>;
   intervensi: Record<Siklus, { aktif: number; selesai: number }>;
   siklusDominan: Siklus;
+  /** Daerah yang harus segera diperbaiki, urut prioritas. Tidak ada pada API lama. */
+  prioritas?: PrioritasDaerah[];
+  /** Kondisi 23 kabupaten/kota untuk peta dewan pengarah. Tidak ada pada API lama. */
+  daerah?: DaerahEksekutif[];
+  /** Estimasi dampak paket pemerataan: kab/kota → provinsi → andil nasional. */
+  dampakAgregat?: DampakAgregat | null;
+  /** Ringkasan aliran redistribusi surplus → defisit. */
+  pemerataanRingkas?: PemerataanRingkas | null;
+}
+
+// ── Pemerataan inflasi antardaerah (analisis tetangga) ───────────────
+
+export type StatusNeracaDaerah = "SURPLUS" | "SEIMBANG" | "DEFISIT";
+/** Peran spasial kab/kota menurut Moran's I lokal dan neraca. */
+export type KategoriSpasial =
+  "EPICENTER" | "TERDAMPAK_RAMBATAN" | "PENYANGGA_SURPLUS" | "NETRAL";
+export type ModaAliran = "DARAT" | "LAUT" | "CAMPURAN";
+export type JenisLangkahPemerataan =
+  | "REDISTRIBUSI"
+  | "COLD_STORAGE"
+  | "OPERASI_PASAR"
+  | "SUBSIDI_ONGKOS"
+  | "MITIGASI";
+/** Asal angka inflasi daerah: resmi BPS (kota IHK) atau proksi dari harga pangan harian. */
+export type MetodeInflasiDaerah = "BPS_RESMI" | "PROKSI_HARGA_PANGAN";
+
+/** Satu aliran redistribusi dari kab/kota surplus ke kab/kota defisit. */
+export interface AliranPemerataan {
+  asalKode: string;
+  asalNama: string;
+  tujuanKode: string;
+  tujuanNama: string;
+  komoditasKode: string;
+  komoditasNama: string;
+  volumeTon: number;
+  jarakKm: number;
+  jamTempuh: number;
+  biayaRp: number;
+  moda: ModaAliran;
+  /** Kode kab/kota yang dilalui, dari asal sampai tujuan. */
+  jalur: string[];
+  /** Garis GeoJSON `[lng, lat]`; kosong bila geometri belum tersedia. */
+  koordinat: [number, number][];
+}
+
+export interface PrioritasDaerah {
+  prioritas: number;
+  kabupatenKode: string;
+  kabupatenNama: string;
+  komoditasKode: string;
+  komoditasNama: string;
+  tekananInflasiPct: number;
+  statusNeraca: StatusNeracaDaerah;
+  penyebabUtama: string;
+  aksiRekomendasi: string;
+  targetPenurunanInflasiPct: number | null;
+  estimasiBiayaIntervensi: number | null;
+}
+
+export interface DaerahEksekutif {
+  kode: string;
+  nama: string;
+  lat: number;
+  lng: number;
+  inflasiMtmPct: number | null;
+  inflasiYoyPct: number | null;
+  andilProvinsiPct: number | null;
+  statusNeraca: StatusNeracaDaerah;
+  surplusDefisitTon: number;
+  komoditasPemicu: string[];
+  penyebabRingkas: string[];
+  /** 0..100. */
+  skorRisiko: number;
+  kategoriSpasial: KategoriSpasial;
+  metode: MetodeInflasiDaerah;
+}
+
+export interface DampakAgregat {
+  penurunanInflasiKabPp: { kode: string; pp: number }[];
+  penurunanInflasiProvinsiPp: number;
+  andilNasionalBps: number;
+  asumsi: string[];
+}
+
+export interface PemerataanRingkas {
+  aliranTeratas: AliranPemerataan[];
+  totalVolumeTon: number;
+  totalBiayaRp: number;
+}
+
+export interface TetanggaPemerataan {
+  kode: string;
+  nama: string;
+  jenis: "DARAT" | "LAUT";
+  jamTempuh: number;
+  bobot: number;
+  statusNeraca: StatusNeracaDaerah;
+}
+
+export interface WilayahPemerataan {
+  kode: string;
+  nama: string;
+  lat: number;
+  lng: number;
+  tekananPct: number;
+  inflasiMtmPct: number | null;
+  inflasiYoyPct: number | null;
+  z: number;
+  lagZ: number;
+  moranILokal: number;
+  kategori: KategoriSpasial;
+  skorRambatan: number;
+  statusNeraca: StatusNeracaDaerah;
+  surplusDefisitTon: number;
+  komoditasPemicu: string[];
+  penyebab: { kelompok: string; ringkasan: string; bobot: number }[];
+  tetangga: TetanggaPemerataan[];
+}
+
+export interface LangkahPemerataan {
+  jenis: JenisLangkahPemerataan;
+  judul: string;
+  rincian: string;
+  volumeTon: number | null;
+  asalKode: string | null;
+  jamTempuh: number | null;
+  biayaRp: number | null;
+}
+
+export interface PaketPemerataan {
+  kabupatenKode: string;
+  kabupatenNama: string;
+  komoditasKode: string;
+  komoditasNama: string;
+  prioritas: number;
+  langkah: LangkahPemerataan[];
+  estimasi: { penurunanHargaPct: number; penurunanInflasiKabPp: number };
+}
+
+/** Input skenario simulasi pemerataan (semua opsional). */
+export interface SkenarioPemerataan {
+  komoditasKode?: string;
+  /** 0..1. */
+  efektivitas?: number;
+  maksJamTempuh?: number;
+  penyesuaian?: { kabupatenKode: string; ton: number }[];
+  gangguanTambahan?: string[];
+}
+
+export interface AnalisisPemerataan {
+  periode: string;
+  dibuatPada: string;
+  /** Keterangan metode per aspek (tekanan, bobot wilayah, bobot komoditas, elastisitas). */
+  metode: { kunci: string; nilai: string }[];
+  asumsi: string[];
+  moranGlobal: {
+    nilai: number;
+    z: number;
+    pKira: number;
+    interpretasi: string;
+  } | null;
+  wilayah: WilayahPemerataan[];
+  aliran: AliranPemerataan[];
+  paket: PaketPemerataan[];
+  dampak: {
+    perKabupaten: { kode: string; penurunanInflasiPp: number }[];
+    provinsiPp: number;
+    nasionalBps: number;
+    catatan: string;
+  };
+  /** Hanya pada hasil simulasi: input yang benar-benar dipakai server. */
+  skenario?: SkenarioPemerataan | null;
 }
 
 export interface FaktorXai {
@@ -594,7 +797,12 @@ export interface ProyeksiXai {
   perubahanPct: number | null;
   interval: [number, number] | null;
   hargaKini: number | null;
-  seri: { tanggal: string; aktual?: number; proyeksi?: number; rentang?: [number, number] }[];
+  seri: {
+    tanggal: string;
+    aktual?: number;
+    proyeksi?: number;
+    rentang?: [number, number];
+  }[];
   faktor: FaktorXai[];
   narasi: string;
   model: { nama: string; versi: string; mape: number | null; dilatih: string };

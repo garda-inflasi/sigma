@@ -92,7 +92,9 @@ describe("/prediksi dengan hasil training (mode Prod)", () => {
       /model seasonal_naive/,
     );
     // Permintaan lampiran ML membawa kabupaten; tanpa pilihan siklus tidak ada cycle_id (= final terbaru).
-    const mlReq = f.ke("GET", "/v1/prediksi/CBM-KRT").filter((r) => r.query.has("kabupaten"));
+    const mlReq = f
+      .ke("GET", "/v1/prediksi/CBM-KRT")
+      .filter((r) => r.query.has("kabupaten"));
     assert.ok(mlReq.length > 0);
     assert.equal(mlReq[0].query.get("kabupaten"), "1171");
     assert.equal(mlReq[0].query.get("cycle_id"), null);
@@ -139,7 +141,10 @@ describe("/prediksi dengan hasil training (mode Prod)", () => {
     const judul = await screen.findByText(LABEL_WILAYAH_TANPA_DATA);
     const panel = judul.closest("section")!;
     assert.doesNotMatch(panel.textContent ?? "", /Rp|P50|%/);
-    assert.match(panel.textContent ?? "", /Aceh Barat, Banda Aceh, Lhokseumawe/);
+    assert.match(
+      panel.textContent ?? "",
+      /Aceh Barat, Banda Aceh, Lhokseumawe/,
+    );
     assert.equal(
       f.ke("GET", "/v1/prediksi/CBM-KRT").at(-1)?.query.get("kabupaten"),
       "1101",
@@ -205,6 +210,125 @@ describe("PanelTekananMl (eksekutif)", () => {
     assert.match(
       document.body.textContent ?? "",
       /Tidak lolos uji kelayakan: ROC-AUC holdout 0.41 < 0.60/,
+    );
+  });
+});
+
+describe("/prediksi mode Prod dengan konteks baru di blok ML", () => {
+  const denganKonteks = (req: PermintaanFetch) => {
+    const dasar = PREDIKSI_DETAIL_C05 as unknown as {
+      forecast: { item: Record<string, unknown> } & Record<string, unknown>;
+    };
+    const kab = req.query.get("kabupaten") ?? "1171";
+    return denganMl({
+      ...dasar,
+      forecast: {
+        ...dasar.forecast,
+        kabupaten_kode: kab,
+        item: {
+          ...dasar.forecast.item,
+          kabupaten_kode: kab,
+          cutoff_data: "2026-11-23",
+          tanggal_data_terakhir: "2026-11-23",
+          umur_data_hari: 29,
+          data_basi: true,
+          model_terpilih: {
+            nama: "Persistensi musiman",
+            family: "seasonal_naive",
+            versi: "0.2.0 · C20261124T05Z",
+            mape_pct: 5.25,
+            proporsi_sumber: { crawler: 0.7, lapangan: 0.3 },
+            kandidat: [
+              {
+                family: "seasonal_naive",
+                nama: "seasonal_naive",
+                mape_pct: 5.25,
+                menang: true,
+              },
+              { family: "holt", nama: "Holt", mape_pct: 6.8, menang: false },
+            ],
+          },
+          seri_crawler: [
+            { tanggal: "2026-11-22", nilai: 73000, sumber: "PIHPS" },
+          ],
+          seri_lapangan: [
+            { tanggal: "2026-11-21", nilai: 72000, n: 4 },
+            { tanggal: "2026-11-23", nilai: 74000, n: 2 },
+          ],
+          kartu_kendala: [
+            {
+              kelompok: "LOGISTIK",
+              judul: "Jalur Takengon tertutup longsor",
+              arah: "NAIK",
+              kontribusi_pct: 1.8,
+              kontribusi_rp: 1300,
+              skor: 0.7,
+              sumber_bukti: ["Logistik"],
+              ringkasan: "Pasokan dari Bener Meriah tertahan.",
+              bukti: { ruas: "Bireuen–Takengon" },
+            },
+          ],
+          peringatan: [
+            {
+              kode: "DATA_BASI",
+              pesan: "Data terakhir 23 Nov 2026 (29 hari lalu).",
+            },
+          ],
+          kabupaten_tersedia: ["1107", "1171", "1174"],
+        },
+      },
+    });
+  };
+
+  it("lencana cutoff dan model, seri lapangan, kartu kendala, dan peringatan basi dari lampiran ML", async () => {
+    f.atur("GET /v1/prediksi/CBM-KRT", denganKonteks);
+    renderHalaman(<PrediksiPage />, { url: "/prediksi" });
+
+    const cutoff = await screen.findByRole("group", {
+      name: "Cutoff Data Terkini",
+    });
+    assert.match(cutoff.textContent ?? "", /23 Nov 2026.*29 hari lalu/);
+    const banner = screen.getByRole("alert", { name: "Peringatan proyeksi" });
+    assert.match(banner.textContent ?? "", /29 hari lalu/);
+    const model = screen.getByRole("group", { name: "Model Terbaik Aktif" });
+    assert.match(model.textContent ?? "", /Persistensi musiman.*MAPE 5,3%/);
+    assert.match(model.textContent ?? "", /Crawler 70%/);
+
+    const legenda = screen.getByRole("list", { name: "Legenda grafik" });
+    assert.match(legenda.textContent ?? "", /Data Crawler/);
+    assert.match(
+      legenda.textContent ?? "",
+      /Data Harga Lapangan \(Tim\) · 2 hari/,
+    );
+    assert.match(legenda.textContent ?? "", /Proyeksi P50/);
+
+    const kartu = screen.getByRole("list", { name: "Kartu kendala" });
+    assert.match(kartu.textContent ?? "", /Jalur Takengon tertutup longsor/);
+    assert.ok(within(kartu).getByText("Logistik"));
+  });
+
+  it("pemilih kab/kota di kepala halaman mengirim ?kabupaten= ke lampiran ML", async () => {
+    f.atur("GET /v1/prediksi/CBM-KRT", denganKonteks);
+    const { user } = renderHalaman(<PrediksiPage />, { url: "/prediksi" });
+    await screen.findByRole("group", { name: "Cutoff Data Terkini" });
+    // Hanya satu pemilih wilayah di halaman (kepala halaman), bukan dua.
+    assert.equal(
+      screen.getAllByRole("combobox", { name: "Pilih wilayah forecast" })
+        .length,
+      1,
+    );
+    await user.click(
+      screen.getByRole("combobox", { name: "Pilih wilayah forecast" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: /Lhokseumawe/ }),
+    );
+    await waitFor(() =>
+      assert.ok(
+        f
+          .ke("GET", "/v1/prediksi/CBM-KRT")
+          .some((r) => r.query.get("kabupaten") === "1174"),
+      ),
     );
   });
 });

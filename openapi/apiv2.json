@@ -661,6 +661,66 @@
         "x-timeout-secs": 10
       }
     },
+    "/v1/crawler/datasets": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar dataset & riwayat run crawler berarsip Parquet",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/crawler/datasets/{run_id}/preview": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Pratinjau isi Parquet Zone 1 satu run (terpaginasi, tersaring)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.lihat",
+        "x-timeout-secs": 30
+      }
+    },
     "/v1/dashboard/eksekutif": {
       "get": {
         "responses": {
@@ -685,7 +745,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Ringkasan eksekutif (inflasi, strategis, fiskal, neraca wilayah)",
+        "summary": "Ringkasan eksekutif (inflasi, strategis, fiskal, neraca wilayah, 23 kab/kota, prioritas dan dampak pemerataan)",
         "x-body-limit-bytes": 65536,
         "x-permission": "dashboard.eksekutif",
         "x-timeout-secs": 10
@@ -3476,6 +3536,66 @@
           }
         ],
         "summary": "Rencana distribusi surplus ke defisit berbiaya terendah; `simpan` butuh izin logistik.kelola",
+        "x-body-limit-bytes": 262144,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 20
+      }
+    },
+    "/v1/spasial/pemerataan-inflasi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Rambatan inflasi antar kab/kota (Moran's I global/lokal) dan paket pemerataan surplus → defisit dengan estimasi dampak kab/kota, provinsi, nasional",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "spasial.lihat",
+        "x-timeout-secs": 20
+      }
+    },
+    "/v1/spasial/pemerataan-inflasi/simulasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Simulasi pemerataan inflasi (efektivitas, batas jam, penyesuaian neraca, gangguan tambahan); tidak menyimpan apa pun",
         "x-body-limit-bytes": 262144,
         "x-permission": "spasial.lihat",
         "x-timeout-secs": 20

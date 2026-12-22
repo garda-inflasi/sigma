@@ -171,6 +171,45 @@ const ikonTitik = (jenis: TitikPeta["jenis"]) =>
     iconAnchor: [6, 6],
   });
 
+/**
+ * Mata panah di 70% ruas terakhir garis, diputar searah ruas itu. Sudut dihitung pada proyeksi zoom 0: Mercator
+ * konformal, jadi sudutnya sama di semua zoom dan panah tidak perlu digambar ulang saat peta diperbesar.
+ */
+function panahGaris(peta: L.Map, titik: L.LatLng[], warna: string, menonjol: boolean) {
+  const akhir = titik[titik.length - 1];
+  const sebelum =
+    [...titik].reverse().find((t) => !t.equals(akhir)) ?? titik[0];
+  const a = peta.project(sebelum, 0);
+  const b = peta.project(akhir, 0);
+  const sudut = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+  const posisi = L.latLng(
+    sebelum.lat + (akhir.lat - sebelum.lat) * 0.7,
+    sebelum.lng + (akhir.lng - sebelum.lng) * 0.7,
+  );
+  const ukuran = menonjol ? 16 : 12;
+  // Sudut dan warna berasal dari kode (angka & konstanta GAYA_GARIS), bukan dari teks API.
+  return L.marker(posisi, {
+    icon: L.divIcon({
+      className: "garda-pin-wadah",
+      html: `<svg width="${ukuran}" height="${ukuran}" viewBox="0 0 16 16" aria-hidden="true" style="transform:rotate(${sudut}deg);opacity:${menonjol ? 1 : 0.6}"><path d="M3 2.5 L14 8 L3 13.5 L5.5 8 Z" fill="${warna}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
+      iconSize: [ukuran, ukuran],
+      iconAnchor: [ukuran / 2, ukuran / 2],
+    }),
+    interactive: false,
+    keyboard: false,
+  });
+}
+
+/**
+ * Garis aliran pemerataan: putus-putus yang bergerak dari asal ke tujuan (dash 10+8 = 18). Hanya `stroke-dashoffset`
+ * yang dianimasikan; berhenti bila pengguna meminta gerak dikurangi.
+ */
+const CSS_GARIS_ALIRAN = `
+@keyframes garda-aliran-geser { to { stroke-dashoffset: -18; } }
+.garda-garis-aliran { animation: garda-aliran-geser 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .garda-garis-aliran { animation: none; } }
+`;
+
 const IKON_CARI = () =>
   L.divIcon({
     className: "garda-pin-wadah",
@@ -611,11 +650,13 @@ export default function PetaLeaflet({
       }
       const garis = L.polyline(titik, {
         color: gaya.warna,
-        weight: menonjol ? gaya.tebal : 3,
+        weight: menonjol ? (g.tebal ?? gaya.tebal) : 3,
         opacity: menonjol ? 0.95 : 0.55,
         dashArray: gaya.putus,
+        className: gaya.kelas,
       }).addTo(grup);
       garis.getElement()?.setAttribute("data-garis", g.jenis);
+      if (gaya.panah) panahGaris(peta, titik, gaya.warna, menonjol).addTo(grup);
       garis.bindTooltip(() => kartuBaris(g.keterangan), {
         sticky: true,
         className: "garda-peta-tooltip",
@@ -705,10 +746,13 @@ export default function PetaLeaflet({
   }, [peta, titikCari]);
 
   return (
-    <div
-      ref={pasangPeta}
-      data-testid="peta-leaflet"
-      className="garda-peta size-full"
-    />
+    <>
+      <style>{CSS_GARIS_ALIRAN}</style>
+      <div
+        ref={pasangPeta}
+        data-testid="peta-leaflet"
+        className="garda-peta size-full"
+      />
+    </>
   );
 }

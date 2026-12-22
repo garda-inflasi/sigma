@@ -30,6 +30,7 @@ import type {
 } from "@/lib/api/ml";
 import { teksPersen } from "@/lib/api/prediksi";
 import { useCan } from "@/lib/auth/session-context";
+import { cn } from "@/lib/utils";
 import { KABUPATEN } from "@/lib/data/reference";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import { GLOSARIUM } from "@/lib/glosarium";
@@ -52,6 +53,7 @@ import {
   useMlAktif,
   useSiklusMlTerpilih,
 } from "@/lib/query/ml-hooks";
+import { BannerPeringatan } from "./konteks-proyeksi";
 import { AksiTindakLanjut } from "./panel-proyeksi";
 
 /** Kabupaten bawaan forecast (sama dengan bawaan `GET /v1/prediksi`). */
@@ -113,8 +115,13 @@ export function usePrediksiMl(
 
 /** Kabupaten yang punya forecast pada siklus pilihan (dari blok detail, atau ringkasan bila detail kosong). */
 export function wilayahTersediaMl(ml: PrediksiMl): string[] {
+  const f = ml.forecast;
+  const dariItem =
+    f.jenis === "tampil" ? f.blok.item?.konteks?.kabupatenTersedia : undefined;
+  if (dariItem?.length) return dariItem;
   for (const k of [ml.forecast, ml.ringkas]) {
-    if ((k.jenis === "tampil" || k.jenis === "kosong") && k.blok) return k.blok.wilayahTersedia;
+    if ((k.jenis === "tampil" || k.jenis === "kosong") && k.blok)
+      return k.blok.wilayahTersedia;
   }
   return [];
 }
@@ -193,22 +200,27 @@ export function itemRingkasanMl(
   ];
 }
 
-/** Pemilih kabupaten forecast; kabupaten tanpa forecast tetap bisa dipilih dan diberi tanda. */
+/** Pemilih kabupaten/kota (23 wilayah Aceh); wilayah tanpa proyeksi tetap bisa dipilih dan diberi tanda. */
 export function PilihWilayahMl({
   value,
   onChange,
   tersedia,
+  className,
 }: {
   value: string;
   onChange: (kode: string) => void;
   tersedia: readonly string[];
+  className?: string;
 }) {
   const ada = new Set(tersedia);
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
         aria-label="Pilih wilayah forecast"
-        className="h-8 w-full text-[13px] sm:w-48 md:text-[13px]"
+        className={cn(
+          "h-8 w-full text-[13px] sm:w-48 md:text-[13px]",
+          className,
+        )}
       >
         <SelectValue />
       </SelectTrigger>
@@ -218,7 +230,7 @@ export function PilihWilayahMl({
             {k.nama}
             {ada.size > 0 && !ada.has(k.kode) && (
               <span className="text-[11px] text-muted-foreground">
-                tanpa forecast
+                (belum ada proyeksi)
               </span>
             )}
           </SelectItem>
@@ -238,6 +250,7 @@ export function TabProyeksiMl({
   bukaKomoditas,
   bukaModel,
   pilihKomoditas,
+  tanpaPilihWilayah,
 }: {
   ml: PrediksiMl;
   kode: string;
@@ -248,19 +261,25 @@ export function TabProyeksiMl({
   bukaModel?: () => void;
   /** Kontrol komoditas tambahan di kepala panel (halaman yang tidak punya pemilih komoditas sendiri). */
   pilihKomoditas?: ReactNode;
+  /** Halaman sudah punya pemilih kabupaten/kota sendiri di kepala halaman. */
+  tanpaPilihWilayah?: boolean;
 }) {
   const f = ml.forecast;
   const tersedia = wilayahTersediaMl(ml);
   const pilihWilayah = (
     <>
       {pilihKomoditas}
-      <PilihWilayahMl
-        value={kabupaten}
-        onChange={onKabupaten}
-        tersedia={tersedia}
-      />
+      {!tanpaPilihWilayah && (
+        <PilihWilayahMl
+          value={kabupaten}
+          onChange={onKabupaten}
+          tersedia={tersedia}
+        />
+      )}
     </>
   );
+  const peringatan =
+    f.jenis === "tampil" ? f.blok.item?.konteks?.peringatan : undefined;
   const wilayah = namaWilayahMl(kabupaten);
   const items = itemRingkasanMl(ml, { bukaKomoditas, bukaModel });
 
@@ -269,6 +288,7 @@ export function TabProyeksiMl({
       {f.jenis === "siklus" && (
         <PeringatanSiklusMl pesan={f.pesan} className="shrink-0" />
       )}
+      <BannerPeringatan peringatan={peringatan} />
       <RingkasanKeputusan
         items={items}
         label="Ringkasan proyeksi hasil training"

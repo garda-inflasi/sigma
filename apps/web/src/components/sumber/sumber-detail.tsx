@@ -1,8 +1,12 @@
 "use client";
 
-import { Loader2, Play } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Loader2, Play, Table2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  DatasetViewerDialog,
+  type TargetDataset,
+} from "@/components/crawler/dataset-viewer/dataset-viewer-dialog";
 import { EmptyState } from "@/components/garda/empty-state";
 import {
   InspectorRingkasan,
@@ -136,14 +140,39 @@ function BarisEksekusi({ e }: { e: EksekusiSumber }) {
   );
 }
 
-/** Hasil terakhir satu dataset crawler dan arsip Parquet-nya. */
-function BarisDataset({ d }: { d: DatasetCrawl }) {
+/** Hasil terakhir satu dataset crawler dan arsip Parquet-nya; `onLihat` membuka isinya di dataset viewer. */
+function BarisDataset({
+  d,
+  onLihat,
+}: {
+  d: DatasetCrawl;
+  onLihat?: () => void;
+}) {
   const s = STATUS_DATASET[d.status];
   return (
     <li className="space-y-1 rounded-lg border border-border bg-card p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <code className="num break-all">{d.nama}</code>
-        <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+        <div className="flex items-center gap-1.5">
+          <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+          {onLihat && (
+            <button
+              type="button"
+              onClick={onLihat}
+              disabled={!d.arsipLokasi}
+              aria-label={`Lihat Dataset ${d.nama}`}
+              title={
+                d.arsipLokasi
+                  ? "Buka isi Parquet run terbaru dataset ini"
+                  : "Belum ada run yang menyimpan Parquet untuk dataset ini"
+              }
+              className="inline-flex h-[22px] items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Table2 className="size-3" aria-hidden />
+              Lihat Dataset
+            </button>
+          )}
+        </div>
       </div>
       <p className="num text-muted-foreground">
         {d.dataTerakhir
@@ -185,6 +214,8 @@ export function SumberDetail({
   const { data: segar, isError: detailGagal } = useSumberDetail(id);
   const info = segar ?? sumber;
   const bolehKelola = useCan("sumber.kelola");
+  const bolehLihatData = useCan("sumber.lihat");
+  const [viewer, setViewer] = useState<TargetDataset | null>(null);
   const { data: riwayat, isLoading } = useSumberEksekusi(id);
   const { data: sampel } = useSumberSampel(id);
   const jalankan = useSumberJalankan();
@@ -311,7 +342,15 @@ export function SumberDetail({
                 >
                   <ul className="scrollbar-thin max-h-80 space-y-2 overflow-y-auto">
                     {segar.dataset.map((d) => (
-                      <BarisDataset key={`${d.sumber}:${d.nama}`} d={d} />
+                      <BarisDataset
+                        key={`${d.sumber}:${d.nama}`}
+                        d={d}
+                        onLihat={
+                          bolehLihatData
+                            ? () => setViewer({ sumber: d.sumber, dataset: d.nama })
+                            : undefined
+                        }
+                      />
                     ))}
                   </ul>
                 </InspectorSection>
@@ -399,6 +438,13 @@ export function SumberDetail({
               </SheetFooter>
             )}
           </>
+        )}
+        {bolehLihatData && (
+          <DatasetViewerDialog
+            open={viewer !== null}
+            onOpenChange={(o) => !o && setViewer(null)}
+            awal={viewer}
+          />
         )}
       </SheetContent>
     </Sheet>

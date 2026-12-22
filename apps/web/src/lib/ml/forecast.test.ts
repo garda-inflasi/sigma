@@ -10,6 +10,7 @@ import {
   barisDariForecast,
   hariIniWib,
   perubahanPersen,
+  seriGrafikGabungan,
   ringkasForecastPerWilayah,
   seriGrafikForecast,
 } from "./forecast";
@@ -116,5 +117,48 @@ describe("olahan forecast", () => {
     assert.equal(akhiranSatuan("Rp/kg"), "/kg");
     assert.equal(akhiranSatuan("persen"), " persen");
     assert.equal(hariIniWib(new Date("2026-11-24T17:30:00Z")), "2026-11-25");
+  });
+});
+
+describe("seriGrafikGabungan", () => {
+  it("merata-rata crawler per hari, menaruh lapangan, jangkar cutoff, dan proyeksi sesudah cutoff", () => {
+    const seri = seriGrafikGabungan({
+      aktual: [{ tanggal: "2026-12-18", nilai: 39000 }],
+      crawler: [
+        { tanggal: "2026-12-20", nilai: 40000, sumber: "PIHPS" },
+        { tanggal: "2026-12-20", nilai: 41000, sumber: "SRC-BI" },
+        { tanggal: "2026-12-21", nilai: 0, sumber: "PIHPS" },
+      ],
+      lapangan: [{ tanggal: "2026-12-19", nilai: 40200, n: 3 }],
+      proyeksi: [
+        { tanggal: "2026-12-21", nilai: 99999, bawah: null, atas: null },
+        { tanggal: "2026-12-22", nilai: 41100, bawah: 40000, atas: 42000 },
+        { tanggal: "2026-12-23", nilai: 41200, bawah: 43000, atas: 40000 },
+      ],
+      jangkar: { tanggal: "2026-12-21", nilai: 41000 },
+    });
+    assert.deepEqual(
+      seri.map(({ ts: _, ...t }) => t),
+      [
+        { tanggal: "2026-12-19", lapangan: 40200, lapanganN: 3 },
+        { tanggal: "2026-12-20", crawler: 40500 },
+        { tanggal: "2026-12-21", proyeksi: 41000, rentang: [41000, 41000] },
+        { tanggal: "2026-12-22", proyeksi: 41100, rentang: [40000, 42000] },
+        { tanggal: "2026-12-23", proyeksi: 41200 },
+      ],
+    );
+  });
+
+  it("riwayat lama dipakai bila tidak ada seri crawler maupun lapangan", () => {
+    const seri = seriGrafikGabungan({
+      aktual: [
+        { tanggal: "2026-12-18", nilai: 39000 },
+        { tanggal: "2026-12-19", nilai: null },
+      ],
+    });
+    assert.deepEqual(
+      seri.map((t) => [t.tanggal, t.aktual]),
+      [["2026-12-18", 39000]],
+    );
   });
 });

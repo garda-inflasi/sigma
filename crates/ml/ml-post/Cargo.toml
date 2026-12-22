@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 ml-domain = { path = "../ml-domain" }
+ml-models = { path = "../ml-models" }
 serde.workspace = true

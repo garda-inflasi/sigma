@@ -6,6 +6,7 @@ pub mod audit_ops;
 pub mod audit_tx;
 pub mod brief_ops;
 pub mod cold_storage_ops;
+pub mod crawler_dataset_ops;
 pub mod auth_ops;
 pub mod dashboard_ops;
 pub mod domain;
@@ -23,6 +24,7 @@ pub mod ops_17_21;
 pub mod ops_ingestion_medallion;
 pub mod ops_secondary;
 pub mod ml_terbit_ops;
+pub mod pemerataan_ops;
 pub mod prediksi_ops;
 mod rujukan;
 pub mod rute_ops;
@@ -39,6 +41,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 pub use audit_ops::{AuditIntegrityReport, AuditListQuery, verify_audit_chain_live};
 pub use brief_ops::DrafBrief;
 pub use cold_storage_ops::{AksiLot, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas};
+pub use crawler_dataset_ops::{GrupDataset, PgCrawlerDatasetOps, RunDataset, SaringRunDataset};
 pub use audit_tx::{AuditWriteEvent, attach_impersonation_metadata, record_audit_tx};
 pub use auth_ops::{PgAuthOps, RefreshRotationResult};
 pub use dashboard_ops::Wilayah;
@@ -66,7 +69,8 @@ pub use worker_ops::{
     run_goose_migrations,
 };
 pub use g1::{
-    AturanSiklusRow, EksekutifResponse, FiskalBlock, InflasiBlock, InstrumenItem,
+    AturanSiklusRow, DaerahEksekutif, DampakAgregat, EksekutifResponse, FiskalBlock, InflasiBlock, InstrumenItem,
+    PemerataanRingkas, PenurunanKab, PrioritasEksekutif,
     IntervensiHitung, KabupatenRow, KomoditasRow, KpiIndikatorRow, KpiNilaiRow,
     KpiTargetRow, NeracaBlock, NeracaItem, PasarRow,
     PenyumbangItem, PgG1Repo, SasaranBlock, SiklusAktifResponse, TitikSeriItem,

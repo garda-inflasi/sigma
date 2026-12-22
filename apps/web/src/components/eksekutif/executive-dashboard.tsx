@@ -1,6 +1,12 @@
 "use client";
 
-import { BrainCircuit, Download, LayoutDashboard, Scale } from "lucide-react";
+import {
+  BrainCircuit,
+  Download,
+  LayoutDashboard,
+  Map as IkonPeta,
+  Scale,
+} from "lucide-react";
 import { useState } from "react";
 import {
   HalamanPas,
@@ -46,14 +52,26 @@ import { FiscalSpace } from "./fiscal-space";
 import { FoodBalance } from "./food-balance";
 import { InflationHero } from "./inflation-hero";
 import { PanelTekananMl } from "./tekanan-ml";
+import { PrioritasPerbaikan } from "./prioritas-perbaikan";
+import { RingkasanDewan } from "./ringkasan-dewan";
+import { formatPersenBertanda } from "@/lib/peta/pemerataan";
 import { XaiPanel } from "./xai-panel";
 
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
 
-type TabEksekutif = "ringkasan" | "proyeksi" | "neraca";
+type TabEksekutif = "ringkasan" | "daerah" | "proyeksi" | "neraca";
 
-const TAB_PENUH: readonly TabEksekutif[] = ["ringkasan", "proyeksi", "neraca"];
-const TAB_TANPA_PROYEKSI: readonly TabEksekutif[] = ["ringkasan", "neraca"];
+const TAB_PENUH: readonly TabEksekutif[] = [
+  "ringkasan",
+  "daerah",
+  "proyeksi",
+  "neraca",
+];
+const TAB_TANPA_PROYEKSI: readonly TabEksekutif[] = [
+  "ringkasan",
+  "daerah",
+  "neraca",
+];
 
 /** Panel kosong: blok yang datanya belum ada, bukan galat. */
 function Kosong({ judul, pesan }: { judul: string; pesan: string }) {
@@ -99,7 +117,13 @@ function itemKeputusan(
     lihatFiskal,
     lihatEws,
     bukaNeraca,
-  }: { lihatFiskal: boolean; lihatEws: boolean; bukaNeraca: () => void },
+    bukaDaerah,
+  }: {
+    lihatFiskal: boolean;
+    lihatEws: boolean;
+    bukaNeraca: () => void;
+    bukaDaerah?: () => void;
+  },
 ): ItemRingkas[] {
   const inf = d?.inflasi;
   const dalam =
@@ -178,6 +202,18 @@ function itemKeputusan(
     },
   ];
 
+  const utama = d?.prioritas?.[0];
+  if (utama) {
+    items.push({
+      label: "Prioritas perbaikan",
+      nilai: utama.kabupatenNama,
+      keterangan: `${utama.komoditasNama}, tekanan ${formatPersenBertanda(utama.tekananInflasiPct)}`,
+      tone: "defisit",
+      arti: "Kab/kota dengan tekanan inflasi dan risiko tertinggi; buka untuk penyebab dan rekomendasi.",
+      onClick: bukaDaerah,
+    });
+  }
+
   if (lihatFiskal && d?.fiskal) {
     const f = d.fiskal;
     items.push({
@@ -197,6 +233,8 @@ export function ExecutiveDashboard() {
   const lingkunganData = useUi((s) => s.lingkunganData);
   const mlInfo = useUi((s) => s.mlInfo);
   const [kode, setKode] = useState("CBM-KRT");
+  // Kab/kota yang dipilih dari daftar prioritas di tab Ringkasan, untuk dibuka di tab Daerah.
+  const [kabAwal, setKabAwal] = useState<string>();
   const lihatFiskal = useCan("fiskal.lihat");
   const lihatPrediksi = useCan("prediksi.lihat");
   const lihatBrief = useCan("brief.lihat");
@@ -225,6 +263,7 @@ export function ExecutiveDashboard() {
 
   const daftarTab: ViewTab<TabEksekutif>[] = [
     { value: "ringkasan", label: "Ringkasan", icon: <LayoutDashboard /> },
+    { value: "daerah", label: "Daerah", icon: <IkonPeta /> },
     ...(lihatPrediksi
       ? [
           {
@@ -309,6 +348,7 @@ export function ExecutiveDashboard() {
               lihatFiskal,
               lihatEws,
               bukaNeraca: () => setTab("neraca"),
+              bukaDaerah: () => setTab("daerah"),
             })}
           />
           <IsiPas kolom="lg:grid-cols-12">
@@ -333,6 +373,17 @@ export function ExecutiveDashboard() {
               {lihatBrief && <LatestBrief />}
             </div>
             <div className="scrollbar-thin flex min-w-0 flex-col gap-2.5 lg:col-span-4 lg:max-h-full lg:min-h-0 lg:overflow-y-auto">
+              {data?.prioritas && data.prioritas.length > 0 && (
+                <PrioritasPerbaikan
+                  prioritas={data.prioritas}
+                  batas={3}
+                  onPilih={(k) => {
+                    setKabAwal(k);
+                    setTab("daerah");
+                  }}
+                  onLihatSemua={() => setTab("daerah")}
+                />
+              )}
               {data && <EwsSummary data={data.ews} />}
               {data && (
                 <InterventionSummary
@@ -346,6 +397,12 @@ export function ExecutiveDashboard() {
             </div>
           </IsiPas>
         </>
+      )}
+
+      {tab === "daerah" && (
+        <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <RingkasanDewan data={data} isLoading={isLoading} awal={kabAwal} />
+        </div>
       )}
 
       {tab === "proyeksi" && lihatPrediksi && proyeksiMl.aktif && (

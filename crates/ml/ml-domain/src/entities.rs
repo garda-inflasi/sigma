@@ -8,9 +8,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::enums::{
-    ContributionUnit, CycleStatus, FactorGroup, ModelFamily, SeverityLevel, SourceStatus,
-};
+use crate::enums::{ContributionUnit, CycleStatus, FactorGroup, ModelFamily, SeverityLevel, SourceStatus};
 
 /// Regularized daily price series for a single commodity x regency pair.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +113,28 @@ pub struct ForecastResult {
     /// Most recent observations, oldest first; absent in archives written before this field existed.
     #[serde(default)]
     pub history: Vec<ObservedPrice>,
+    /// Daily path, model choice and evidence; empty in archives written before this field existed.
+    #[serde(default)]
+    pub detail: ForecastDetail,
+}
+
+/// Per-series output beyond the three published horizons (`ml_forecast_series` columns of migration 000147).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ForecastDetail {
+    /// Last day with a real observation; horizon day 1 is the next day.
+    pub cutoff_data: Option<NaiveDate>,
+    /// Daily quantiles for horizon days 1..=30.
+    pub path: Vec<QuantilePoint>,
+    /// `FUSI` (official and field), `RESMI` (official only) or `ENTRI` (field only).
+    pub sumber_harga: String,
+    /// Champion and challengers with their out-of-sample scores.
+    pub model_terpilih: Value,
+    /// Observed prices of the last 90 days per origin.
+    pub seri_sumber: Value,
+    /// Evidence cards explaining the projected move.
+    pub kartu_kendala: Value,
+    /// Quality notes, `[{kode, pesan}]`.
+    pub peringatan: Value,
 }
 
 /// K-Means vulnerability cluster profile per regency.

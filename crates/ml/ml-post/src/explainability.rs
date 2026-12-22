@@ -48,7 +48,18 @@ fn group_label(group: FactorGroup) -> &'static str {
         FactorGroup::EconomicBalance => "Neraca ekonomi",
         FactorGroup::FieldPriceTrend => "Tren harga lapangan",
         FactorGroup::Calendar => "Kalender & hari besar",
+        FactorGroup::Balance => "Neraca pangan & stok",
+        FactorGroup::Logistics => "Logistik & gangguan jalan",
+        FactorGroup::Neighbours => "Rambatan wilayah tetangga",
+        FactorGroup::FieldEntries => "Harga lapangan",
+        FactorGroup::Trend => "Tren harga",
+        FactorGroup::Macro => "Makro BPS",
     }
+}
+
+/// Indonesian label of a factor group.
+pub fn factor_group_label(group: FactorGroup) -> &'static str {
+    group_label(group)
 }
 
 /// Aggregate signed feature contributions into ordered policy factor groups.

@@ -43,7 +43,8 @@ import { mockEwsDetail, mockEwsRiwayat } from "./ews-mock";
 import { mockSumberDetail } from "./sumber-mock";
 import { toTugasDetail, toTugasLapangan, type TugasDetail, type TugasDetailResponse, type TugasLapanganResponse } from "./lapangan";
 import { mockTugasDetail } from "./lapangan-mock";
-import { toRingkasanEksekutif, type RingkasanEksekutifResponse } from "./eksekutif";
+import { toRingkasanEksekutif, toTambahanEksekutif, type RingkasanEksekutifResponse } from "./eksekutif";
+import { mockTambahanEksekutif } from "./pemerataan-mock";
 import { kpiMock, kpiRiwayatMock, toKpiIndikator, toKpiRiwayat, type KpiIndikator, type KpiResponse as KpiIndikatorResponse, type KpiRiwayat, type KpiRiwayatResponse } from "./kpi";
 import {
   cocokRujukanAlert, toBatalPushBody, toEwsAlert, toEwsAturan, toEwsDetail, toEwsRiwayat, toPreferensiBody, toPreferensiView, toUbahAturanBody,
@@ -65,7 +66,7 @@ import { mockBriefDetail } from "./brief-mock";
 import {
   toBarisModel, toBarisProyeksi, toHasilSimulasi, toProyeksiXai,
   type AksiModel, type AksiModelResult, type BarisModel, type BarisProyeksi, type EvaluasiResponse, type HasilSimulasi, type ModelResponse,
-  type ProyeksiResponse, type RingkasanResponse, type SegarkanResponse, type SimulasiInput, type SimulasiResponse, type StatusMl,
+  type ProyeksiResponse, type ProyeksiXaiLengkap, type RingkasanResponse, type SegarkanResponse, type SimulasiInput, type SimulasiResponse, type StatusMl,
 } from "./prediksi";
 import { mockBarisModel, mockBarisProyeksi, mockSimulasi } from "./prediksi-mock";
 import { penggunaApi, type KatalogAkses, type PenggunaDetail } from "./pengguna";
@@ -181,7 +182,7 @@ export const api = {
   eksekutif: {
     ringkasan: async (): Promise<RingkasanEksekutif> => {
       if (MODE_MOCK) {
-        return mockDelay(() => (isProd() ? ringkasanEksekutifKosong() : m.mockEksekutif()));
+        return mockDelay(() => (isProd() ? ringkasanEksekutifKosong() : { ...m.mockEksekutif(), ...toTambahanEksekutif(mockTambahanEksekutif()) }));
       }
       if (isProd()) {
         const { data, ml } = await apiFetchEnvelope<RingkasanEksekutifResponse>("/v1/dashboard/eksekutif");
@@ -189,31 +190,34 @@ export const api = {
       }
       return apiFetch<RingkasanEksekutifResponse>("/v1/dashboard/eksekutif").then(toRingkasanEksekutif);
     },
-    xai: async (kode: string): Promise<ProyeksiXai> => {
+    /** Proyeksi + XAI satu komoditas; `kabupaten` (4 digit) memilih kab/kota, tanpa itu server memakai 1171. */
+    xai: async (kode: string, kabupaten?: string): Promise<ProyeksiXaiLengkap> => {
       if (MODE_MOCK) {
         if (isProd()) {
           throw new ApiError(404, "Belum ada hasil training ML pada mode mock.");
         }
         return mockDelay(() => m.mockXai(kode));
       }
+      const kab = kabupaten ? `?kabupaten=${encodeURIComponent(kabupaten)}` : "";
       if (isProd()) {
-        const { ml } = await apiFetchEnvelope<ProyeksiResponse>(`/v1/prediksi/${encodeURIComponent(kode)}`);
-        return toProyeksiXaiProd(kode, ml);
+        const { data, ml } = await apiFetchEnvelope<ProyeksiResponse>(`/v1/prediksi/${encodeURIComponent(kode)}${kab}`);
+        return toProyeksiXaiProd(kode, ml, data);
       }
-      return apiFetch<ProyeksiResponse>(`/v1/prediksi/${encodeURIComponent(kode)}`).then(toProyeksiXai);
+      return apiFetch<ProyeksiResponse>(`/v1/prediksi/${encodeURIComponent(kode)}${kab}`).then(toProyeksiXai);
     },
   },
   prediksi: {
-    /** Proyeksi 14 hari seluruh komoditas (Kota Banda Aceh). */
-    ringkasan: async (): Promise<BarisProyeksi[]> => {
+    /** Proyeksi 14 hari seluruh komoditas di satu kab/kota (bawaan server: Kota Banda Aceh). */
+    ringkasan: async (kabupaten?: string): Promise<BarisProyeksi[]> => {
       if (MODE_MOCK) {
         return mockDelay(() => (isProd() ? [] : mockBarisProyeksi()));
       }
+      const path = kabupaten ? `/v1/prediksi?kabupaten=${encodeURIComponent(kabupaten)}` : "/v1/prediksi";
       if (isProd()) {
-        const { ml } = await apiFetchEnvelope<RingkasanResponse[]>("/v1/prediksi");
+        const { ml } = await apiFetchEnvelope<RingkasanResponse[]>(path);
         return toBarisProyeksiProd(ml);
       }
-      return apiFetch<RingkasanResponse[]>("/v1/prediksi").then((rows) => rows.map(toBarisProyeksi));
+      return apiFetch<RingkasanResponse[]>(path).then((rows) => rows.map(toBarisProyeksi));
     },
     /** Registri model seluruh komoditas. */
     model: async (): Promise<BarisModel[]> => {
@@ -259,7 +263,13 @@ export const api = {
         ? mockDelay(() => mockSimulasi(input), 200, 400)
         : apiFetch<SimulasiResponse>("/v1/prediksi/simulasi", {
             method: "POST",
-            body: JSON.stringify({ komoditas_kode: input.komoditasKode, hujan_pct: input.hujanPct, pasokan_pct: input.pasokanPct, subsidi_pct: input.subsidiPct }),
+            body: JSON.stringify({
+              komoditas_kode: input.komoditasKode,
+              ...(input.kabupatenKode ? { kabupaten_kode: input.kabupatenKode } : {}),
+              hujan_pct: input.hujanPct,
+              pasokan_pct: input.pasokanPct,
+              subsidi_pct: input.subsidiPct,
+            }),
           }).then(toHasilSimulasi),
   },
   spasial: {

@@ -5,6 +5,7 @@
 pub mod auth;
 pub mod cold_storage;
 pub mod core;
+pub mod crawler_dataset;
 pub mod dashboard;
 pub mod eksekutif;
 pub mod ews;
@@ -40,6 +41,7 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     impersonation::register_policies(table)?;
     master::register_policies(table)?;
     sumber_data::register_policies(table)?;
+    crawler_dataset::register_policies(table)?;
     harga::register_policies(table)?;
     lapangan::register_policies(table)?;
     dashboard::register_policies(table)?;
@@ -63,6 +65,7 @@ pub fn build_api_router() -> Router {
         .merge(impersonation::routes())
         .merge(master::routes())
         .merge(sumber_data::routes())
+        .merge(crawler_dataset::routes())
         .merge(harga::routes())
         .merge(lapangan::routes())
         .merge(dashboard::routes())

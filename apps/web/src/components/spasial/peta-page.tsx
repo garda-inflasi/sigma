@@ -2,6 +2,7 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  ArrowLeftRight,
   ArrowRight,
   Download,
   Map as IkonPeta,
@@ -35,6 +36,7 @@ import { KalkulatorJarakPanel } from "./kalkulator-jarak";
 import type { GangguanPeta } from "@/components/map/region-map-leaflet";
 import { NeracaPanel } from "./neraca-panel";
 import { OptimasiPanel } from "./optimasi-panel";
+import { PemerataanPanel } from "./pemerataan-panel";
 import { PanelStatusWilayahMl } from "./status-wilayah-ml";
 import { ZOOM_GEOMETRI, type Rute } from "@/lib/api/spasial";
 import { useCan } from "@/lib/auth/session-context";
@@ -60,7 +62,14 @@ import {
 } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
 
-const TAB = ["peta", "neraca", "rute", "optimasi", "kandidat"] as const;
+const TAB = [
+  "peta",
+  "neraca",
+  "rute",
+  "optimasi",
+  "pemerataan",
+  "kandidat",
+] as const;
 const PARAM_CS = {};
 
 const KETERANGAN_STATUS: Record<StatusWilayah, string> = {
@@ -275,6 +284,11 @@ export function PetaPage() {
               },
               { value: "optimasi", label: "Optimasi", icon: <Sparkles /> },
               {
+                value: "pemerataan",
+                label: "Pemerataan",
+                icon: <ArrowLeftRight />,
+              },
+              {
                 value: "kandidat",
                 label: "Lokasi baru",
                 icon: <Warehouse />,
@@ -421,6 +435,10 @@ export function PetaPage() {
         <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <OptimasiPanel markers={markers ?? []} geometri={geometri} />
         </div>
+      )}
+
+      {tab === "pemerataan" && (
+        <PemerataanPanel geometri={geometri} markersCadangan={markers} />
       )}
 
       {tab === "rute" && (

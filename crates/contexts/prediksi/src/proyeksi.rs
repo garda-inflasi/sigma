@@ -5,6 +5,10 @@ use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::kesegaran::{
+    Asal, KonteksProyeksi, RingkasModel, model_terpilih_bawaan, rapikan_jalur, tanggal_id,
+};
+
 /// Projections produced by a published ML cycle, as opposed to a registry model (`MODEL`) or seed data (`DEMO`).
 pub const SUMBER_SIKLUS: &str = "SIKLUS_ML";
 pub const KABUPATEN_BAWAAN: &str = "1171";
@@ -58,6 +62,8 @@ pub struct BahanProyeksi {
     pub sumber: String,
     /// Sentence appended to the narration, for example why the baseline was kept.
     pub catatan: Option<String>,
+    /// Age, winning model, observed series, evidence cards and quality notes; see `lengkapi`.
+    pub konteks: KonteksProyeksi,
 }
 
 /// Change against the base price in percent with one decimal; `None` without a usable base.
@@ -89,6 +95,38 @@ impl BahanProyeksi {
         self.jalur.last()
     }
 
+    pub fn asal(&self) -> Asal {
+        Asal::dari_sumber(&self.sumber)
+    }
+
+    /// Last real observation: the one the source named, else the base day of the projection.
+    pub fn cutoff(&self) -> Option<NaiveDate> {
+        self.konteks.cutoff_data.or(self.tanggal_dasar)
+    }
+
+    /// Make the projection safe to show on `hari_ini` (WIB): only valid points after the cutoff, and the age,
+    /// cards and notes derived from it.
+    pub fn lengkapi(&mut self, hari_ini: NaiveDate) {
+        let cutoff = self.cutoff();
+        self.konteks.cutoff_data = cutoff;
+        let mut peringatan = rapikan_jalur(&mut self.jalur, cutoff);
+        self.konteks.peringatan.append(&mut peringatan);
+        let asal = self.asal();
+        self.konteks.lengkapi(asal, hari_ini, &self.faktor, self.harga_dasar);
+        if self.konteks.model_terpilih.is_none() {
+            let ringkas = RingkasModel {
+                nama: self.model_nama.clone(),
+                versi: self.model_versi.clone(),
+                mape: self.mape,
+                horizon_hari: self.tujuan().map(|t| t.horizon_hari),
+                dilatih_pada: Some(self.dilatih.to_string()),
+                cutoff_data: cutoff,
+                ..RingkasModel::default()
+            };
+            self.konteks.model_terpilih = Some(model_terpilih_bawaan(&ringkas, asal));
+        }
+    }
+
     /// One row of the commodity table; `None` when there is no projected point at all.
     pub fn ringkasan(&self) -> Option<Value> {
         let t = self.tujuan()?;
@@ -108,6 +146,12 @@ impl BahanProyeksi {
             "mape": self.mape,
             "sumber": self.sumber,
         }))
+        .map(|mut v| {
+            if let Some(m) = v.as_object_mut() {
+                m.extend(self.konteks.json_ringkas());
+            }
+            v
+        })
     }
 
     /// Detail with chart points, factors, narration and suggested actions.
@@ -137,6 +181,26 @@ impl BahanProyeksi {
             "rekomendasi": self.rekomendasi(pct),
             "sumber": self.sumber,
         }))
+        .map(|mut v| {
+            if let Some(m) = v.as_object_mut() {
+                m.extend(self.konteks.json_lengkap());
+                m.insert("jalur_proyeksi".into(), self.jalur_json());
+            }
+            v
+        })
+    }
+
+    /// Projected points only, nearest first.
+    fn jalur_json(&self) -> Value {
+        self.jalur
+            .iter()
+            .map(|t| {
+                json!({
+                    "horizon_hari": t.horizon_hari, "tanggal": t.tanggal, "nilai": rupiah(t.nilai),
+                    "bawah": t.bawah.map(rupiah), "atas": t.atas.map(rupiah),
+                })
+            })
+            .collect()
     }
 
     fn seri(&self) -> Vec<Value> {
@@ -198,6 +262,11 @@ impl BahanProyeksi {
         if let Some(catatan) = &self.catatan {
             teks.push(' ');
             teks.push_str(catatan);
+        }
+        if let (Some(cutoff), Some(umur)) = (self.konteks.cutoff_data, self.konteks.umur_data_hari)
+            && self.konteks.data_basi()
+        {
+            teks.push_str(&format!(" Perhatian: data terakhir {} ({umur} hari lalu).", tanggal_id(cutoff)));
         }
         teks
     }
@@ -272,6 +341,7 @@ mod tests {
             dilatih: hari(10),
             sumber: "MODEL".into(),
             catatan: None,
+            konteks: KonteksProyeksi::default(),
         }
     }
 
@@ -309,6 +379,52 @@ mod tests {
         assert!(d["narasi"].as_str().unwrap().contains("diproyeksi Rp53.000 dalam 14 hari"));
         assert_eq!(d["seri"].as_array().map(Vec::len), Some(4));
         assert!(BahanProyeksi { jalur: vec![], ..b }.ringkasan().is_none());
+    }
+
+    #[test]
+    fn a_completed_projection_carries_its_age_series_and_projected_points_only() {
+        let mut b = bahan(Some(50_000.0));
+        b.konteks.seri_lapangan =
+            vec![crate::kesegaran::TitikLapangan { tanggal: hari(9), nilai: 49_500, n: 2 }];
+        // A point on the cutoff day is not a projection.
+        b.jalur.insert(
+            0,
+            TitikProyeksi { horizon_hari: 0, tanggal: hari(10), nilai: 50_000.0, bawah: None, atas: None },
+        );
+        b.lengkapi(hari(22));
+        let d = b.detail().unwrap();
+        assert_eq!(
+            (&d["cutoff_data"], &d["umur_data_hari"], &d["data_basi"]),
+            (&json!("2026-12-10"), &json!(12), &json!(true))
+        );
+        assert_eq!(d["peringatan"][0]["kode"], "DATA_BASI");
+        assert_eq!(d["jalur_proyeksi"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            d["jalur_proyeksi"][0],
+            json!({ "horizon_hari": 7, "tanggal": "2026-12-17", "nilai": 52_000, "bawah": null, "atas": null })
+        );
+        assert!(
+            d["narasi"].as_str().unwrap().ends_with("Perhatian: data terakhir 10 Des 2026 (12 hari lalu).")
+        );
+        assert_eq!(
+            (&d["kartu_kendala"][0]["kelompok"], &d["kartu_kendala"][0]["kontribusi_rp"]),
+            (&json!("TREN"), &json!(3000.0))
+        );
+        assert_eq!((&d["seri_lapangan"][0]["n"], &d["seri_crawler"]), (&json!(2), &json!([])));
+        assert_eq!(
+            (&d["model_terpilih"]["nama"], &d["model_terpilih"]["sumber"]),
+            (&json!("Holt"), &json!("MODEL"))
+        );
+        assert_eq!(d["model_terpilih"]["cutoff_data"], "2026-12-10");
+        let r = b.ringkasan().unwrap();
+        assert!(r.get("seri_crawler").is_none() && r.get("jalur_proyeksi").is_none());
+        assert_eq!((&r["data_basi"], &r["kabupaten_tersedia"]), (&json!(true), &json!([])));
+
+        let mut segar = bahan(Some(50_000.0));
+        segar.lengkapi(hari(12));
+        let d = segar.detail().unwrap();
+        assert_eq!((&d["data_basi"], &d["peringatan"]), (&json!(false), &json!([])));
+        assert!(d["narasi"].as_str().unwrap().ends_with("(kemiringan terkini)."));
     }
 
     #[test]

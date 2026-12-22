@@ -3,11 +3,76 @@
  * Endpoint: GET /v1/dashboard/eksekutif.
  */
 
-import type { RingkasanEksekutif, SumberAngka } from "@/lib/data/types";
+import type {
+  DaerahEksekutif,
+  PrioritasDaerah,
+  RingkasanEksekutif,
+  SumberAngka,
+} from "@/lib/data/types";
 import type { Severity, Siklus } from "@/lib/design/tokens";
 import { formatTanggal } from "@/lib/format";
+import {
+  toAliranPemerataan,
+  toKategoriSpasial,
+  toStatusNeraca,
+  type AliranResponse,
+} from "./pemerataan";
 
-export interface RingkasanEksekutifResponse {
+/** Satu daerah prioritas dewan pengarah (field baru, opsional pada API lama). */
+export interface PrioritasResponse {
+  prioritas: number;
+  kabupaten_kode: string;
+  kabupaten_nama: string;
+  komoditas_kode: string;
+  komoditas_nama: string;
+  tekanan_inflasi_pct: number;
+  status_neraca: string;
+  penyebab_utama: string;
+  aksi_rekomendasi: string;
+  target_penurunan_inflasi_pct: number | null;
+  estimasi_biaya_intervensi: number | null;
+}
+
+/** Kondisi satu kab/kota untuk peta 23 kab/kota. */
+export interface DaerahResponse {
+  kabupaten_kode: string;
+  kabupaten_nama: string;
+  lat: number;
+  lng: number;
+  inflasi_mtm_pct: number | null;
+  inflasi_yoy_pct?: number | null;
+  andil_provinsi_pct?: number | null;
+  status_neraca: string;
+  surplus_defisit_ton: number;
+  komoditas_pemicu?: string[];
+  penyebab_ringkas?: string[];
+  skor_risiko: number;
+  kategori_spasial: string;
+  metode: string;
+}
+
+export interface DampakAgregatResponse {
+  penurunan_inflasi_kab_pp?: { kode: string; pp: number }[];
+  penurunan_inflasi_provinsi_pp: number;
+  andil_nasional_bps: number;
+  asumsi?: string[];
+}
+
+export interface PemerataanRingkasResponse {
+  aliran_teratas?: AliranResponse[];
+  total_volume_ton: number;
+  total_biaya_rp: number;
+}
+
+/** Field ringkasan dewan pengarah; semuanya aditif dan boleh tidak dikirim. */
+export interface TambahanEksekutifResponse {
+  prioritas?: PrioritasResponse[] | null;
+  daerah?: DaerahResponse[] | null;
+  dampak_agregat?: DampakAgregatResponse | null;
+  pemerataan_ringkas?: PemerataanRingkasResponse | null;
+}
+
+export interface RingkasanEksekutifResponse extends TambahanEksekutifResponse {
   demo: boolean;
   inflasi: {
     periode: string;
@@ -64,10 +129,96 @@ function toSumber(sumber: string): SumberAngka {
     : "DEMO";
 }
 
+const angka = (v: unknown, cadangan = 0): number =>
+  typeof v === "number" && Number.isFinite(v) ? v : cadangan;
+const angkaAtauNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+const teks = (v: unknown): string => (typeof v === "string" ? v : "");
+const daftarTeks = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+function toPrioritas(p: PrioritasResponse): PrioritasDaerah {
+  return {
+    prioritas: angka(p.prioritas),
+    kabupatenKode: teks(p.kabupaten_kode),
+    kabupatenNama: teks(p.kabupaten_nama) || teks(p.kabupaten_kode),
+    komoditasKode: teks(p.komoditas_kode),
+    komoditasNama: teks(p.komoditas_nama) || teks(p.komoditas_kode),
+    tekananInflasiPct: angka(p.tekanan_inflasi_pct),
+    statusNeraca: toStatusNeraca(p.status_neraca),
+    penyebabUtama: teks(p.penyebab_utama),
+    aksiRekomendasi: teks(p.aksi_rekomendasi),
+    targetPenurunanInflasiPct: angkaAtauNull(p.target_penurunan_inflasi_pct),
+    estimasiBiayaIntervensi: angkaAtauNull(p.estimasi_biaya_intervensi),
+  };
+}
+
+function toDaerah(d: DaerahResponse): DaerahEksekutif {
+  return {
+    kode: teks(d.kabupaten_kode),
+    nama: teks(d.kabupaten_nama) || teks(d.kabupaten_kode),
+    lat: angka(d.lat),
+    lng: angka(d.lng),
+    inflasiMtmPct: angkaAtauNull(d.inflasi_mtm_pct),
+    inflasiYoyPct: angkaAtauNull(d.inflasi_yoy_pct),
+    andilProvinsiPct: angkaAtauNull(d.andil_provinsi_pct),
+    statusNeraca: toStatusNeraca(d.status_neraca),
+    surplusDefisitTon: angka(d.surplus_defisit_ton),
+    komoditasPemicu: daftarTeks(d.komoditas_pemicu),
+    penyebabRingkas: daftarTeks(d.penyebab_ringkas),
+    skorRisiko: Math.min(100, Math.max(0, angka(d.skor_risiko))),
+    kategoriSpasial: toKategoriSpasial(d.kategori_spasial),
+    // Metode tak dikenal tidak boleh tampil sebagai angka resmi BPS.
+    metode: d.metode === "BPS_RESMI" ? "BPS_RESMI" : "PROKSI_HARGA_PANGAN",
+  };
+}
+
+/**
+ * Field ringkasan dewan pengarah (prioritas, 23 daerah, dampak agregat, aliran teratas). Field yang tidak dikirim API
+ * tidak muncul di hasil, sehingga UI dapat membedakan "API lama" dari "belum ada data".
+ */
+export function toTambahanEksekutif(
+  r: TambahanEksekutifResponse,
+): Pick<
+  RingkasanEksekutif,
+  "prioritas" | "daerah" | "dampakAgregat" | "pemerataanRingkas"
+> {
+  const hasil: Pick<
+    RingkasanEksekutif,
+    "prioritas" | "daerah" | "dampakAgregat" | "pemerataanRingkas"
+  > = {};
+  if (Array.isArray(r.prioritas))
+    hasil.prioritas = r.prioritas
+      .map(toPrioritas)
+      .sort((a, b) => a.prioritas - b.prioritas);
+  if (Array.isArray(r.daerah)) hasil.daerah = r.daerah.map(toDaerah);
+  if (r.dampak_agregat !== undefined)
+    hasil.dampakAgregat = r.dampak_agregat && {
+      penurunanInflasiKabPp: (
+        r.dampak_agregat.penurunan_inflasi_kab_pp ?? []
+      ).map((d) => ({ kode: teks(d.kode), pp: angka(d.pp) })),
+      penurunanInflasiProvinsiPp: angka(
+        r.dampak_agregat.penurunan_inflasi_provinsi_pp,
+      ),
+      andilNasionalBps: angka(r.dampak_agregat.andil_nasional_bps),
+      asumsi: daftarTeks(r.dampak_agregat.asumsi),
+    };
+  if (r.pemerataan_ringkas !== undefined)
+    hasil.pemerataanRingkas = r.pemerataan_ringkas && {
+      aliranTeratas: (r.pemerataan_ringkas.aliran_teratas ?? []).map(
+        toAliranPemerataan,
+      ),
+      totalVolumeTon: angka(r.pemerataan_ringkas.total_volume_ton),
+      totalBiayaRp: angka(r.pemerataan_ringkas.total_biaya_rp),
+    };
+  return hasil;
+}
+
 export function toRingkasanEksekutif(
   r: RingkasanEksekutifResponse,
 ): RingkasanEksekutif {
   return {
+    ...toTambahanEksekutif(r),
     demo: r.demo,
     inflasi: r.inflasi && {
       periode: tanggalLokal(r.inflasi.periode),

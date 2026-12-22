@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use http::{HeaderValue, Method, StatusCode, header};
 use http_core::{ApiError, DataEnv, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
+use kernel::validation::{validate_bounded_int, validate_komoditas_kode, validate_wilayah_kode};
 use kernel::{KernelError, Principal};
 use postgres_primary::PgPrediksiOps;
 use postgres_primary::prediksi_ops::AksiModel;
@@ -137,22 +138,20 @@ struct ProyeksiQuery {
 }
 
 impl ProyeksiQuery {
-    fn baca(&self) -> Result<(&str, i32), &'static str> {
+    fn baca(&self) -> Result<(String, i32), KernelError> {
         lingkup(self.kabupaten.as_deref(), self.horizon)
     }
 }
 
-/// Regency and horizon with their defaults (Banda Aceh, 14 days).
-fn lingkup(kabupaten: Option<&str>, horizon: Option<i32>) -> Result<(&str, i32), &'static str> {
+/// Regency and horizon with their defaults (Banda Aceh, 14 days). A regency is a 4-digit BPS code.
+fn lingkup(kabupaten: Option<&str>, horizon: Option<i32>) -> Result<(String, i32), KernelError> {
     let kab = kabupaten.map(str::trim).filter(|k| !k.is_empty()).unwrap_or(KABUPATEN_BAWAAN);
+    let kab = validate_wilayah_kode(kab)?;
     if kab.len() != 4 || !kab.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("kode kabupaten harus 4 digit");
+        return Err(KernelError::Validation("kode kabupaten harus 4 digit".into()));
     }
-    let horizon = horizon.unwrap_or(HORIZON_BAWAAN);
-    if !(1..=365).contains(&horizon) {
-        return Err("horizon harus 1-365 hari");
-    }
-    Ok((kab, horizon))
+    let horizon = validate_bounded_int("horizon", i64::from(horizon.unwrap_or(HORIZON_BAWAAN)), 1, 365)?;
+    Ok((kab, i32::try_from(horizon).unwrap_or(HORIZON_BAWAAN)))
 }
 
 async fn list_prediksi(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> Response {
@@ -161,9 +160,9 @@ async fn list_prediksi(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> 
     };
     let (kab, horizon) = match q.baca() {
         Ok(v) => v,
-        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+        Err(e) => return galat(e),
     };
-    ops.daftar(kab, horizon, tanpa_demo(&env)).await.map_or_else(galat, ok)
+    ops.daftar(&kab, horizon, tanpa_demo(&env)).await.map_or_else(galat, ok)
 }
 
 async fn list_registri(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> Response {
@@ -172,9 +171,9 @@ async fn list_registri(deps: Deps, env: Env, Query(q): Query<ProyeksiQuery>) -> 
     };
     let kab = match q.baca() {
         Ok((kab, _)) => kab,
-        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+        Err(e) => return galat(e),
     };
-    ops.model(None, kab, tanpa_demo(&env)).await.map_or_else(galat, ok)
+    ops.model(None, &kab, tanpa_demo(&env)).await.map_or_else(galat, ok)
 }
 
 async fn list_promosi(deps: Deps, Path(id): Path<String>) -> Response {
@@ -210,12 +209,12 @@ async fn get_prediksi_detail(
     let Some(ops) = ops(&deps) else {
         return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    let (kab, horizon) = match q.baca() {
-        Ok(v) => v,
-        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    let (kom, kab, horizon) = match validate_komoditas_kode(&kode).and_then(|k| Ok((k, q.baca()?))) {
+        Ok((kom, (kab, horizon))) => (kom, kab, horizon),
+        Err(e) => return galat(e),
     };
     let prod = tanpa_demo(&env);
-    match ops.detail(&kode, kab, horizon, prod).await {
+    match ops.detail(&kom, &kab, horizon, prod).await {
         Ok(Some(data)) => ok(data),
         // The production view reads the attached `ml` block, which explains by itself why nothing is available.
         Ok(None) if prod => ok(json!({})),
@@ -234,15 +233,16 @@ async fn export_prediksi(
     let Some(ops) = ops(&deps) else {
         return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
     };
-    let (kab, horizon) = match q.baca() {
-        Ok(v) => v,
-        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+    let (kom, kab, horizon) = match validate_komoditas_kode(&kode).and_then(|k| Ok((k, q.baca()?))) {
+        Ok((kom, (kab, horizon))) => (kom, kab, horizon),
+        Err(e) => return galat(e),
     };
     let aktor = principal.as_ref().map(|Extension(p)| p);
-    match ops.ekspor(&kode, kab, horizon, tanpa_demo(&env), aktor).await {
+    match ops.ekspor(&kom, &kab, horizon, tanpa_demo(&env), aktor).await {
         Ok(Some(csv)) => {
             // Only a code that matched a stored projection reaches this point, but the header must stay valid.
-            let aman: String = kode.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
+            let aman: String =
+                kom.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
             let mut resp = csv.into_response();
             let headers = resp.headers_mut();
             headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
@@ -302,15 +302,20 @@ async fn simulasi_handler(
     };
     let (kab, horizon) = match lingkup(body.kabupaten_kode.as_deref(), body.horizon_hari) {
         Ok(v) => v,
-        Err(m) => return tolak(ProblemCode::ValidationFailed, m),
+        Err(e) => return galat(e),
     };
     let input = match body.input() {
         Ok(i) => i,
         Err(m) => return tolak(ProblemCode::ValidationFailed, m),
     };
-    let dasar = match ops.dasar_simulasi(kom, kab, horizon, tanpa_demo(&env)).await {
+    let dasar = match ops.dasar_simulasi(kom, &kab, horizon, tanpa_demo(&env)).await {
         Ok(Some(d)) => d,
-        Ok(None) => return tolak(ProblemCode::NotFound, "Proyeksi model produksi tidak ditemukan untuk skenario ini"),
+        Ok(None) => {
+            return tolak(
+                ProblemCode::NotFound,
+                "Proyeksi model produksi tidak ditemukan untuk skenario ini",
+            );
+        }
         Err(e) => return galat(e),
     };
     let hasil = match simulate_scenario(&dasar, input) {
@@ -363,7 +368,9 @@ async fn bulk_registri(
     let aksi = match body.action.trim().to_ascii_lowercase().as_str() {
         "promosi" => AksiModel::Promosi,
         "arsip" => AksiModel::Arsip,
-        _ => return tolak(ProblemCode::ValidationFailed, "Aksi tidak valid; gunakan promosi atau arsip"),
+        _ => {
+            return tolak(ProblemCode::ValidationFailed, "Aksi tidak valid; gunakan promosi atau arsip");
+        }
     };
     if body.ids.is_empty() || body.ids.len() > MAKS_MODEL_PER_AKSI {
         return tolak(ProblemCode::ValidationFailed, format!("ids harus berisi 1-{MAKS_MODEL_PER_AKSI} model"));
@@ -398,7 +405,9 @@ fn ops_dan_ml(deps: &Deps) -> Result<(PgPrediksiOps, &MlServiceClient), Response
     let client = deps.as_ref().and_then(|Extension(d)| d.ml_client.as_deref());
     match (ops(deps), client) {
         (Some(ops), Some(client)) => Ok((ops, client)),
-        (_, None) => Err(tolak(ProblemCode::ServiceUnavailable, "Layanan ML (ML_SERVICE_URL) belum dikonfigurasi")),
+        (_, None) => {
+            Err(tolak(ProblemCode::ServiceUnavailable, "Layanan ML (ML_SERVICE_URL) belum dikonfigurasi"))
+        }
         (None, _) => Err(tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG)),
     }
 }
@@ -588,9 +597,12 @@ mod tests {
 
     #[test]
     fn scope_defaults_to_banda_aceh_and_two_weeks() {
-        assert_eq!(lingkup(None, None), Ok(("1171", 14)));
-        assert_eq!(lingkup(Some("1174"), Some(7)), Ok(("1174", 7)));
-        assert!(lingkup(Some("11"), None).is_err() && lingkup(Some("11a1"), None).is_err());
-        assert!(lingkup(None, Some(0)).is_err());
+        assert_eq!(lingkup(None, None), Ok(("1171".into(), 14)));
+        assert_eq!(lingkup(Some(" 1174 "), Some(7)), Ok(("1174".into(), 7)));
+        for buruk in ["11", "11a1", "11/1", "1171;", "../1", "1171\u{202e}"] {
+            assert!(matches!(lingkup(Some(buruk), None), Err(KernelError::Validation(_))), "{buruk}");
+        }
+        assert!(lingkup(None, Some(0)).is_err() && lingkup(None, Some(366)).is_err());
+        assert!(validate_komoditas_kode("CBM-KRT").is_ok() && validate_komoditas_kode("<script>").is_err());
     }
 }

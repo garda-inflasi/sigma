@@ -47,6 +47,13 @@ import {
 } from "@/lib/ml/label";
 import { ease } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils";
+import {
+  DaftarKartuKendala,
+  GrafikGabungan,
+  LencanaCutoff,
+  LencanaModelTerbaik,
+} from "@/components/prediksi/konteks-proyeksi";
+import { seriGrafikGabungan } from "@/lib/ml/forecast";
 import { CatatanBelumAndal, LabelTargetMl } from "./siklus-ml";
 
 const fmtPct = (v: number | null | undefined, signed = true) =>
@@ -65,6 +72,59 @@ export function GrafikForecastMl({
   const seri = useMemo(() => seriGrafikForecast(item), [item]);
   const t14 = titikHorizon(item.kurva, 14) ?? item.kurva[0];
   const naik = (t14?.perubahanP50Pct ?? 0) >= 0;
+  const k = item.konteks;
+  // API baru: lapisan Data Crawler, Data Harga Lapangan (Tim), dan Proyeksi P50 dengan pita P10–P90 dalam satu grafik.
+  const gabungan = useMemo(() => {
+    if (!k) return null;
+    const cutoff = k.cutoffData ?? item.tanggalTerakhir;
+    return seriGrafikGabungan({
+      aktual: item.riwayat,
+      crawler: k.seriCrawler,
+      lapangan: k.seriLapangan,
+      proyeksi: item.kurva.map((t) => ({
+        tanggal: t.tanggal,
+        nilai: t.p50,
+        bawah: t.p10,
+        atas: t.p90,
+      })),
+      jangkar:
+        cutoff && item.hargaTerakhir !== null
+          ? { tanggal: cutoff, nilai: item.hargaTerakhir }
+          : null,
+    });
+  }, [k, item]);
+  if (gabungan)
+    return (
+      <GrafikGabungan
+        seri={gabungan}
+        cutoffData={k?.cutoffData ?? item.tanggalTerakhir}
+        naik={naik}
+        satuan={akhiranSatuan(item.satuan)}
+        labelProyeksi="Proyeksi P50"
+        className={className}
+      />
+    );
+  return (
+    <GrafikForecastLama
+      item={item}
+      seri={seri}
+      naik={naik}
+      className={className}
+    />
+  );
+}
+
+function GrafikForecastLama({
+  item,
+  seri,
+  naik,
+  className,
+}: {
+  item: ForecastDetailMl;
+  seri: ReturnType<typeof seriGrafikForecast>;
+  naik: boolean;
+  className?: string;
+}) {
   const warna = naik ? garda.status.defisit.base : garda.status.surplus.base;
   const jangkar = item.tanggalTerakhir
     ? Date.parse(`${item.tanggalTerakhir}T00:00:00Z`)
@@ -336,6 +396,7 @@ export function PanelForecastMl({
   const pct = t14?.perubahanP50Pct ?? null;
   const naik = (pct ?? 0) >= 0;
   const satuan = akhiranSatuan(item.satuan);
+  const k = item.konteks;
   return (
     <PanelPas
       judul={`Proyeksi harga ${nama}`}
@@ -345,6 +406,24 @@ export function PanelForecastMl({
       aria-busy={memuatUlang || undefined}
       isiClassName="flex flex-col gap-2 lg:overflow-hidden"
     >
+      {k && (
+        <div className="flex shrink-0 flex-wrap items-start gap-x-3 gap-y-1.5">
+          <LencanaCutoff
+            cutoffData={k.cutoffData ?? item.tanggalTerakhir}
+            umurDataHari={k.umurDataHari}
+            dataBasi={k.dataBasi}
+            peringatan={k.peringatan}
+          />
+          <LencanaModelTerbaik
+            model={k.modelTerpilih}
+            cadangan={{
+              nama: labelModelForecast(item.model),
+              versi: null,
+              mape: item.metrik.mape,
+            }}
+          />
+        </div>
+      )}
       <div className="shrink-0">
         <p className="font-display text-display-sm leading-snug font-semibold text-navy-900 dark:text-white">
           {pct === null ? (
@@ -376,7 +455,10 @@ export function PanelForecastMl({
             {satuan} ({tanggalBisnis(item.tanggalTerakhir)})
           </span>
           {item.model.adalahBaseline && (
-            <StatusBadge tone="netral" className="h-auto min-h-5 py-0.5 text-[11px] whitespace-normal">
+            <StatusBadge
+              tone="netral"
+              className="h-auto min-h-5 py-0.5 text-[11px] whitespace-normal"
+            >
               <Istilah kunci="persistensi">{LABEL_PERSISTENSI}</Istilah>
             </StatusBadge>
           )}
@@ -575,6 +657,12 @@ export function PanelPenjelasanMl({
             Dievaluasi pada {m.evaluasi.replaceAll("_", " ")}, bukan jaminan
             akurasi ke depan.
           </p>
+        )}
+        {item.konteks && item.konteks.kartuKendala.length > 0 && (
+          <DaftarKartuKendala
+            kartu={item.konteks.kartuKendala}
+            className="border-t border-border pt-3"
+          />
         )}
         <div className="border-t border-border pt-3">
           {item.penjelasan ? (

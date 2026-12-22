@@ -4,10 +4,15 @@
 //! Only finished, live, non-synthetic cycles are visible here. Commodity codes are translated to the codes of the
 //! master table (`prediksi::komoditas`), so one code means one product on every screen.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use kernel::KernelError;
+use prediksi::kesegaran::{
+    Asal, FALLBACK_BASELINE, KonteksProyeksi, Peringatan, RingkasModel, SERI_SUMBER_HARI, TitikCrawler,
+    TitikLapangan, kartu_dari_json, model_terpilih_bawaan, model_terpilih_dari_json, peringatan_dari_json,
+    seri_dari_baris, seri_dari_json,
+};
 use prediksi::komoditas::{kode_siklus, kode_tampilan, nama_di_luar_master};
 use prediksi::proyeksi::{BahanProyeksi, Faktor, HargaHarian, SUMBER_SIKLUS, TitikProyeksi};
 use serde::Deserialize;
@@ -89,6 +94,17 @@ pub struct ForecastTerbit {
     pub psi: Option<f64>,
     pub riwayat: Vec<HargaHarian>,
     pub kurva: Vec<TitikKurva>,
+    /// Columns written since migration 000147; empty for older cycles.
+    #[serde(default)]
+    pub cutoff_data: Option<NaiveDate>,
+    #[serde(default)]
+    pub model_terpilih: Value,
+    #[serde(default)]
+    pub seri_sumber: Value,
+    #[serde(default)]
+    pub kartu_kendala: Value,
+    #[serde(default)]
+    pub peringatan: Value,
 }
 
 /// Name of the published model as shown to users.
@@ -98,6 +114,11 @@ pub fn label_model(nama: &str) -> &str {
         "seasonal_naive" => "Baseline musiman",
         "holt" => "Holt",
         "holt_winters" => "Holt-Winters",
+        "sarimax" => "SARIMAX",
+        "hgb_quantile" => "GBDT kuantil (fitur eksogen)",
+        "ridge_quantile" => "Ridge kuantil",
+        "ridge_ets_ensemble" => "Ensembel ridge + Holt-Winters",
+        "spatial_sar" => "Spasial SAR (atensi graf)",
         lain => lain,
     }
 }
@@ -125,6 +146,57 @@ impl ForecastTerbit {
                 "Harga terakhir dipertahankan: riwayat belum cukup untuk menguji model lain.".into()
             }
         })
+    }
+
+    /// Last real observation of the series: the cutoff the worker named, else its last price day.
+    pub fn cutoff(&self) -> Option<NaiveDate> {
+        self.cutoff_data.or(self.tanggal_terakhir)
+    }
+
+    /// Winning model as the worker described it, or what an older cycle knows about it.
+    pub fn model_terpilih(&self, siklus: &SiklusMl) -> Value {
+        model_terpilih_dari_json(&self.model_terpilih, Asal::SiklusMl).unwrap_or_else(|| {
+            let kandidat = match (self.is_baseline(), self.mape_baseline) {
+                (false, Some(mape)) => {
+                    vec![("naive".to_string(), label_model("naive").to_string(), Some(mape))]
+                }
+                _ => Vec::new(),
+            };
+            let ringkas = RingkasModel {
+                nama: label_model(&self.model_nama).into(),
+                family: Some(self.model_nama.clone()),
+                versi: self.versi(siklus),
+                mape: self.mape,
+                rmse: self.rmse,
+                horizon_hari: self.kurva.iter().map(|t| t.horizon).max(),
+                dilatih_pada: Some(siklus.cycle_timestamp.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                cutoff_data: self.cutoff(),
+                kandidat,
+                metode_seleksi: self.mape.map(|_| "uji mundur siklus ML".to_string()),
+            };
+            model_terpilih_bawaan(&ringkas, Asal::SiklusMl)
+        })
+    }
+
+    /// Context of the series before `lengkapi`: cutoff, model, observed prices, cards and the worker's notes.
+    pub fn konteks(&self, siklus: &SiklusMl) -> KonteksProyeksi {
+        let (seri_crawler, seri_lapangan) = seri_dari_json(&self.seri_sumber);
+        let mut peringatan = peringatan_dari_json(&self.peringatan);
+        if self.is_fallback && !peringatan.iter().any(|p| p.kode == FALLBACK_BASELINE) {
+            peringatan.push(Peringatan::baru(
+                FALLBACK_BASELINE,
+                "Model cadangan dipakai: harga terakhir dipertahankan karena belum ada model yang lebih akurat.",
+            ));
+        }
+        KonteksProyeksi {
+            cutoff_data: self.cutoff(),
+            model_terpilih: Some(self.model_terpilih(siklus)),
+            seri_crawler,
+            seri_lapangan,
+            kartu_kendala: kartu_dari_json(&self.kartu_kendala),
+            peringatan,
+            ..KonteksProyeksi::default()
+        }
     }
 
     /// Projection up to `horizon` days; `None` when that horizon was not published.
@@ -159,8 +231,23 @@ impl ForecastTerbit {
             dilatih: siklus.cycle_timestamp.date_naive(),
             sumber: SUMBER_SIKLUS.into(),
             catatan: self.catatan_baseline(),
+            konteks: self.konteks(siklus),
         })
     }
+}
+
+/// The columns of migration 000147 of one published series.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct LampiranSeri {
+    pub cutoff_data: Option<NaiveDate>,
+    #[serde(default)]
+    pub model_terpilih: Value,
+    #[serde(default)]
+    pub seri_sumber: Value,
+    #[serde(default)]
+    pub kartu_kendala: Value,
+    #[serde(default)]
+    pub peringatan: Value,
 }
 
 /// Rows of the read-only blocks attached to other pages, already with user-facing commodity codes.
@@ -273,7 +360,13 @@ impl PgMlTerbitOps {
                         p.model_family AS model_nama, MAX(p.model_version) AS model_versi,
                         COALESCE(s.is_fallback, p.model_family = 'naive') AS is_fallback,
                         NULLIF(s.alasan, '') AS alasan, s.n_kandidat, s.mape, s.rmse, s.mape_baseline, s.psi,
-                        COALESCE(s.riwayat, '[]'::jsonb) AS riwayat,
+                        COALESCE(s.riwayat, '[]'::jsonb) AS riwayat, s.cutoff_data,
+                        COALESCE(s.model_terpilih, '{}'::jsonb) AS model_terpilih,
+                        -- Observed series are long; only a filtered read (one regency or one commodity) needs them.
+                        CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN '{}'::jsonb
+                             ELSE COALESCE(s.seri_sumber, '{}'::jsonb) END AS seri_sumber,
+                        COALESCE(s.kartu_kendala, '[]'::jsonb) AS kartu_kendala,
+                        COALESCE(s.peringatan, '[]'::jsonb) AS peringatan,
                         jsonb_agg(jsonb_build_object(
                             'horizon', p.horizon_hari, 'tanggal', p.periode,
                             'p10', p.yhat_lower, 'p50', p.yhat, 'p90', p.yhat_upper) ORDER BY p.horizon_hari) AS kurva
@@ -344,7 +437,7 @@ impl PgMlTerbitOps {
                 Some(Faktor {
                     nama: f["label"].as_str()?.to_string(),
                     kontribusi: (kontribusi * 10.0).round() / 10.0,
-                    detail: "Pengaruh terhadap harga pada horizon 30 hari".into(),
+                    detail: "Pengaruh terhadap harga pada horizon 14 hari".into(),
                 })
             })
             .collect())
@@ -473,21 +566,120 @@ impl PgMlTerbitOps {
         .map_err(|e| map_db("kesegaran_sumber", e))
     }
 
-    /// Published projection of one commodity, with its factors.
-    pub async fn proyeksi(
+    /// Projection of one commodity in a published cycle, with its factors.
+    pub async fn proyeksi_siklus(
         &self,
+        siklus: &SiklusMl,
         komoditas: &str,
         kabupaten: &str,
         horizon: i32,
     ) -> Result<Option<BahanProyeksi>, KernelError> {
-        let Some(siklus) = self.siklus_terbaru().await? else {
-            return Ok(None);
-        };
         let Some(f) = self.forecast(&siklus.cycle_id, Some(kabupaten), Some(komoditas)).await?.pop() else {
             return Ok(None);
         };
         let faktor = self.faktor_forecast(&siklus.cycle_id, kabupaten, komoditas).await?;
-        Ok(f.bahan(&siklus, horizon, faktor))
+        Ok(f.bahan(siklus, horizon, faktor))
+    }
+
+    /// Regencies with a projection at `horizon` in a cycle, per user-facing commodity code.
+    pub async fn wilayah_forecast(
+        &self,
+        cycle_id: &str,
+        komoditas: Option<&str>,
+        horizon: i32,
+    ) -> Result<BTreeMap<String, BTreeSet<String>>, KernelError> {
+        let kode = match komoditas.map(kode_siklus) {
+            Some(None) => return Ok(BTreeMap::new()),
+            Some(kode) => kode,
+            None => None,
+        };
+        let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+            "SELECT komoditas_kode::text, array_agg(DISTINCT kode_bps::text)
+               FROM ml_predictions
+              WHERE cycle_id = $1 AND task_type = 'FORECAST' AND horizon_hari = $2
+                AND ($3::text IS NULL OR komoditas_kode = $3)
+              GROUP BY komoditas_kode",
+        )
+        .bind(cycle_id)
+        .bind(horizon)
+        .bind(kode)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("wilayah_forecast", e))?;
+        let mut per: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (kode, wilayah) in rows {
+            per.entry(kode_tampilan(&kode).to_string()).or_default().extend(wilayah);
+        }
+        Ok(per)
+    }
+
+    /// Columns of migration 000147 of one series of a cycle; `None` when the cycle has no such series.
+    pub async fn lampiran_seri(
+        &self,
+        cycle_id: &str,
+        kabupaten: &str,
+        komoditas: &str,
+    ) -> Result<Option<LampiranSeri>, KernelError> {
+        let Some(kode) = kode_siklus(komoditas) else {
+            return Ok(None);
+        };
+        sqlx::query_scalar::<_, Value>(
+            "SELECT to_jsonb(t) FROM (
+                 SELECT cutoff_data, model_terpilih, seri_sumber, kartu_kendala, peringatan
+                   FROM ml_forecast_series WHERE cycle_id = $1 AND kode_bps = $2 AND komoditas_kode = $3) t",
+        )
+        .bind(cycle_id)
+        .bind(kabupaten)
+        .bind(kode)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_db("lampiran_seri", e))?
+        .map(|v| baca("lampiran_seri", v))
+        .transpose()
+    }
+
+    /// Observed consumer prices of the last 90 days up to `hari_ini`: crawled official prices per source, and the
+    /// daily average of validated field entries with their count. Used when a series carries none of its own.
+    pub async fn seri_observasi(
+        &self,
+        komoditas: &str,
+        kabupaten: &str,
+        hari_ini: NaiveDate,
+    ) -> Result<(Vec<TitikCrawler>, Vec<TitikLapangan>), KernelError> {
+        let sejak = hari_ini.checked_sub_days(Days::new(SERI_SUMBER_HARI)).unwrap_or(hari_ini);
+        let crawler: Vec<(NaiveDate, f64, String)> = sqlx::query_as(
+            "SELECT h.tanggal, AVG(h.harga)::float8, s.kode::text
+               FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+              WHERE h.komoditas_kode = $1 AND h.kabupaten_kode = $2 AND h.tipe = 'KONSUMEN'
+                AND h.tanggal BETWEEN $3 AND $4 AND h.harga > 0
+              GROUP BY h.tanggal, s.kode
+              ORDER BY h.tanggal, s.kode",
+        )
+        .bind(komoditas)
+        .bind(kabupaten)
+        .bind(sejak)
+        .bind(hari_ini)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("seri_observasi_crawler", e))?;
+        let lapangan: Vec<(NaiveDate, f64, i64)> = sqlx::query_as(
+            "SELECT (e.dicatat_pada AT TIME ZONE 'Asia/Jakarta')::date AS tanggal, AVG(e.harga)::float8, COUNT(*)
+               FROM entri_harga e JOIN pasar ps ON ps.kode = e.pasar_id
+              WHERE e.komoditas_kode = $1 AND ps.kabupaten_kode = $2 AND e.tipe = 'KONSUMEN'
+                AND e.status IN ('DIVALIDASI', 'DIPUBLIKASI') AND e.harga > 0
+                AND e.dicatat_pada >= ($3::date::timestamp AT TIME ZONE 'Asia/Jakarta')
+                AND e.dicatat_pada < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')
+              GROUP BY 1
+              ORDER BY 1",
+        )
+        .bind(komoditas)
+        .bind(kabupaten)
+        .bind(sejak)
+        .bind(hari_ini)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("seri_observasi_lapangan", e))?;
+        Ok(seri_dari_baris(crawler, lapangan))
     }
 
     /// Published models of one regency as read-only registry rows.
@@ -514,6 +706,10 @@ impl PgMlTerbitOps {
                     "status": "PRODUKSI",
                     "dilatih_pada": siklus.cycle_timestamp,
                     "sumber": SUMBER_SIKLUS,
+                    "asal_model": SUMBER_SIKLUS,
+                    "label_sumber": format!("Siklus ML · {} (terbit otomatis)", siklus.cycle_id),
+                    "cycle_id": siklus.cycle_id,
+                    "cutoff_data": f.cutoff(),
                     "catatan": format!(
                         "Terbit otomatis tiap jam dari siklus ML untuk {wilayah}.{}",
                         f.catatan_baseline().map(|c| format!(" {c}")).unwrap_or_default()
@@ -566,6 +762,44 @@ mod tests {
         // 30 days has no value and 10 days was never published.
         assert!(forecast("naive", None).bahan(&siklus(), 30, vec![]).is_none());
         assert!(forecast("naive", None).bahan(&siklus(), 10, vec![]).is_none());
+    }
+
+    #[test]
+    fn a_new_series_brings_its_cutoff_model_series_and_cards_and_an_old_one_still_reads() {
+        let lama = forecast("holt_winters", Some(4.0));
+        let k = lama.konteks(&siklus());
+        // Older cycles: the last price day is the cutoff and the model is described from the row itself.
+        assert_eq!(k.cutoff_data, NaiveDate::from_ymd_opt(2026, 12, 19));
+        let m = k.model_terpilih.unwrap();
+        assert_eq!(
+            (&m["family"], &m["sumber"], &m["mape_pct"]),
+            (&json!("holt_winters"), &json!("SIKLUS_ML"), &json!(4.0))
+        );
+        assert_eq!(m["kandidat"][1]["family"], "naive");
+        assert!(k.seri_crawler.is_empty() && k.kartu_kendala.is_empty() && k.peringatan.is_empty());
+        assert!(
+            forecast("naive", None).konteks(&siklus()).peringatan.iter().any(|p| p.kode == FALLBACK_BASELINE)
+        );
+
+        let mut baru = forecast("holt_winters", Some(4.0));
+        baru.cutoff_data = NaiveDate::from_ymd_opt(2026, 12, 21);
+        baru.model_terpilih = json!({ "nama": "Ensemble", "family": "ensemble", "mape_pct": 2.5,
+                                       "proporsi_sumber": { "crawler": 0.8, "lapangan": 0.2 } });
+        baru.seri_sumber = json!({ "crawler": [{ "tanggal": "2026-12-21", "nilai": 30500, "sumber": "PIHPS" }],
+                                   "lapangan": [{ "tanggal": "2026-12-20", "nilai": 30200, "n": 3 }] });
+        baru.kartu_kendala = json!([{ "kelompok": "NERACA", "judul": "Defisit pasokan", "arah": "NAIK",
+                                      "kontribusi_pct": 1.2, "skor": 0.6, "sumber_bukti": ["Surplus-Defisit"] }]);
+        baru.peringatan = json!([{ "kode": "SERI_PENDEK", "pesan": "Seri lapangan pendek" }]);
+        let k = baru.konteks(&siklus());
+        assert_eq!(k.cutoff_data, NaiveDate::from_ymd_opt(2026, 12, 21));
+        assert_eq!(k.model_terpilih.as_ref().unwrap()["proporsi_sumber"]["lapangan"], 0.2);
+        assert_eq!((k.seri_crawler.len(), k.seri_lapangan[0].n), (1, 3));
+        assert_eq!(
+            (k.kartu_kendala[0].kelompok.as_str(), k.peringatan[0].kode.as_str()),
+            ("NERACA", "SERI_PENDEK")
+        );
+        let b = baru.bahan(&siklus(), 14, vec![]).unwrap();
+        assert_eq!(b.cutoff(), NaiveDate::from_ymd_opt(2026, 12, 21));
     }
 
     #[test]

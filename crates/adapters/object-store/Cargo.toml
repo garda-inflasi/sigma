@@ -8,11 +8,13 @@ publish.workspace = true
 
 [dependencies]
 arrow-array.workspace = true
+arrow-schema.workspace = true
 bytes.workspace = true
 kernel = { path = "../../kernel" }
 object_store.workspace = true
 parquet.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 
 [lints]

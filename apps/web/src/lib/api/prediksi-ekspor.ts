@@ -11,17 +11,26 @@ export function namaBerkasProyeksi(komoditasKode: string): string {
   return `proyeksi_${komoditasKode}.csv`;
 }
 
-/** Mengunduh proyeksi komoditas (Kota Banda Aceh, 14 hari) dan memicu simpan berkas. */
-export async function unduhProyeksiCsv(komoditasKode: string): Promise<void> {
+/** Alamat ekspor; tanpa `kabupaten` server memakai Kota Banda Aceh. */
+export function urlEksporProyeksi(
+  komoditasKode: string,
+  kabupaten?: string,
+): string {
+  const kab = kabupaten ? `?kabupaten=${encodeURIComponent(kabupaten)}` : "";
+  return `${API_BASE}/v1/prediksi/${encodeURIComponent(komoditasKode)}/export${kab}`;
+}
+
+/** Mengunduh proyeksi komoditas (14 hari) di kab/kota terpilih dan memicu simpan berkas. */
+export async function unduhProyeksiCsv(
+  komoditasKode: string,
+  kabupaten?: string,
+): Promise<void> {
   if (MODE_MOCK)
     throw new Error("Unduhan proyeksi tersedia setelah backend aktif.");
-  const res = await fetchSesi(
-    `${API_BASE}/v1/prediksi/${encodeURIComponent(komoditasKode)}/export`,
-    {
-      credentials: "include",
-      headers: { Accept: "text/csv" },
-    },
-  );
+  const res = await fetchSesi(urlEksporProyeksi(komoditasKode, kabupaten), {
+    credentials: "include",
+    headers: { Accept: "text/csv" },
+  });
   if (!res.ok) {
     let pesan = `Unduhan gagal (${res.status})`;
     try {

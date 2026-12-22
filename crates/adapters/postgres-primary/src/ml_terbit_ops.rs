@@ -433,29 +433,39 @@ impl PgMlTerbitOps {
         Ok(rows)
     }
 
-    /// Newest scheduled or manual run and newest backfill of every crawled dataset, with the last day that any run
-    /// has delivered: a failed run says nothing about the age of the stored data.
+    /// Newest scheduled or manual run, newest backfill and newest run with new data of every crawled dataset,
+    /// with the last day of data that a run has stored. A failed or skipped run stores nothing, so it says
+    /// nothing about the age of the stored data, and a newer one of those never hides that day.
     pub async fn kesegaran(&self) -> Result<Vec<Value>, KernelError> {
         sqlx::query_scalar::<_, Value>(
             "WITH run AS (
                  SELECT *, pemicu = 'BACKFILL' AS backfill,
-                        MAX(last_available_date) OVER (PARTITION BY sumber, dataset) AS data_terakhir,
+                        status = 'FRESH' AND jumlah_baru > 0 AS segar,
+                        COALESCE(
+                            MAX(last_available_date) FILTER (WHERE status IN ('FRESH', 'SKIPPED_DUPLICATE'))
+                                OVER (PARTITION BY sumber, dataset),
+                            MAX(crawl_date) FILTER (WHERE status = 'FRESH' AND jumlah_baru > 0)
+                                OVER (PARTITION BY sumber, dataset)) AS data_terakhir,
                         ROW_NUMBER() OVER (PARTITION BY sumber, dataset, pemicu = 'BACKFILL'
-                                               ORDER BY mulai DESC, created_at DESC) AS urutan
+                                               ORDER BY mulai DESC, created_at DESC) AS urutan,
+                        ROW_NUMBER() OVER (PARTITION BY sumber, dataset, status = 'FRESH' AND jumlah_baru > 0
+                                               ORDER BY mulai DESC, created_at DESC) AS urutan_segar
                    FROM crawl_runs WHERE crawler <> 'mlv2-shadow-seed'),
              terbaru AS (
-                 SELECT sumber, dataset, backfill, data_terakhir,
+                 SELECT sumber, dataset, backfill, data_terakhir, urutan = 1 AS terakhir,
+                        segar AND urutan_segar = 1 AS segar_terakhir,
                         jsonb_build_object(
                             'run_id', run_id, 'crawler', crawler, 'crawl_date', crawl_date, 'mulai', mulai,
                             'selesai', selesai, 'status', status, 'jumlah_baru', jumlah_baru,
                             'jumlah_diteruskan', jumlah_diteruskan, 'last_available_date', last_available_date,
-                            'pesan', pesan, 'pemicu', pemicu,
+                            'pesan', pesan, 'pemicu', pemicu, 's3_prefix', s3_prefix,
                             'dilewati', status = 'SKIPPED' OR pesan LIKE 'DILEWATI:%') AS run
-                   FROM run WHERE urutan = 1)
+                   FROM run WHERE urutan = 1 OR (segar AND urutan_segar = 1))
              SELECT to_jsonb(t) FROM (
                  SELECT sumber, dataset, MAX(data_terakhir) AS last_available_date,
-                        (jsonb_agg(run) FILTER (WHERE NOT backfill))->0 AS run_terakhir,
-                        (jsonb_agg(run) FILTER (WHERE backfill))->0 AS backfill_terakhir
+                        (jsonb_agg(run) FILTER (WHERE terakhir AND NOT backfill))->0 AS run_terakhir,
+                        (jsonb_agg(run) FILTER (WHERE terakhir AND backfill))->0 AS backfill_terakhir,
+                        (jsonb_agg(run) FILTER (WHERE segar_terakhir))->0 AS run_segar_terakhir
                    FROM terbaru GROUP BY sumber, dataset ORDER BY sumber, dataset) t",
         )
         .fetch_all(&self.pool)

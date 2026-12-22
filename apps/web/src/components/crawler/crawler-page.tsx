@@ -144,7 +144,9 @@ export function CrawlerPage() {
   const [tab, setTab] = useTabHalaman(TAB, "monitoring");
   const [sseConnected, setSseConnected] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
-  const [countdown, setCountdown] = useState(() => hitungMundurJamBerikutnya());
+  // Diisi setelah terpasang: nilai yang dihitung saat render server hampir selalu berbeda detik dengan render
+  // pertama di browser, dan selisih teks itu menggagalkan hidrasi (React #418).
+  const [countdown, setCountdown] = useState<string | null>(null);
 
   const freshness = useCrawlerFreshness();
   const cycles = useMlCycles(24);
@@ -157,6 +159,7 @@ export function CrawlerPage() {
 
   // Perbarui hitung mundur slot per jam setiap detik secara ringan.
   useEffect(() => {
+    setCountdown(hitungMundurJamBerikutnya());
     const id = window.setInterval(() => setCountdown(hitungMundurJamBerikutnya()), 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -591,7 +594,7 @@ export function CrawlerPage() {
                   <CalendarClock className="size-3.5" />
                   Harian: 06:00 WIB · Lapangan & ML: Tiap jam (slot berikutnya dalam{" "}
                   <span className="font-mono font-medium text-foreground tabular-nums">
-                    {countdown}
+                    {countdown ?? "--m --d"}
                   </span>
                   )
                 </span>

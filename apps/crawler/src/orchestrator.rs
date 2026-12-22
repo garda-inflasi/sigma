@@ -134,11 +134,40 @@ pub struct CrawlOrchestrator {
     cfg: CrawlerConfig,
     writer: Zone1ParquetWriter,
     pool: Option<PgPool>,
+    force: bool,
 }
+
+/// What becomes of a crawl whose source payload an earlier run has already stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Duplicate {
+    /// New data, or a payload stored nowhere yet in this bucket.
+    No,
+    /// Recorded as `SKIPPED_DUPLICATE`, nothing written.
+    Skip,
+    /// Forced: written again and recorded as `FRESH`, without counting as new data for training.
+    Rewrite,
+}
+
+fn duplicate_verdict(already_stored: bool, force: bool) -> Duplicate {
+    match (already_stored, force) {
+        (false, _) => Duplicate::No,
+        (true, false) => Duplicate::Skip,
+        (true, true) => Duplicate::Rewrite,
+    }
+}
+
+const FORCED_IDENTICAL: &str = "dipaksa ulang: data sumber identik dengan yang sudah tersimpan";
 
 impl CrawlOrchestrator {
     pub fn new(cfg: CrawlerConfig, writer: Zone1ParquetWriter, pool: Option<PgPool>) -> Self {
-        Self { cfg, writer, pool }
+        Self { cfg, writer, pool, force: false }
+    }
+
+    /// Store every dataset as a new `FRESH` run even when its source payload is unchanged.
+    #[must_use]
+    pub fn with_force(mut self, force: bool) -> Self {
+        self.force = force;
+        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -225,6 +254,7 @@ impl CrawlOrchestrator {
                         last_available_date: None,
                         message: client.redact_secrets(&e.to_string()),
                         parquet_key: None,
+                        identical_to_stored: false,
                     };
                     if let Some(cb) = on_progress {
                         cb(&src, &ds.name, idx + 1, total, Some(&s));
@@ -307,6 +337,7 @@ impl CrawlOrchestrator {
                     last_available_date: None,
                     message: msg.clone(),
                     parquet_key: None,
+                    identical_to_stored: false,
                 };
                 self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
                 return summary;
@@ -330,6 +361,7 @@ impl CrawlOrchestrator {
                 last_available_date: None,
                 message: client.redact_secrets(&reason),
                 parquet_key: None,
+                identical_to_stored: false,
             };
             self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
             return summary;
@@ -349,12 +381,18 @@ impl CrawlOrchestrator {
         };
 
         // A partly failed run is never a duplicate: the missing regions still have to be fetched.
-        if !source_sha.is_empty()
+        let already_stored = !source_sha.is_empty()
             && !is_backfill
             && merged.failed_count == 0
-            && let Some(pool) = &self.pool
-            && let Ok(true) = has_duplicate_source_sha(pool, src, &ds.name, &source_sha, &self.writer.storage_root()).await
-        {
+            && match &self.pool {
+                Some(pool) => matches!(
+                    has_duplicate_source_sha(pool, src, &ds.name, &source_sha, &self.writer.storage_root()).await,
+                    Ok(true)
+                ),
+                None => false,
+            };
+        let duplicate = duplicate_verdict(already_stored, self.force);
+        if duplicate == Duplicate::Skip {
             let summary = RunSummary {
                 run_id,
                 source_code: src.into(),
@@ -366,6 +404,7 @@ impl CrawlOrchestrator {
                 last_available_date: merged.points.iter().map(|p| p.period).max(),
                 message: "data sumber identik dengan yang sudah tersimpan".into(),
                 parquet_key: None,
+                identical_to_stored: false,
             };
             self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), &source_sha, details)
                 .await;
@@ -407,9 +446,11 @@ impl CrawlOrchestrator {
                         status: SourceStatus::Error,
                         new_count: 0,
                         carried_forward_count: 0,
-                        last_available_date: last_date,
+                        // Nothing was stored, so this run vouches for no data date.
+                        last_available_date: None,
                         message: msg,
                         parquet_key: None,
+                        identical_to_stored: false,
                     };
                     self.record_pg(&summary, crawl_day, started_at, trigger, StoredObject::default(), "", CrawlDetails::default()).await;
                     return summary;
@@ -424,6 +465,9 @@ impl CrawlOrchestrator {
         } else {
             SourceStatus::StaleCarriedForward
         };
+        let identical = duplicate == Duplicate::Rewrite;
+        let message = build_run_message(&merged);
+        let message = if identical { format!("{FORCED_IDENTICAL}. {message}") } else { message };
         let summary = RunSummary {
             run_id,
             source_code: src.into(),
@@ -433,8 +477,9 @@ impl CrawlOrchestrator {
             new_count: merged.points.len(),
             carried_forward_count: 0,
             last_available_date: last_date,
-            message: client.redact_secrets(&build_run_message(&merged)),
+            message: client.redact_secrets(&message),
             parquet_key,
+            identical_to_stored: identical,
         };
         self.record_pg(&summary, crawl_day, started_at, trigger, stored, &source_sha, details)
             .await;
@@ -516,7 +561,27 @@ mod tests {
             last_available_date: None,
             message: String::new(),
             parquet_key: (new_count > 0).then(|| format!("raw/{source}.parquet")),
+            identical_to_stored: false,
         }
+    }
+
+    #[test]
+    fn a_stored_payload_is_skipped_unless_forced() {
+        assert_eq!(duplicate_verdict(false, false), Duplicate::No);
+        assert_eq!(duplicate_verdict(false, true), Duplicate::No);
+        assert_eq!(duplicate_verdict(true, false), Duplicate::Skip);
+        assert_eq!(duplicate_verdict(true, true), Duplicate::Rewrite);
+    }
+
+    #[test]
+    fn a_forced_rewrite_of_identical_data_does_not_retrain() {
+        let mut forced = run("PIHPS", SourceStatus::Fresh, 170);
+        forced.identical_to_stored = true;
+        assert!(!forced.has_new_data());
+        assert_eq!(select_ml_trigger(std::slice::from_ref(&forced)), None);
+        // Next to it, a source with changed data still triggers training.
+        let changed = run("BMKG", SourceStatus::Fresh, 74);
+        assert_eq!(select_ml_trigger(&[forced, changed]).map(|t| t.sumber), Some("BMKG".into()));
     }
 
     #[test]

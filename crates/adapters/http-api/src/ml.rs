@@ -392,6 +392,9 @@ struct RunCrawlerReq {
     sumber: Option<Vec<String>>,
     #[serde(default)]
     gagal_saja: bool,
+    /// Store the data again as a new `FRESH` run, also when the source sends what is already stored.
+    #[serde(default)]
+    force: bool,
 }
 
 /// Body forwarded to the crawler's `POST /run`. No `sumber` means every active source.
@@ -417,6 +420,9 @@ fn crawler_run_body(req: RunCrawlerReq) -> Result<Value, String> {
     let mut body = json!({ "gagal_saja": req.gagal_saja });
     if !sources.is_empty() {
         body["sumber"] = json!(sources);
+    }
+    if req.force {
+        body["force"] = json!(true);
     }
     Ok(body)
 }
@@ -460,7 +466,15 @@ mod tests {
         crawler_run_body(RunCrawlerReq {
             sumber: sumber.map(|l| l.iter().map(|s| (*s).to_string()).collect()),
             gagal_saja,
+            force: false,
         })
+    }
+
+    #[test]
+    fn crawler_body_forwards_force_only_when_asked() {
+        let req = |raw: Value| crawler_run_body(serde_json::from_value(raw).unwrap()).unwrap();
+        assert_eq!(req(json!({ "sumber": ["PIHPS"], "force": true })), json!({ "gagal_saja": false, "sumber": ["PIHPS"], "force": true }));
+        assert_eq!(req(json!({ "force": false, "lanjut_ml": true })), json!({ "gagal_saja": false }));
     }
 
     #[test]

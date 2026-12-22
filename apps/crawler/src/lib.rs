@@ -12,7 +12,7 @@ pub mod state;
 pub mod storage;
 
 pub use config::CrawlerConfig;
-pub use control::{ControlRunExecutor, CrawlerControlState, build_control_router};
+pub use control::{ControlRunExecutor, CrawlerControlState, RunOptions, build_control_router};
 pub use ops::{ReadinessState, build_ops_router, run_healthcheck, serve_ops};
 pub use orchestrator::CrawlOrchestrator;
 pub use polite_http::{PoliteHttpClient, PoliteHttpConfig, RobotsPolicy, parse_robots, validate_outbound_url};

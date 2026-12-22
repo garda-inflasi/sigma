@@ -12,6 +12,7 @@
  * Belum ada kartu UI untuk stok, produsen, dan logistik (todo 08-B): klien, pemeta, hook, dan mock sudah siap.
  */
 
+import type { SumberAngka } from "@/lib/data/types";
 import { namaRingkas } from "./dashboard";
 
 // ── Aktivitas per petugas ─────────────────────────────────────────────
@@ -234,7 +235,7 @@ export interface ProduksiResponse {
   ton: number;
   /** Tanggal 1 bulan neraca (YYYY-MM-DD). */
   periode: string;
-  sumber: "BPS" | "BI" | "DJPB" | "BAPANAS" | "DEMO";
+  sumber: SumberAngka;
   /** true bila angkanya contoh (sumber DEMO), bukan data resmi. */
   demo: boolean;
 }

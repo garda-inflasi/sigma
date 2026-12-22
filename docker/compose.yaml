@@ -261,6 +261,8 @@ services:
       args:
         - NEXT_PUBLIC_API_BASE_URL=/api
         - NEXT_PUBLIC_APP_URL=https://localhost
+        # Kosong = "Prod (Real)" (bawaan aplikasi); stack demo (make docker/demo/up) mengisinya "staging".
+        - NEXT_PUBLIC_DEFAULT_DATA_ENV=${NEXT_PUBLIC_DEFAULT_DATA_ENV:-}
     container_name: garda-web
     restart: unless-stopped
     environment:

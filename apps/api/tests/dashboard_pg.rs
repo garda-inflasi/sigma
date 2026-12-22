@@ -126,7 +126,7 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     for (w, komoditas) in [(None, None), (Some(&semua), Some(KODE))] {
         let stok = ops.dashboard_stok(w, komoditas, hari).await.unwrap();
         assert_eq!((&stok["ringkasan"]["total_ton"], &stok["komoditas"], &stok["ambang_risiko"]), (&json!(0.0), &json!([]), &json!(0.6)));
-        let gerak = ops.dashboard_logistik(w, komoditas, hari).await.unwrap();
+        let gerak = ops.dashboard_logistik(w, komoditas, hari, true).await.unwrap();
         assert_eq!(gerak["ringkasan"]["masuk"], json!({ "jumlah": 0, "volume_ton": 0.0 }));
         assert_eq!((&gerak["terbaru"], &gerak["rute"]["items"], &gerak["dari"]), (&json!([]), &json!([]), &json!("2032-03-04")));
     }

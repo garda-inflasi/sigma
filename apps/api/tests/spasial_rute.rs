@@ -81,11 +81,14 @@ impl Uji {
         Some(Self { app, pool, pengguna })
     }
 
+    /// Request in the staging data environment: the balances of the dev copy are seed rows, which production
+    /// reads leave out.
     async fn minta(&self, metode: &str, alamat: &str, badan: Option<Value>, izin: &[&str]) -> (StatusCode, Value) {
         let mut req = Request::builder()
             .method(metode)
             .uri(alamat)
             .header("content-type", "application/json")
+            .header("x-garda-data-env", "staging")
             .body(badan.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .unwrap();
         req.extensions_mut().insert(Principal {

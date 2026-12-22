@@ -1,5 +1,5 @@
-//! Silver publishing for `crawler`: official prices and daily weather written to the tables that the
-//! application reads (`public.harga_eksternal`, `public.cuaca_harian`).
+//! Silver publishing for `crawler`: official prices, daily weather and monthly headline inflation written to the
+//! tables that the application reads (`public.harga_eksternal`, `public.cuaca_harian`, `public.inflasi_bulanan`).
 //!
 //! The crawl itself stays the source of truth in Parquet. These upserts are idempotent on the natural key,
 //! so publishing the same crawl twice changes nothing but `diperbarui_pada`. The views built on them are
@@ -26,6 +26,32 @@ pub struct CuacaHarianRow {
     pub curah_hujan_mm: f64,
     pub suhu_c: f64,
     pub kelembapan: i32,
+}
+
+/// One month of official headline inflation (BPS) of the province (`11`) or one regency (`11xx`). The four figures
+/// are columns that may not be empty, so a month is only a row when BPS published all of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InflasiBulananRow {
+    pub wilayah_kode: String,
+    /// First day of the month.
+    pub periode: NaiveDate,
+    pub ihk: f64,
+    pub inflasi_mtm: f64,
+    pub inflasi_yoy: f64,
+    pub inflasi_ytd: f64,
+}
+
+impl InflasiBulananRow {
+    /// Fits the columns (`NUMERIC(8,3)` index, `NUMERIC(6,2)` percentages) and is plausible.
+    fn layak(&self) -> bool {
+        let persen = |v: f64| v.is_finite() && (-50.0..=50.0).contains(&v);
+        self.ihk.is_finite()
+            && self.ihk > 0.0
+            && self.ihk <= 1000.0
+            && persen(self.inflasi_mtm)
+            && persen(self.inflasi_yoy)
+            && persen(self.inflasi_ytd)
+    }
 }
 
 /// Daily rainfall from which a day counts as anomalous (BMKG "hujan lebat").
@@ -115,4 +141,79 @@ pub async fn upsert_cuaca_harian(
     .await
     .map_err(|e| db("terbitkan cuaca_harian", e))?;
     Ok(done.rows_affected())
+}
+
+/// Upsert monthly headline inflation of `sumber` (`BPS`); returns how many rows were written.
+///
+/// The natural key is `(wilayah_kode, periode)`: a published month replaces whatever row had that key, seed rows
+/// (`DEMO`) included. Rows with a figure out of range are left out.
+pub async fn upsert_inflasi_bulanan(
+    pool: &PgPool,
+    sumber: &str,
+    rows: &[InflasiBulananRow],
+) -> Result<u64, KernelError> {
+    let valid: Vec<&InflasiBulananRow> = rows.iter().filter(|r| r.layak()).collect();
+    if valid.is_empty() {
+        return Ok(0);
+    }
+    let wilayah: Vec<&str> = valid.iter().map(|r| r.wilayah_kode.as_str()).collect();
+    let periode: Vec<NaiveDate> = valid.iter().map(|r| r.periode).collect();
+    let ihk: Vec<f64> = valid.iter().map(|r| r.ihk).collect();
+    let mtm: Vec<f64> = valid.iter().map(|r| r.inflasi_mtm).collect();
+    let yoy: Vec<f64> = valid.iter().map(|r| r.inflasi_yoy).collect();
+    let ytd: Vec<f64> = valid.iter().map(|r| r.inflasi_ytd).collect();
+    let done = sqlx::query(
+        "INSERT INTO public.inflasi_bulanan
+                (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, sumber, diimpor_pada)
+         SELECT DISTINCT ON (x.wilayah_kode, date_trunc('month', x.periode))
+                x.wilayah_kode, date_trunc('month', x.periode)::date, x.ihk::numeric(8,3), x.mtm::numeric(6,2),
+                x.yoy::numeric(6,2), x.ytd::numeric(6,2), $1, NOW()
+           FROM UNNEST($2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[], $7::float8[])
+                AS x(wilayah_kode, periode, ihk, mtm, yoy, ytd)
+         ON CONFLICT (wilayah_kode, periode) DO UPDATE SET
+                ihk = EXCLUDED.ihk, inflasi_mtm = EXCLUDED.inflasi_mtm, inflasi_yoy = EXCLUDED.inflasi_yoy,
+                inflasi_ytd = EXCLUDED.inflasi_ytd, sumber = EXCLUDED.sumber, diimpor_pada = NOW()",
+    )
+    .bind(sumber)
+    .bind(wilayah)
+    .bind(periode)
+    .bind(ihk)
+    .bind(mtm)
+    .bind(yoy)
+    .bind(ytd)
+    .execute(pool)
+    .await
+    .map_err(|e| db("terbitkan inflasi_bulanan", e))?;
+    Ok(done.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn baris(ihk: f64, mtm: f64) -> InflasiBulananRow {
+        InflasiBulananRow {
+            wilayah_kode: "11".into(),
+            periode: NaiveDate::from_ymd_opt(2026, 11, 1).unwrap_or_default(),
+            ihk,
+            inflasi_mtm: mtm,
+            inflasi_yoy: 2.1,
+            inflasi_ytd: 1.9,
+        }
+    }
+
+    #[test]
+    fn inflation_out_of_range_or_not_a_number_is_not_published() {
+        assert!(baris(108.52, 0.31).layak());
+        assert!(baris(108.52, -0.4).layak());
+        for salah in [
+            baris(0.0, 0.3),
+            baris(1_500.0, 0.3),
+            baris(f64::NAN, 0.3),
+            baris(108.5, 75.0),
+            baris(108.5, f64::INFINITY),
+        ] {
+            assert!(!salah.layak(), "{salah:?}");
+        }
+    }
 }

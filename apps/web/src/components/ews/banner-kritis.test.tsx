@@ -8,6 +8,7 @@ import { terapkanPeristiwaKritis } from "@/lib/ews/kritis";
 import { qk } from "@/lib/query/keys";
 import type { EwsAlert } from "@/lib/data/types";
 import { useEwsStore } from "@/lib/stores/ews-store";
+import { useUi } from "@/lib/stores/ui-store";
 import {
   amplop,
   galatApi,
@@ -189,7 +190,11 @@ describe("BannerKritis", () => {
   });
 });
 
-describe("daftar EWS tidak memotong KRITIS", () => {
+for (const lingkungan of ["staging", "prod"] as const) describe(`daftar EWS tidak memotong KRITIS (${lingkungan})`, () => {
+  // Kedua jalur memakai aturan berhenti yang sama; Prod juga membawa lampiran ML dari halaman pertama.
+  beforeEach(() => useUi.setState({ lingkunganData: lingkungan }));
+  afterEach(() => useUi.setState({ lingkunganData: "prod" }));
+
   const halaman = (mulai: number, n: number, severity: "KRITIS" | "SIAGA") =>
     Array.from({ length: n }, (_, i) => ({ ...kritis(String(mulai + i)), severity }));
 

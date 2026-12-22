@@ -112,7 +112,7 @@ fn penghitung(sumber: &str) -> Option<&'static str> {
          SELECT 100.0 * AVG(ABS(pr.nilai - a.harga) / a.harga) AS nilai
            FROM prediksi_harga pr
            JOIN aktual a ON a.tgl = pr.tanggal_target AND a.kabupaten_kode = pr.kabupaten_kode AND a.komoditas_kode = pr.komoditas_kode
-          WHERE a.harga > 0
+          WHERE a.harga > 0 AND pr.sumber <> 'DEMO'
             AND pr.tanggal_target >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
             AND pr.tanggal_target < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date",
         "volatilitas_harga" => "
@@ -141,6 +141,7 @@ fn penghitung(sumber: &str) -> Option<&'static str> {
          SELECT 100.0 * (SUM(biaya_pembanding) - SUM(total_biaya)) / NULLIF(SUM(biaya_pembanding), 0) AS nilai
            FROM optimasi_rute o
           WHERE o.biaya_pembanding IS NOT NULL AND o.dibuat_pada >= $1::timestamptz AND o.dibuat_pada < $2::timestamptz
+            AND o.parameter->>'sumber_neraca' IS DISTINCT FROM 'DEMO'
             AND NOT EXISTS (SELECT 1 FROM optimasi_rute baru
                              WHERE baru.komoditas_kode = o.komoditas_kode AND baru.periode = o.periode
                                AND baru.dibuat_pada < $2::timestamptz

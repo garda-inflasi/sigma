@@ -1278,6 +1278,96 @@
         "x-timeout-secs": 10
       }
     },
+    "/v1/impor-data/ringkasan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ringkasan data resmi & DEMO per jenis impor",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "sumber.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/impor-data/{jenis}": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Impor data resmi: UPSERT per kunci alami + audit (wajib Idempotency-Key)",
+        "x-body-limit-bytes": 2097152,
+        "x-permission": "sumber.kelola",
+        "x-timeout-secs": 60
+      }
+    },
+    "/v1/impor-data/{jenis}/validasi": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Validasi berkas impor data resmi (tanpa menulis)",
+        "x-body-limit-bytes": 2097152,
+        "x-permission": "sumber.kelola",
+        "x-timeout-secs": 30
+      }
+    },
     "/v1/intervensi": {
       "get": {
         "responses": {

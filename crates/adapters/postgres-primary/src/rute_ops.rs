@@ -46,6 +46,8 @@ pub struct NeracaKomoditas {
     pub komoditas_nama: String,
     pub periode: NaiveDate,
     pub wilayah: Vec<SaldoWilayah>,
+    /// Some rows are seed rows (`sumber = 'DEMO'`); only possible outside the production data environment.
+    pub demo: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +76,8 @@ pub struct RuteRencana {
 pub struct RencanaBaru {
     pub komoditas_kode: String,
     pub periode: NaiveDate,
+    /// Planned from a seed balance: its routes are saved as `DEMO`, so production reads never show them.
+    pub demo: bool,
     pub parameter: Value,
     pub total_volume_ton: f64,
     pub total_biaya: i64,
@@ -365,12 +369,14 @@ impl PgOps1116 {
             }))
     }
 
-    pub async fn kandidat_cold_storage(&self) -> Result<Vec<Value>, KernelError> {
+    /// Cold-storage site candidates; with `tanpa_demo` seed rows are left out.
+    pub async fn kandidat_cold_storage(&self, tanpa_demo: bool) -> Result<Vec<Value>, KernelError> {
         sqlx::query_scalar(
             "SELECT to_jsonb(t) FROM (
                 SELECT id::text AS id, kode, kabupaten_kode, lokasi, skor, komponen_skor, alasan, status, sumber
-                  FROM kandidat_cold_storage ORDER BY skor DESC, id LIMIT 200) t",
+                  FROM kandidat_cold_storage WHERE NOT ($1 AND sumber = 'DEMO') ORDER BY skor DESC, id LIMIT 200) t",
         )
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("kandidat_cold_storage", e))
@@ -378,11 +384,13 @@ impl PgOps1116 {
 
     // ── Supply balance and distribution routes ──────────────────────────────
 
-    /// Balance rows of one period; without `periode` the newest period of the chosen commodity.
+    /// Balance rows of one period; without `periode` the newest period of the chosen commodity. With `tanpa_demo`
+    /// seed rows are not read, so the newest period is the newest official one.
     pub async fn neraca_wilayah(
         &self,
         komoditas_kode: Option<&str>,
         periode: Option<NaiveDate>,
+        tanpa_demo: bool,
     ) -> Result<Vec<Value>, KernelError> {
         sqlx::query_scalar(
             "SELECT to_jsonb(t) FROM (
@@ -393,37 +401,43 @@ impl PgOps1116 {
                   FROM neraca_wilayah n
                   LEFT JOIN komoditas k ON k.kode = n.komoditas_kode
                   LEFT JOIN wilayah w ON w.kode = n.kabupaten_kode
-                 WHERE ($1::text IS NULL OR n.komoditas_kode = $1)
+                 WHERE ($1::text IS NULL OR n.komoditas_kode = $1) AND NOT ($3 AND n.sumber = 'DEMO')
                    AND n.periode = COALESCE($2, (SELECT MAX(periode) FROM neraca_wilayah
-                                                  WHERE $1::text IS NULL OR komoditas_kode = $1))
+                                                  WHERE ($1::text IS NULL OR komoditas_kode = $1)
+                                                    AND NOT ($3 AND sumber = 'DEMO')))
                  ORDER BY n.komoditas_kode, n.kabupaten_kode
                  LIMIT 1000) t",
         )
         .bind(komoditas_kode)
         .bind(periode)
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("neraca_wilayah", e))
     }
 
-    /// Input of the optimiser. `None` when the commodity has no balance in that period.
+    /// Input of the optimiser. `None` when the commodity has no balance in that period (no official one with
+    /// `tanpa_demo`).
     pub async fn neraca_komoditas(
         &self,
         komoditas_kode: &str,
         periode: Option<NaiveDate>,
+        tanpa_demo: bool,
     ) -> Result<Option<NeracaKomoditas>, KernelError> {
         let rows = sqlx::query(
             "SELECT n.periode, k.nama AS komoditas_nama, n.kabupaten_kode, w.nama, w.lat, w.lng,
-                    n.surplus_defisit_ton::float8 AS ton
+                    n.surplus_defisit_ton::float8 AS ton, n.sumber = 'DEMO' AS demo
                FROM neraca_wilayah n
                JOIN komoditas k ON k.kode = n.komoditas_kode
                JOIN kabupaten w ON w.kode = n.kabupaten_kode
-              WHERE n.komoditas_kode = $1
-                AND n.periode = COALESCE($2, (SELECT MAX(periode) FROM neraca_wilayah WHERE komoditas_kode = $1))
+              WHERE n.komoditas_kode = $1 AND NOT ($3 AND n.sumber = 'DEMO')
+                AND n.periode = COALESCE($2, (SELECT MAX(periode) FROM neraca_wilayah
+                                               WHERE komoditas_kode = $1 AND NOT ($3 AND sumber = 'DEMO')))
               ORDER BY n.kabupaten_kode",
         )
         .bind(komoditas_kode)
         .bind(periode)
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("neraca_komoditas", e))?;
@@ -431,6 +445,7 @@ impl PgOps1116 {
             NeracaKomoditas {
                 komoditas_nama,
                 periode,
+                demo: rows.iter().any(|r| r.get::<bool, _>("demo")),
                 wilayah: rows
                     .iter()
                     .map(|r| SaldoWilayah {
@@ -444,7 +459,8 @@ impl PgOps1116 {
         }))
     }
 
-    pub async fn rute_distribusi(&self) -> Result<Vec<Value>, KernelError> {
+    /// Routes that are not replaced; with `tanpa_demo` seed routes are left out.
+    pub async fn rute_distribusi(&self, tanpa_demo: bool) -> Result<Vec<Value>, KernelError> {
         sqlx::query_scalar(
             "SELECT to_jsonb(t) FROM (
                 SELECT r.id::text AS id, r.kode, r.asal_kode, a.nama AS asal, r.tujuan_kode, z.nama AS tujuan,
@@ -455,10 +471,11 @@ impl PgOps1116 {
                   JOIN kabupaten a ON a.kode = r.asal_kode
                   JOIN kabupaten z ON z.kode = r.tujuan_kode
                   JOIN komoditas k ON k.kode = r.komoditas_kode
-                 WHERE r.status <> 'DIGANTIKAN'
+                 WHERE r.status <> 'DIGANTIKAN' AND NOT ($1 AND r.sumber = 'DEMO')
                  ORDER BY r.biaya DESC, r.id
                  LIMIT 500) t",
         )
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("rute_distribusi", e))
@@ -470,7 +487,8 @@ impl PgOps1116 {
                 SELECT o.id::text AS id, o.kode, o.komoditas_kode, COALESCE(k.nama, o.komoditas_kode) AS komoditas_nama,
                        o.periode, o.total_volume_ton::float8 AS total_volume_ton, o.total_biaya,
                        o.belum_terpenuhi_ton::float8 AS belum_terpenuhi_ton, o.biaya_pembanding,
-                       p.nama AS dibuat_oleh, o.dibuat_pada
+                       p.nama AS dibuat_oleh, o.dibuat_pada,
+                       CASE WHEN o.parameter->>'sumber_neraca' = 'DEMO' THEN 'DEMO' END AS sumber
                   FROM optimasi_rute o
                   LEFT JOIN komoditas k ON k.kode = o.komoditas_kode
                   LEFT JOIN pengguna p ON p.id = o.dibuat_oleh
@@ -523,7 +541,7 @@ impl PgOps1116 {
             "UPDATE rute_distribusi r SET status = 'DIGANTIKAN'
                FROM optimasi_rute o
               WHERE o.id = r.optimasi_id AND o.id <> $1 AND o.komoditas_kode = $2 AND o.periode = $3
-                AND r.sumber = 'OPTIMASI' AND r.status = 'USULAN'",
+                AND r.sumber IN ('OPTIMASI', 'DEMO') AND r.status = 'USULAN'",
         )
         .bind(id)
         .bind(&r.komoditas_kode)
@@ -535,7 +553,7 @@ impl PgOps1116 {
             sqlx::query(
                 "INSERT INTO rute_distribusi (asal_kode, tujuan_kode, komoditas_kode, volume_ton, jarak_km, jam_tempuh,
                                               biaya, status, sumber, optimasi_id)
-                 VALUES ($1, $2, $3, $4::numeric(10,1), $5, $6::numeric(5,1), $7, 'USULAN', 'OPTIMASI', $8)",
+                 VALUES ($1, $2, $3, $4::numeric(10,1), $5, $6::numeric(5,1), $7, 'USULAN', $9, $8)",
             )
             .bind(&x.asal_kode)
             .bind(&x.tujuan_kode)
@@ -545,6 +563,7 @@ impl PgOps1116 {
             .bind(x.jam_tempuh)
             .bind(x.biaya)
             .bind(id)
+            .bind(if r.demo { "DEMO" } else { "OPTIMASI" })
             .execute(&mut *tx)
             .await
             .map_err(|e| map_db("simpan_rute", e))?;

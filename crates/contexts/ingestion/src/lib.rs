@@ -1,6 +1,8 @@
 //! Pure ingestion bounded context: medallion entities, anti-SSRF URL guard, anti-double-run
-//! checks, and defensive parsers for `pihps` (SRC-BI), `bmkg` (SRC-BMKG), and `bps` (SRC-BPS).
+//! checks, defensive parsers for `pihps` (SRC-BI), `bmkg` (SRC-BMKG), and `bps` (SRC-BPS), and the checks of the
+//! official data import (`impor_resmi`).
 
+pub mod impor_resmi;
 pub mod parsers;
 pub mod ssrf;
 

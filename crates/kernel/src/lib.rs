@@ -30,11 +30,11 @@ pub use pii::{mask_email, mask_ip_partial, mask_nik, mask_phone, mask_token_hint
 pub use secret::SecretString;
 pub use storage_env::{DeployEnv, S3Env};
 pub use validation::{
-    MAX_BULK_ITEMS, MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_ROWS, has_csv_formula_prefix,
-    is_safe_request_id, is_unsafe_unicode_format_char, normalize_multiline, normalize_single_line,
+    MAX_BULK_ITEMS, MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_ROWS, has_csv_formula_prefix, is_safe_request_id,
+    is_unsafe_unicode_format_char, normalize_multiline, normalize_single_line, parse_decimal_text,
     reject_markup_or_script, reject_unsafe_chars, sanitize_csv_cell, validate_aceh_coords,
     validate_bounded_int, validate_code, validate_date_range, validate_email, validate_enum,
-    validate_iso_date, validate_komoditas_kode, validate_name, validate_org, validate_phone_e164,
-    validate_positive_f64, validate_price_idr, validate_safe_url, validate_uuid,
+    validate_iso_date, validate_komoditas_kode, validate_month, validate_name, validate_org,
+    validate_phone_e164, validate_positive_f64, validate_price_idr, validate_safe_url, validate_uuid,
     validate_wilayah_kode,
 };

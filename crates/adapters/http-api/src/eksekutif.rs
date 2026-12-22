@@ -5,12 +5,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use http::Method;
-use http_core::{ApiError, ProblemCode, RoutePolicy, RouteTable};
+use http_core::{ApiError, DataEnv, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{KernelError, Principal, validate_wilayah_kode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
+use crate::umum::tanpa_demo;
 
 pub const EKSEKUTIF_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[(
     Method::GET,
@@ -53,6 +54,7 @@ fn wilayah_valid(raw: Option<&str>) -> Result<String, KernelError> {
 
 async fn get_eksekutif(
     deps: Option<Extension<G1LiveDeps>>,
+    env: Option<Extension<DataEnv>>,
     principal: Option<Extension<Principal>>,
     Query(q): Query<EksekutifQuery>,
 ) -> Response {
@@ -80,7 +82,13 @@ async fn get_eksekutif(
         .as_ref()
         .is_some_and(|Extension(p)| p.has_permission("fiskal.lihat"));
 
-    let cache_key = format!("apiv2:eksekutif:{wilayah}:f{}", u8::from(include_fiskal));
+    // Production reads leave seed rows out, so the two environments never share a cached summary.
+    let tanpa_demo = tanpa_demo(env.as_ref());
+    let cache_key = format!(
+        "apiv2:eksekutif:{wilayah}:f{}:{}",
+        u8::from(include_fiskal),
+        if tanpa_demo { "prod" } else { "staging" }
+    );
     if let Some(ref redis) = live.redis
         && let Some(cached) = redis.get_string(&cache_key).await
         && let Ok(val) = serde_json::from_str::<Value>(&cached)
@@ -88,7 +96,10 @@ async fn get_eksekutif(
         return Json(val).into_response();
     }
 
-    match pg.get_eksekutif_summary(wilayah, include_fiskal).await {
+    match pg
+        .get_eksekutif_summary(wilayah, include_fiskal, tanpa_demo)
+        .await
+    {
         Ok(summary) => {
             let body = json!({
                 "code": "OK",

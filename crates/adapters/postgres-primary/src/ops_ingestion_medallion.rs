@@ -1,7 +1,7 @@
 //! Medallion Bronze → Silver writers (`05-sumber-data-ingestion.md`)
 //! and Spatial disruption patch / route optimization persistence (`12-peta-spasial.md`).
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use kernel::KernelError;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -154,45 +154,6 @@ impl PgMedallionOps {
         .execute(&self.pool)
         .await
         .map_err(|e| map_db("upsert_cuaca_harian", e))?;
-        Ok(())
-    }
-
-    /// Upsert normalized Silver monthly inflation (`inflasi_bulanan`, normalized to day=1).
-    #[allow(clippy::too_many_arguments)]
-    pub async fn upsert_inflasi_bulanan(
-        &self,
-        wilayah_kode: &str,
-        periode: NaiveDate,
-        ihk: f64,
-        inflasi_mtm: f64,
-        inflasi_yoy: f64,
-        inflasi_ytd: f64,
-        sumber: &str,
-    ) -> Result<(), KernelError> {
-        let first_of_month = periode
-            .with_day(1)
-            .ok_or_else(|| KernelError::Validation("periode tidak valid".into()))?;
-        sqlx::query(
-            "INSERT INTO inflasi_bulanan (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, sumber, diimpor_pada)
-             VALUES ($1, $2, $3::numeric(8,3), $4::numeric(6,2), $5::numeric(6,2), $6::numeric(6,2), $7, NOW())
-             ON CONFLICT (wilayah_kode, periode) DO UPDATE SET
-               ihk = EXCLUDED.ihk,
-               inflasi_mtm = EXCLUDED.inflasi_mtm,
-               inflasi_yoy = EXCLUDED.inflasi_yoy,
-               inflasi_ytd = EXCLUDED.inflasi_ytd,
-               sumber = EXCLUDED.sumber,
-               diimpor_pada = NOW()",
-        )
-        .bind(wilayah_kode)
-        .bind(first_of_month)
-        .bind(ihk)
-        .bind(inflasi_mtm)
-        .bind(inflasi_yoy)
-        .bind(inflasi_ytd)
-        .bind(sumber.to_ascii_uppercase())
-        .execute(&self.pool)
-        .await
-        .map_err(|e| map_db("upsert_inflasi_bulanan", e))?;
         Ok(())
     }
 }

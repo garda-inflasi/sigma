@@ -253,7 +253,8 @@ DEMO_ENV = POSTGRES_VOLUME=$(DEMO_POSTGRES_VOLUME) REDIS_VOLUME=$(DEMO_REDIS_VOL
 	SSO_GOOGLE_ISSUER=http://sso.localhost:$(DEMO_SSO_MOCK_PORT)/default SSO_GOOGLE_HOSTED_DOMAIN= \
 	SSO_GOOGLE_REDIRECT_URL=http://localhost:$(DEMO_CADDY_HTTP_PORT)/api/auth/sso/google/callback \
 	COOKIE_SECURE=false \
-	AUTH_RATE_LIMIT_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT)
+	AUTH_RATE_LIMIT_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT) \
+	NEXT_PUBLIC_DEFAULT_DATA_ENV=staging
 
 docker/demo/up: ## Nyalakan demo: infra, migrasi, seed (reference+demo), lalu aplikasi
 	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.infra.yaml up -d --wait

@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use chrono::{Datelike, Duration, NaiveDate, Utc};
+use domain::read_models::prediksi::bukti_dari_demo;
 use kernel::KernelError;
 use prediksi::komoditas::kode_tampilan;
 use serde_json::Value;
@@ -74,8 +75,9 @@ fn perubahan_30_hari(harga: f64, yhat: f64, horizon: i32) -> Option<f64> {
     (harga > 0.0 && yhat > 0.0 && pct.is_finite()).then_some(pct)
 }
 
-/// Cards of one series that push prices up; tolerant of older cycles without cards.
-fn kartu_naik(kab: &str, kom: &str, kartu: &Value) -> Vec<KartuPenyebab> {
+/// Cards of one series that push prices up; tolerant of older cycles without cards. With `tanpa_demo`, cards whose
+/// evidence came from seed rows (cycles run before ML ignored them) are left out.
+fn kartu_naik(kab: &str, kom: &str, kartu: &Value, tanpa_demo: bool) -> Vec<KartuPenyebab> {
     let teks = |v: &Value, k: &str| {
         v.get(k)
             .and_then(Value::as_str)
@@ -88,6 +90,7 @@ fn kartu_naik(kab: &str, kom: &str, kartu: &Value) -> Vec<KartuPenyebab> {
         .into_iter()
         .flatten()
         .filter(|k| k.get("arah").and_then(Value::as_str) != Some("TURUN"))
+        .filter(|k| !(tanpa_demo && bukti_dari_demo(k)))
         .filter_map(|k| {
             let ringkasan = Some(teks(k, "ringkasan"))
                 .filter(|s| !s.is_empty())
@@ -119,17 +122,21 @@ impl PgOps1116 {
         &self,
         periode: Option<NaiveDate>,
         komoditas: Option<&str>,
+        tanpa_demo: bool,
     ) -> Result<InputPemerataan, KernelError> {
-        muat_input_pemerataan(&self.pool, periode, komoditas).await
+        muat_input_pemerataan(&self.pool, periode, komoditas, tanpa_demo).await
     }
 }
 
 /// Loads every input of `spasial::pemerataan::analisis`. Prices are read up to the end of the requested month (or
-/// today, WIB), so a past period is not mixed with newer prices.
+/// today, WIB), so a past period is not mixed with newer prices. With `tanpa_demo` (production data environment)
+/// seed balances (`neraca_wilayah.sumber = 'DEMO'`) are not read, so the analysis falls back to prices alone when no
+/// official balance exists; official inflation never comes from seed rows.
 pub async fn muat_input_pemerataan(
     pool: &PgPool,
     periode: Option<NaiveDate>,
     komoditas: Option<&str>,
+    tanpa_demo: bool,
 ) -> Result<InputPemerataan, KernelError> {
     let hari_ini = hari_ini_wib();
     let acuan = periode.map_or(hari_ini, |p| akhir_bulan(p).min(hari_ini));
@@ -291,14 +298,16 @@ pub async fn muat_input_pemerataan(
         "SELECT n.periode, n.komoditas_kode, n.kabupaten_kode, n.surplus_defisit_ton::float8 AS ton,
                 n.delta_harga_pct::float8 AS delta, n.sumber
            FROM neraca_wilayah n
-          WHERE ($2::text IS NULL OR n.komoditas_kode = $2)
+          WHERE ($2::text IS NULL OR n.komoditas_kode = $2) AND NOT ($3 AND n.sumber = 'DEMO')
             AND n.periode = (SELECT MAX(periode) FROM neraca_wilayah
-                              WHERE ($1::date IS NULL OR periode <= $1) AND ($2::text IS NULL OR komoditas_kode = $2))
+                              WHERE ($1::date IS NULL OR periode <= $1) AND ($2::text IS NULL OR komoditas_kode = $2)
+                                AND NOT ($3 AND sumber = 'DEMO'))
           ORDER BY n.komoditas_kode, n.kabupaten_kode
           LIMIT 2000",
     )
     .bind(periode)
     .bind(komoditas)
+    .bind(tanpa_demo)
     .fetch_all(pool)
     .await
     .map_err(|e| map_db("pemerataan_neraca", e))?;
@@ -363,7 +372,12 @@ pub async fn muat_input_pemerataan(
                 tanggal,
             });
         }
-        kartu.extend(kartu_naik(&kab, &kom, &r.get::<Value, _>("kartu_kendala")));
+        kartu.extend(kartu_naik(
+            &kab,
+            &kom,
+            &r.get::<Value, _>("kartu_kendala"),
+            tanpa_demo,
+        ));
     }
 
     // Observed consumer prices: mean of the last 7 days against the 7 days ending 30 days earlier. Official
@@ -530,13 +544,29 @@ mod tests {
             {"kelompok": "LOGISTIK", "judul": "Jalan rusak", "skor": "x"},
             {"judul": "tanpa kelompok"}
         ]);
-        let k = kartu_naik("1171", "BRS-MED", &kartu);
+        let k = kartu_naik("1171", "BRS-MED", &kartu, true);
         assert_eq!(k.len(), 2);
         assert_eq!(
             (k[0].kelompok.as_str(), k[0].kontribusi_pct),
             ("CUACA", Some(1.2))
         );
         assert_eq!((k[1].ringkasan.as_str(), k[1].skor), ("Jalan rusak", 0.0));
-        assert!(kartu_naik("1171", "BRS-MED", &json!({})).is_empty());
+        assert!(kartu_naik("1171", "BRS-MED", &json!({}), true).is_empty());
+    }
+
+    #[test]
+    fn kartu_dari_neraca_demo_hanya_terbaca_di_staging() {
+        let kartu = json!([
+            {"kelompok": "NERACA", "judul": "Neraca", "arah": "NAIK", "ringkasan": "Neraca wilayah defisit 40 ton.",
+             "sumber_bukti": ["neraca_wilayah", "neraca_wilayah:DEMO"], "bukti": {"sumber_neraca": "DEMO"}},
+            {"kelompok": "CUACA", "judul": "Hujan", "arah": "NAIK", "ringkasan": "Hujan lebat",
+             "sumber_bukti": ["OPEN_METEO"]}
+        ]);
+        let prod = kartu_naik("1171", "BRS-MED", &kartu, true);
+        assert_eq!(
+            prod.iter().map(|k| k.kelompok.as_str()).collect::<Vec<_>>(),
+            ["CUACA"]
+        );
+        assert_eq!(kartu_naik("1171", "BRS-MED", &kartu, false).len(), 2);
     }
 }

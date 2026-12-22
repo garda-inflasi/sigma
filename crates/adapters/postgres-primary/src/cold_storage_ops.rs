@@ -318,14 +318,23 @@ impl PgOps1116 {
         }))
     }
 
-    /// One facility with its readings of the last `jam` hours, its lots and its latest movements.
-    pub async fn cs_detail(&self, rujukan: &str, jam: i32) -> Result<Option<Value>, KernelError> {
-        let Some(id) = self.cs_id(rujukan).await? else { return Ok(None) };
+    /// One facility with its readings of the last `jam` hours, its lots and its latest movements. With `tanpa_demo`
+    /// seed readings and movements are left out.
+    pub async fn cs_detail(
+        &self,
+        rujukan: &str,
+        jam: i32,
+        tanpa_demo: bool,
+    ) -> Result<Option<Value>, KernelError> {
+        let Some(id) = self.cs_id(rujukan).await? else {
+            return Ok(None);
+        };
         let fasilitas = self.cs_fasilitas(id).await?;
         let telemetri: Vec<Value> = sqlx::query_scalar(
             "SELECT jsonb_build_object('waktu', waktu, 'suhu_c', suhu_c, 'kelembapan_pct', kelembapan_pct, 'sumber', sumber,
                     'di_luar_rentang', suhu_c < $3 OR suhu_c > $4)
                FROM (SELECT * FROM telemetri_suhu WHERE fasilitas_id = $1 AND waktu >= NOW() - make_interval(hours => $2)
+                        AND NOT ($6 AND sumber = 'DEMO')
                       ORDER BY waktu DESC LIMIT $5) t ORDER BY waktu",
         )
         .bind(id)
@@ -333,6 +342,7 @@ impl PgOps1116 {
         .bind(fasilitas["batas_min_c"].as_f64())
         .bind(fasilitas["batas_maks_c"].as_f64())
         .bind(TITIK_TELEMETRI_MAKS)
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("cs_telemetri", e))?;
@@ -354,11 +364,12 @@ impl PgOps1116 {
                LEFT JOIN cold_storage fa ON fa.id = t.fasilitas_asal_id
                LEFT JOIN cold_storage ft ON ft.id = t.fasilitas_tujuan_id
                LEFT JOIN pengguna p ON p.id = t.oleh_id
-              WHERE t.fasilitas_asal_id = $1 OR t.fasilitas_tujuan_id = $1
+              WHERE (t.fasilitas_asal_id = $1 OR t.fasilitas_tujuan_id = $1) AND NOT ($3 AND t.sumber = 'DEMO')
               ORDER BY t.waktu DESC, t.id DESC LIMIT $2",
         )
         .bind(id)
         .bind(TRANSAKSI_DETAIL_MAKS)
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("cs_transaksi", e))?;

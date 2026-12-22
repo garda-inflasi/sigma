@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::Extension;
 use axum::response::{IntoResponse, Response};
 use http::{HeaderValue, StatusCode};
-use http_core::{ApiError, ProblemCode};
+use http_core::{ApiError, DataEnv, ProblemCode};
 use kernel::{KernelError, Principal, normalize_multiline};
 use postgres_primary::Rujukan;
 use serde::{Deserialize, Deserializer};
@@ -133,6 +133,12 @@ impl BulkReq {
     }
 }
 
+/// Whether seed rows (`sumber = 'DEMO'`) are left out of a read: in the production data environment, which is also
+/// what a request without `X-Garda-Data-Env` gets. Staging keeps them, labelled.
+pub fn tanpa_demo(env: Option<&Extension<DataEnv>>) -> bool {
+    env.is_none_or(|Extension(e)| *e == DataEnv::Prod)
+}
+
 /// Cached dashboards are keyed by this epoch; raise it after data they show has changed.
 pub async fn naikkan_epoch_dashboard(live: &G1LiveDeps) {
     if let Some(redis) = &live.redis
@@ -162,6 +168,13 @@ mod tests {
         assert_eq!((h.limit, h.offset()), (1000, 2000));
         let resp = h.jawab(vec![], 42);
         assert_eq!(resp.headers()[TOTAL_HEADER], "42");
+    }
+
+    #[test]
+    fn demo_rows_are_left_out_unless_staging_is_asked_for() {
+        assert!(tanpa_demo(None));
+        assert!(tanpa_demo(Some(&Extension(DataEnv::Prod))));
+        assert!(!tanpa_demo(Some(&Extension(DataEnv::Staging))));
     }
 
     #[test]

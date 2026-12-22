@@ -22,6 +22,7 @@ master = { path = "../../contexts/master" }
 http.workspace = true
 http-core = { path = "../http-core" }
 identity = { path = "../../contexts/identity" }
+ingestion = { path = "../../contexts/ingestion" }
 kernel = { path = "../../kernel" }
 kpi = { path = "../../contexts/kpi" }
 lapangan = { path = "../../contexts/lapangan" }

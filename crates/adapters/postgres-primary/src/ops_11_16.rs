@@ -50,7 +50,9 @@ impl PgOps1116 {
 
     // ── 12: Peta Spasial ────────────────────────────────────────────────────
 
-    pub async fn spasial_wilayah(&self) -> Result<Vec<Value>, KernelError> {
+    /// Regencies with the commodity of the largest price change in the newest balance; with `tanpa_demo` seed
+    /// balances are not read.
+    pub async fn spasial_wilayah(&self, tanpa_demo: bool) -> Result<Vec<Value>, KernelError> {
         let rows = sqlx::query(
             "SELECT w.kode, w.nama, w.level, w.lat, w.lng,
                     n.delta_harga_pct::float8 AS delta,
@@ -61,8 +63,8 @@ impl PgOps1116 {
                LEFT JOIN LATERAL (
                     SELECT komoditas_kode, delta_harga_pct
                       FROM neraca_wilayah
-                     WHERE kabupaten_kode = w.kode
-                       AND periode = (SELECT MAX(periode) FROM neraca_wilayah)
+                     WHERE kabupaten_kode = w.kode AND NOT ($1 AND sumber = 'DEMO')
+                       AND periode = (SELECT MAX(periode) FROM neraca_wilayah WHERE NOT ($1 AND sumber = 'DEMO'))
                      ORDER BY ABS(delta_harga_pct) DESC, komoditas_kode
                      LIMIT 1
                ) n ON true
@@ -70,6 +72,7 @@ impl PgOps1116 {
                LEFT JOIN wilayah_geometri g ON g.kabupaten_kode = w.kode
               ORDER BY w.kode",
         )
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("spasial_wilayah", e))?;

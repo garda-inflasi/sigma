@@ -12,7 +12,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use http::{Method, StatusCode};
-use http_core::{ApiError, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
+use http_core::{ApiError, DataEnv, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{
     KernelError, Principal, normalize_multiline, normalize_single_line, validate_aceh_coords, validate_bounded_int,
     validate_code, validate_enum, validate_iso_date, validate_komoditas_kode, validate_wilayah_kode,
@@ -35,6 +35,7 @@ use spasial::{Koordinat, haversine_km, route_cache_key};
 use uuid::Uuid;
 
 use crate::live::G1LiveDeps;
+use crate::umum::tanpa_demo;
 
 pub const SPASIAL_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::GET, "/v1/spasial/wilayah", "spasial.lihat", 64 * 1024, 10, "Data wilayah spasial"),
@@ -79,6 +80,8 @@ const TOLERANSI_RENCANA: f64 = 0.001;
 
 type Hasil = Result<Response, Response>;
 type Deps = Option<Extension<G1LiveDeps>>;
+/// Data environment of the request; production reads leave seed rows (`sumber = 'DEMO'`) out.
+type Env = Option<Extension<DataEnv>>;
 
 fn map_err(e: KernelError) -> Response {
     http_core::map_kernel_error(e)
@@ -106,9 +109,12 @@ fn isi(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
 }
 
-async fn get_wilayah(deps: Deps) -> Hasil {
+async fn get_wilayah(deps: Deps, env: Env) -> Hasil {
     let (_, ops) = siap(deps)?;
-    ok(ops.spasial_wilayah().await.map_err(map_err)?)
+    ok(ops
+        .spasial_wilayah(tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -118,21 +124,33 @@ struct NeracaQuery {
     periode: Option<String>,
 }
 
-async fn get_neraca(deps: Deps, Query(q): Query<NeracaQuery>) -> Hasil {
+async fn get_neraca(deps: Deps, env: Env, Query(q): Query<NeracaQuery>) -> Hasil {
     let (_, ops) = siap(deps)?;
     let komoditas = isi(q.komoditas.as_deref()).or(isi(q.komoditas_kode.as_deref()));
-    let periode = isi(q.periode.as_deref()).map(|p| validate_iso_date("periode", p)).transpose().map_err(map_err)?;
-    ok(ops.neraca_wilayah(komoditas, periode).await.map_err(map_err)?)
+    let periode = isi(q.periode.as_deref())
+        .map(|p| validate_iso_date("periode", p))
+        .transpose()
+        .map_err(map_err)?;
+    ok(ops
+        .neraca_wilayah(komoditas, periode, tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?)
 }
 
-async fn get_rute(deps: Deps) -> Hasil {
+async fn get_rute(deps: Deps, env: Env) -> Hasil {
     let (_, ops) = siap(deps)?;
-    ok(ops.rute_distribusi().await.map_err(map_err)?)
+    ok(ops
+        .rute_distribusi(tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?)
 }
 
-async fn get_kandidat_cs(deps: Deps) -> Hasil {
+async fn get_kandidat_cs(deps: Deps, env: Env) -> Hasil {
     let (_, ops) = siap(deps)?;
-    ok(ops.kandidat_cold_storage().await.map_err(map_err)?)
+    ok(ops
+        .kandidat_cold_storage(tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -571,6 +589,7 @@ fn sumber_jarak(jarak: &HasilWilayah, asal: &str, tujuan: &str) -> &'static str 
 
 async fn run_optimasi(
     deps: Deps,
+    env: Env,
     principal: Option<Extension<Principal>>,
     LimitedJson(body): LimitedJson<OptimasiReq>,
 ) -> Hasil {
@@ -595,7 +614,7 @@ async fn run_optimasi(
     }
 
     let neraca = ops
-        .neraca_komoditas(&komoditas, body.periode)
+        .neraca_komoditas(&komoditas, body.periode, tanpa_demo(env.as_ref()))
         .await
         .map_err(map_err)?
         .ok_or_else(|| tidak_ada("belum ada neraca untuk komoditas dan periode ini"))?;
@@ -624,9 +643,11 @@ async fn run_optimasi(
         let baru = RencanaBaru {
             komoditas_kode: komoditas.clone(),
             periode: neraca.periode,
+            demo: neraca.demo,
             parameter: json!({
                 "tarif_ton_km": tarif_ton_km, "faktor_jalan": faktor, "kecepatan_km": KECEPATAN_ESTIMASI_KMJ,
                 "maks_jam_tempuh": maks_jam, "status_mesin": jarak.status_mesin,
+                "sumber_neraca": if neraca.demo { "DEMO" } else { "RESMI" },
             }),
             total_volume_ton: rencana.total_volume_ton,
             total_biaya: rencana.total_biaya,
@@ -705,11 +726,14 @@ fn periode_opsional(periode: Option<&str>) -> Result<Option<NaiveDate>, Response
 }
 
 /// Spillover of food-price inflation and the equalisation plan for the newest (or the requested) period.
-async fn get_pemerataan(deps: Deps, Query(q): Query<PemerataanQuery>) -> Hasil {
+async fn get_pemerataan(deps: Deps, env: Env, Query(q): Query<PemerataanQuery>) -> Hasil {
     let (_, ops) = siap(deps)?;
     let komoditas = komoditas_opsional(isi(q.komoditas.as_deref()).or(isi(q.komoditas_kode.as_deref())))?;
     let periode = periode_opsional(q.periode.as_deref())?;
-    let input = ops.input_pemerataan(periode, komoditas.as_deref()).await.map_err(map_err)?;
+    let input = ops
+        .input_pemerataan(periode, komoditas.as_deref(), tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?;
     let parameter = ParameterPemerataan { komoditas, ..ParameterPemerataan::default() };
     ok(analisis_pemerataan(&input, &parameter).map_err(map_err)?)
 }
@@ -737,7 +761,11 @@ struct SimulasiPemerataanReq {
 const MAKS_GANGGUAN_TAMBAHAN: usize = 30;
 
 /// What-if run of the analysis. Nothing is written.
-async fn run_simulasi_pemerataan(deps: Deps, LimitedJson(body): LimitedJson<SimulasiPemerataanReq>) -> Hasil {
+async fn run_simulasi_pemerataan(
+    deps: Deps,
+    env: Env,
+    LimitedJson(body): LimitedJson<SimulasiPemerataanReq>,
+) -> Hasil {
     let (_, ops) = siap(deps)?;
     let komoditas = komoditas_opsional(body.komoditas_kode.as_deref())?;
     let periode = periode_opsional(body.periode.as_deref())?;
@@ -773,7 +801,10 @@ async fn run_simulasi_pemerataan(deps: Deps, LimitedJson(body): LimitedJson<Simu
         .map(|k| validate_wilayah_kode(k).map_err(map_err))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let input = ops.input_pemerataan(periode, komoditas.as_deref()).await.map_err(map_err)?;
+    let input = ops
+        .input_pemerataan(periode, komoditas.as_deref(), tanpa_demo(env.as_ref()))
+        .await
+        .map_err(map_err)?;
     let parameter = ParameterPemerataan {
         komoditas,
         efektivitas,

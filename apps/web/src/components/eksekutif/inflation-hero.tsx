@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
 import { CountUp } from "@/components/motion/count-up";
+import { labelSumberAngka } from "@/lib/api/eksekutif";
 import type { RingkasanEksekutif } from "@/lib/data/types";
 import { garda } from "@/lib/design/tokens";
 import { formatPersen, formatTanggal } from "@/lib/format";
@@ -144,8 +145,8 @@ export function InflationHero({
                 <dt className="text-xs text-navy-300">Sumber</dt>
                 <dd className="mt-1 text-sm font-medium">
                   {sumber === "DEMO"
-                    ? "Data demo"
-                    : `${sumber}, diimpor ${formatTanggal(diimporPada, "d MMM yyyy, HH.mm")}`}
+                    ? labelSumberAngka(sumber)
+                    : `${labelSumberAngka(sumber)}, diimpor ${formatTanggal(diimporPada, "d MMM yyyy, HH.mm")}`}
                 </dd>
               </div>
             </dl>

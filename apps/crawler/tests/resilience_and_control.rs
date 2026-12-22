@@ -317,6 +317,132 @@ async fn bps_key_without_variable_ids_names_the_missing_ones() {
     assert!(http.calls.lock().expect("lock").is_empty());
 }
 
+/// National NTP table: one row per province, the general NTP in the `Petani` column (no `Jumlah`).
+fn bps_ntp_payload() -> Result<Value, CrawlerError> {
+    Ok(json!({
+        "status": "OK",
+        "data-availability": "available",
+        "var": [{"val": 1741, "label": "NTP menurut Provinsi (2018=100)"}],
+        "turvar": [{"val": 6, "label": "Petani"}, {"val": 7, "label": "Petani Tanaman Pangan"}],
+        "vervar": [{"val": 1100, "label": "ACEH"}, {"val": 1200, "label": "SUMATERA UTARA"}],
+        "tahun": [{"val": 125, "label": "2025"}],
+        "turtahun": [{"val": 1, "label": "Januari"}, {"val": 13, "label": "Tahunan"}],
+        "datacontent": {
+            "1100174161251": 121.82, "1100174171251": 98.5, "1200174161251": 117.0, "11001741612513": 124.0
+        }
+    }))
+}
+
+async fn fetch_bps(
+    dataset: &str,
+    variables: &[(&str, &str)],
+    http: &FakeTransport,
+) -> crawler_core::domain::FetchOutcome {
+    let vars = variables
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    let adapter = BpsWebApiAdapter::new(Some(SecretString::new("uji")), vars, None);
+    let ds = adapter
+        .list_datasets()
+        .into_iter()
+        .find(|d| d.name == dataset)
+        .expect("dataset");
+    let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
+    adapter
+        .fetch_daily(&ds, http, day)
+        .await
+        .expect("fetch")
+        .remove(0)
+}
+
+#[tokio::test]
+async fn bps_variable_can_name_its_domain_and_column() {
+    let http = FakeTransport::new(bps_ntp_payload);
+    let out = fetch_bps(
+        "bps_pertanian",
+        &[("ntp", "0000:1741:6"), ("produksi_padi", "-")],
+        &http,
+    )
+    .await;
+    let ntp: Vec<(String, Option<f64>)> = out
+        .points
+        .iter()
+        .map(|p| (format!("{}@{}", p.series.series_key, p.period), p.value))
+        .collect();
+    // Only the Petani column, only Aceh, and the annual average row is not a month.
+    let aceh_jan = ("ntp:11@2025-01-01".to_string(), Some(121.82));
+    // The fake transport answers 2025 data for both requested years, hence the same point twice.
+    assert_eq!(ntp, vec![aceh_jan.clone(), aceh_jan]);
+    assert_eq!(out.failed_count, 0);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.starts_with("produksi_padi: sengaja dilewati")),
+        "{:?}",
+        out.warnings
+    );
+    let calls = http.calls.lock().expect("lock");
+    assert_eq!(
+        calls.len(),
+        2,
+        "ntp untuk 2025 dan 2026, produksi_padi tidak diminta"
+    );
+    assert!(
+        calls
+            .iter()
+            .all(|(url, _)| url.contains("/domain/0000/var/1741/")),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn bps_missing_column_is_rejected_not_guessed() {
+    let http = FakeTransport::new(bps_ntp_payload);
+    let out = fetch_bps(
+        "bps_pertanian",
+        &[("ntp", "0000:1741:99"), ("produksi_padi", "-")],
+        &http,
+    )
+    .await;
+    assert!(out.points.is_empty());
+    assert_eq!(out.rejected_counts.get("turvar_tidak_ada"), Some(&2));
+}
+
+#[tokio::test]
+async fn bps_annual_indicators_reach_back_two_years() {
+    let http = FakeTransport::new(|| Ok(json!({"status": "OK", "data-availability": "not-available"})));
+    let out = fetch_bps("bps_kehutanan", &[("produksi_kayu", "0000:2165")], &http).await;
+    assert_eq!((out.failed_count, out.request_count), (0, 3));
+    let calls = http.calls.lock().expect("lock");
+    let years: Vec<&str> = calls
+        .iter()
+        .filter_map(|(u, _)| u.split("/th/").nth(1)?.split('/').next())
+        .collect();
+    assert_eq!(years, ["124", "125", "126"]);
+}
+
+#[test]
+fn bps_variable_json_accepts_only_known_formats() {
+    use crawler::config::parse_bps_variables_json;
+    let ok = parse_bps_variables_json(
+        r#"{"tpt":"206","ntp":"0000:1741:6","upah_buruh":"0000:583","x":"-","ihk":2,"kosong":""}"#,
+    )
+    .expect("valid");
+    assert_eq!(ok.get("ntp").map(String::as_str), Some("0000:1741:6"));
+    assert_eq!(ok.get("ihk").map(String::as_str), Some("2"));
+    assert!(!ok.contains_key("kosong"));
+    for bad in [
+        r#"{"ntp":"00:1741"}"#,
+        r#"{"ntp":"1741/../x"}"#,
+        r#"{"ntp":"0000:1741:6:1"}"#,
+        r#"{"ntp":"abc"}"#,
+    ] {
+        let err = parse_bps_variables_json(bad).expect_err(bad).to_string();
+        assert!(err.contains("BPS_VARIABEL_JSON.ntp"), "{err}");
+    }
+}
+
 #[tokio::test]
 async fn unsupported_bps_layout_is_skipped_with_its_reason() {
     let http = FakeTransport::new(|| {

@@ -94,7 +94,9 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         190,
         0,
         &[
-            BpsIndicatorSpec { key: "pengeluaran_per_kapita", indicator: "pengeluaran_per_kapita_sebulan", unit: "Rp/kapita/bulan", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            // Seri bulanan per kab/kota berhenti di 2023; yang masih terbit adalah pengeluaran per kapita
+            // disesuaikan (komponen IPM), dalam ribu rupiah per orang per tahun.
+            BpsIndicatorSpec { key: "pengeluaran_per_kapita", indicator: "pengeluaran_per_kapita_disesuaikan", unit: "ribu Rp/kapita/tahun", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
             BpsIndicatorSpec { key: "pengeluaran_makanan", indicator: "persentase_pengeluaran_makanan", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
         ],
     ),
@@ -104,8 +106,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         100,
         0,
         &[
-            BpsIndicatorSpec { key: "pdrb_adhb", indicator: "pdrb_atas_dasar_harga_berlaku", unit: "juta Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "pdrb_adhk", indicator: "pdrb_atas_dasar_harga_konstan", unit: "juta Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pdrb_adhb", indicator: "pdrb_atas_dasar_harga_berlaku", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
+            BpsIndicatorSpec { key: "pdrb_adhk", indicator: "pdrb_atas_dasar_harga_konstan", unit: "miliar Rp", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
             BpsIndicatorSpec { key: "pertumbuhan_ekonomi", indicator: "laju_pertumbuhan_pdrb", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
         ],
     ),
@@ -117,7 +119,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         &[
             BpsIndicatorSpec { key: "tpt", indicator: "tingkat_pengangguran_terbuka", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
             BpsIndicatorSpec { key: "tpak", indicator: "tingkat_partisipasi_angkatan_kerja", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" },
-            BpsIndicatorSpec { key: "upah_buruh", indicator: "rata_rata_upah_buruh", unit: "Rp/bulan", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
+            // Sakernas mengukur upah pada Februari dan Agustus; BPS tidak menerbitkan rata-rata tahunannya.
+            BpsIndicatorSpec { key: "upah_buruh", indicator: "rata_rata_upah_buruh", unit: "Rp/bulan", frequency: "BULANAN", regions_kind: BpsRegionsKind::ProvinceOnly, fallback_var_id: "", domain_override: "" },
         ],
     ),
     (
@@ -142,7 +145,8 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
         "raw_sektor_primer",
         370,
         0,
-        &[BpsIndicatorSpec { key: "produksi_perikanan", indicator: "produksi_perikanan", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" }],
+        // Seri per provinsi yang masih terbit hanya perikanan tangkap laut; budidaya kosong sejak 2024.
+        &[BpsIndicatorSpec { key: "produksi_perikanan", indicator: "produksi_perikanan_tangkap_laut", unit: "ton", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::AllAceh, fallback_var_id: "", domain_override: "" }],
     ),
 ];
 

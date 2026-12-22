@@ -20,6 +20,7 @@ import type {
   InflasiWilayahMl,
   MakroMl,
 } from "@/lib/api/ml";
+import { namaIndikatorBps } from "@/lib/api/indikator";
 import { useCan } from "@/lib/auth/session-context";
 import { toneClass } from "@/lib/design/tokens";
 import { formatAngka, formatPersen } from "@/lib/format";
@@ -89,7 +90,7 @@ export function PanelTekananMl({
         blok ? (
           <LabelTargetMl target={blok.target} />
         ) : adaMakro ? (
-          "Indikator BPS Aceh (70 tabel) & klaster K-Means hasil siklus ML"
+          "Indikator makro BPS & klaster K-Means hasil siklus ML"
         ) : (
           <LabelTargetMl target={null} />
         )
@@ -346,7 +347,10 @@ function RincianWilayah({
   );
 }
 
+/** Nama tampilan indikator makro: nama BPS WebAPI yang dikenal (lihat `namaIndikatorBps`), selain itu nama tabel dirapikan. */
 function formatNamaIndikatorMakro(indikator: string): string {
+  const bps = namaIndikatorBps(indikator);
+  if (bps) return bps;
   return indikator
     .replace(/^indeks_harga_konsumen_bps_tbl_\d+_ihk_\d+_/i, "IHK ")
     .replace(/^inflasi_yoy_bps_tbl_\d+_inflasi_yoy_\d+_/i, "Inflasi YoY ")
@@ -356,14 +360,17 @@ function formatNamaIndikatorMakro(indikator: string): string {
     .trim();
 }
 
+const adalahInflasiYoy = (indikator: string) =>
+  indikator.includes("inflasi_yoy") || indikator.includes("inflasi_year_on_year");
+
 function nilaiMakroUtama(items: MakroMl[]): MakroMl[] {
   const urutan = ["INFLASI", "TENAGA_KERJA", "NERACA_EKONOMI", "KONSUMSI_PENDAPATAN"];
   const terurut = [...items].sort((a, b) => {
     const da = urutan.indexOf(a.domain);
     const db = urutan.indexOf(b.domain);
     if (da !== db) return (da === -1 ? 99 : da) - (db === -1 ? 99 : db);
-    const ya = a.indikator.includes("inflasi_yoy") ? 0 : 1;
-    const yb = b.indikator.includes("inflasi_yoy") ? 0 : 1;
+    const ya = adalahInflasiYoy(a.indikator) ? 0 : 1;
+    const yb = adalahInflasiYoy(b.indikator) ? 0 : 1;
     if (ya !== yb) return ya - yb;
     return (a.wilayahKode ?? "").localeCompare(b.wilayahKode ?? "");
   });
@@ -391,7 +398,7 @@ function MakroRingkas({ blok }: { blok: BlokMakroMl }) {
     <div className="border-t border-border pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <p className="font-medium text-foreground">
-          Indikator Makro BPS Aceh (70 tabel)
+          Indikator makro BPS
         </p>
         <p className="text-muted-foreground">
           {[...perDomain.entries()]

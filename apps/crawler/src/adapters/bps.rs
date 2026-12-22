@@ -212,6 +212,7 @@ pub fn parse_bps_payload_column(
         return Ok(outcome);
     };
     let var_val = val_to_key(vars[0].get("val").unwrap_or(&json!(0)));
+    let var_label = vars[0].get("label").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let tahuns = obj.get("tahun").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     let turtahuns = obj.get("turtahun").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     let vervars = obj.get("vervar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
@@ -257,6 +258,10 @@ pub fn parse_bps_payload_column(
                 }
                 let mut attrs = BTreeMap::new();
                 attrs.insert("var_id".into(), json!(var_val));
+                attrs.insert("turvar".into(), json!(turvar_val));
+                if !var_label.is_empty() {
+                    attrs.insert("judul_var".into(), json!(var_label));
+                }
                 attrs.insert("label_vervar".into(), json!(vv_label));
                 attrs.insert("turtahun".into(), json!(tt_label));
                 outcome.points.push(DataPoint::fresh(
@@ -396,13 +401,14 @@ impl BpsWebApiAdapter {
                                 partition_year: Some(year),
                                 capture_date,
                             });
-                            for pt in parsed.points {
+                            for mut pt in parsed.points {
                                 if pt
                                     .series
                                     .regency_code
                                     .as_deref()
                                     .is_some_and(|c| self.regions.iter().any(|r| r == c))
                                 {
+                                    pt.attributes.insert("domain".into(), json!(domain));
                                     combined.points.push(pt);
                                 }
                             }

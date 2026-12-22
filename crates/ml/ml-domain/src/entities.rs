@@ -244,6 +244,26 @@ pub struct CycleSummary {
     pub model_metrics: Value,
 }
 
+/// One official BPS indicator value as a cycle saw it (`ml_macro_indicators`, the cycle's macro block).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MacroIndicatorRow {
+    /// `INFLASI`, `PERTANIAN`, `TENAGA_KERJA`, `NERACA_EKONOMI`, `KONSUMSI_PENDAPATAN`, `KEHUTANAN`, `PERIKANAN`.
+    pub domain: String,
+    /// Indicator name of `indikator_makro` (`nilai_tukar_petani`, `inflasi_year_on_year`, …).
+    pub indikator: String,
+    pub wilayah_kode: String,
+    /// First day of the period.
+    pub periode: NaiveDate,
+    pub nilai: f64,
+    pub satuan: String,
+    /// Change against the previous period of the series: points for a percentage, percent otherwise.
+    pub perubahan: Option<f64>,
+    pub sumber: String,
+    pub is_carried_forward: bool,
+    /// Newest period of the series.
+    pub last_available_date: Option<NaiveDate>,
+}
+
 /// Consolidated outputs from a single training/update cycle ready for atomic 3-step commit
 /// (S3 Parquet archive -> PostgreSQL hot window tx -> Redis epoch/SSE).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,6 +274,9 @@ pub struct CycleOutputs {
     pub risk_predictions: Vec<RiskPrediction>,
     pub xai: Vec<XaiExplanation>,
     pub ews_signals: Vec<AlertSignal>,
+    /// Official indicators the cycle read (absent in archives written before they were recorded).
+    #[serde(default)]
+    pub macro_indicators: Vec<MacroIndicatorRow>,
 }
 
 #[cfg(test)]

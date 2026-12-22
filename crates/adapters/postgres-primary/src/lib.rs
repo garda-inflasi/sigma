@@ -15,6 +15,7 @@ pub mod g1;
 pub mod harga_ops;
 pub mod iam_master_ops;
 pub mod impor_data_ops;
+pub mod indikator_ops;
 pub mod intervensi_ops;
 pub mod kpi_ops;
 pub mod lapangan_ops;
@@ -49,6 +50,7 @@ pub use dashboard_ops::Wilayah;
 pub use domain::{PgDomainRepo, UserListQuery};
 pub use iam_master_ops::{PgAdminMasterOps, check_audit_log_privileges, verify_catalog_against_db};
 pub use impor_data_ops::{AKSI_IMPOR, HasilImpor, PermintaanImpor, PgImporDataOps, RingkasanImpor};
+pub use indikator_ops::{FaktaRunDataset, IndikatorBaris, ObservasiBaris, PgIndikatorOps, RunRingkas};
 pub use ews_ops::{
     AturanUpdate, EwsFilter, HasilAksiEws, HasilAturan, HasilEvaluasi, HasilKirim, MAKS_PERCOBAAN_NOTIFIKASI, PesanEws,
 };

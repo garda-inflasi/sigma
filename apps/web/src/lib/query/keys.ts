@@ -3,6 +3,7 @@ import type { FilterOperasional, SaringanOperasional } from "@/lib/api/dashboard
 import type { HargaParams } from "@/lib/api/harga";
 import type { ColdStorageParams } from "@/lib/api/cold-storage-query";
 import type { ParamDaftarDataset, SaringPratinjau } from "@/lib/api/crawler-dataset";
+import type { FilterIndikator } from "@/lib/api/indikator";
 import type { KecamatanParams, PedagangParams } from "@/lib/api/master";
 import type { PerubahanParams } from "@/lib/api/master-perubahan";
 import { getLingkunganData } from "@/lib/stores/ui-store";
@@ -32,6 +33,9 @@ export const qk = {
     /** Akar seluruh query eksekutif (semua lingkungan data); dipakai invalidasi setelah impor data resmi. */
     all: () => ["eksekutif"] as const,
     ringkasan: () => ["eksekutif", "ringkasan", env()] as const,
+    /** Indikator makro BPS (tab Makro); akarnya dipakai invalidasi setelah tarik ulang sumber. */
+    makroAll: () => ["eksekutif", "makro"] as const,
+    makro: () => ["eksekutif", "makro", env()] as const,
     xaiAll: () => ["eksekutif", "xai"] as const,
     xai: (kode: string, kabupaten?: string) =>
       kabupaten
@@ -106,6 +110,13 @@ export const qk = {
     datasets: (params: ParamDaftarDataset = {}) => ["crawler", "datasets", params, env()] as const,
     pratinjau: (runId: string, saring: SaringPratinjau, page: number, limit: number) =>
       ["crawler", "datasets", "pratinjau", runId, saring, page, limit, env()] as const,
+  },
+  /** Katalog indikator dan jadwal & validitas data; akar `all` disegarkan setelah tarik ulang sumber. */
+  indikator: {
+    all: () => ["indikator"] as const,
+    daftar: (filter: FilterIndikator = {}) => ["indikator", "daftar", filter, env()] as const,
+    detail: (id: string) => ["indikator", "detail", id, env()] as const,
+    jadwal: () => ["indikator", "jadwal", env()] as const,
   },
   /** Impor data resmi (CSV/XLSX): status per jenis, terpisah per lingkungan data. */
   imporData: {

@@ -12,6 +12,7 @@ pub mod ews;
 pub mod harga;
 pub mod impersonation;
 pub mod impor_data;
+pub mod indikator;
 pub mod intervensi;
 pub mod kpi;
 pub mod lapangan;
@@ -44,6 +45,7 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     sumber_data::register_policies(table)?;
     crawler_dataset::register_policies(table)?;
     impor_data::register_policies(table)?;
+    indikator::register_policies(table)?;
     harga::register_policies(table)?;
     lapangan::register_policies(table)?;
     dashboard::register_policies(table)?;
@@ -69,6 +71,7 @@ pub fn build_api_router() -> Router {
         .merge(sumber_data::routes())
         .merge(crawler_dataset::routes())
         .merge(impor_data::routes())
+        .merge(indikator::routes())
         .merge(harga::routes())
         .merge(lapangan::routes())
         .merge(dashboard::routes())

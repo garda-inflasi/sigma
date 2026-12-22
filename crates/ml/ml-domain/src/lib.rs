@@ -8,6 +8,7 @@ pub mod context;
 pub mod entities;
 pub mod enums;
 pub mod errors;
+pub mod indicators;
 pub mod model_specs;
 pub mod protocols;
 

@@ -89,6 +89,7 @@ fn outputs(cycle_id: &str, hour: i64) -> CycleOutputs {
         risk_predictions: vec![],
         xai: vec![],
         ews_signals: vec![],
+        macro_indicators: vec![],
     }
 }
 

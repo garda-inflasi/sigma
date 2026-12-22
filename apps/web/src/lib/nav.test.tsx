@@ -41,7 +41,14 @@ describe("activeNav", () => {
     );
     assert.deepEqual(
       NAV.find((g) => g.grup === "Data")?.items.map((i) => i.label),
-      ["Validasi harga", "Sumber data & API", "Impor data resmi", "Pipeline & Crawler", "Master data"],
+      [
+        "Validasi harga",
+        "Sumber data & API",
+        "Katalog indikator",
+        "Impor data resmi",
+        "Pipeline & Crawler",
+        "Master data",
+      ],
     );
     const master = NAV_FLAT.find((i) => i.href === "/master/komoditas");
     assert.equal(master?.badge, "master");
@@ -64,6 +71,26 @@ describe("activeNav", () => {
     assert.equal(activeNav("/data/harga/123")?.href, "/data/harga");
     assert.equal(activeNav("/audit")?.href, "/audit");
     assert.equal(activeNav("/tidak/ada"), undefined);
+  });
+});
+
+describe("item nav Katalog indikator", () => {
+  it("ada di grup Data setelah 'Sumber data & API', dijaga sumber.lihat seperti rutenya", () => {
+    const item = NAV_FLAT.find((i) => i.href === "/data/indikator");
+    assert.equal(item?.label, "Katalog indikator");
+    assert.equal(item?.perm, "sumber.lihat");
+    const data = NAV.find((g) => g.grup === "Data")!.items;
+    assert.equal(data[data.indexOf(item!) - 1]?.href, "/sumber-data");
+    assert.equal(activeNav("/data/indikator")?.href, "/data/indikator");
+    assert.deepEqual(remahRoti("/data/indikator"), ["Data", "Katalog indikator"]);
+    assert.equal(judulHalaman("/data/indikator"), "Katalog indikator");
+  });
+
+  it("rute terbuka bagi pemegang sumber.lihat (mis. STRATEGIS_BI) dan tertutup bagi yang tidak", () => {
+    assert.ok(canAccessRoute("STRATEGIS_BI", "/data/indikator"));
+    assert.ok(canAccessRoute("MANAJER_DATA", "/data/indikator"));
+    assert.equal(canAccessRoute("MANAJER_KEBIJAKAN", "/data/indikator"), false);
+    assert.equal(canAccessRoute("OPS_MAHASISWA", "/data/indikator"), false);
   });
 });
 

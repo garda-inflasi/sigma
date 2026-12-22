@@ -9,6 +9,7 @@
 //! 4. Serving (`gold/serving/` cold archive + PG hot window + Redis `epoch`/SSE).
 
 pub mod artifact_store;
+pub mod indikator_makro;
 pub mod ledger;
 pub mod lock_manager;
 pub mod medallion;

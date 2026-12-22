@@ -2,6 +2,7 @@
 
 import {
   BrainCircuit,
+  ChartLine,
   Download,
   LayoutDashboard,
   Map as IkonPeta,
@@ -54,6 +55,7 @@ import {
 import { FiscalSpace } from "./fiscal-space";
 import { FoodBalance } from "./food-balance";
 import { InflationHero } from "./inflation-hero";
+import { TabMakro } from "./makro-eksekutif";
 import { PanelTekananMl } from "./tekanan-ml";
 import { PrioritasPerbaikan } from "./prioritas-perbaikan";
 import { RingkasanDewan } from "./ringkasan-dewan";
@@ -62,18 +64,20 @@ import { XaiPanel } from "./xai-panel";
 
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
 
-type TabEksekutif = "ringkasan" | "daerah" | "proyeksi" | "neraca";
+type TabEksekutif = "ringkasan" | "daerah" | "proyeksi" | "neraca" | "makro";
 
 const TAB_PENUH: readonly TabEksekutif[] = [
   "ringkasan",
   "daerah",
   "proyeksi",
   "neraca",
+  "makro",
 ];
 const TAB_TANPA_PROYEKSI: readonly TabEksekutif[] = [
   "ringkasan",
   "daerah",
   "neraca",
+  "makro",
 ];
 
 /**
@@ -298,6 +302,7 @@ export function ExecutiveDashboard() {
       label: lihatFiskal ? "Neraca & fiskal" : "Neraca",
       icon: <Scale />,
     },
+    { value: "makro", label: "Makro", icon: <ChartLine /> },
   ];
 
   const pesanDemo =
@@ -498,6 +503,12 @@ export function ExecutiveDashboard() {
             </div>
           )}
         </IsiPas>
+      )}
+
+      {tab === "makro" && (
+        <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <TabMakro />
+        </div>
       )}
     </HalamanPas>
   );

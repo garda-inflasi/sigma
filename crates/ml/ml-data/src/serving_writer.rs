@@ -2,7 +2,8 @@
 //!
 //! 1. **S3/MinIO cold archive:** write cycle outputs + atomic `models/manifests/active.json` (ETag CAS).
 //! 2. **PostgreSQL hot serving (single tx):** insert predictions, clusters, XAI, inflation signals,
-//!    EWS signals, and atomically mark `ml_training_cycles.status` (`BERJALAN` -> `BERHASIL`/`SEBAGIAN`).
+//!    EWS signals, BPS macro indicators, and atomically mark `ml_training_cycles.status`
+//!    (`BERJALAN` -> `BERHASIL`/`SEBAGIAN`).
 //! 3. **Redis / Valkey (graceful degradation):** `INCR ml:epoch`, cache latest cycle snapshot,
 //!    and `PUBLISH ml:events` for SSE streams in `apiv2`.
 
@@ -11,7 +12,7 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use chrono::{NaiveDate, TimeDelta, Utc};
 use ml_domain::constants::HOT_WINDOW_DAYS;
-use ml_domain::entities::CycleOutputs;
+use ml_domain::entities::{CycleOutputs, MacroIndicatorRow};
 use ml_domain::enums::CycleStatus;
 use ml_domain::errors::DomainError;
 use redis::AsyncCommands;
@@ -189,6 +190,7 @@ pub async fn commit_to_postgres_with_origin(
     for sql in [
         "DELETE FROM ml_predictions WHERE cycle_id = $1",
         "DELETE FROM region_clusters WHERE cycle_id = $1",
+        "DELETE FROM ml_macro_indicators WHERE cycle_id = $1",
     ] {
         sqlx::query(sql)
             .bind(&s.cycle_id)
@@ -367,6 +369,8 @@ pub async fn commit_to_postgres_with_origin(
         .map_err(|e| DomainError::Storage(format!("gagal insert ml_ews_signals: {e}")))?;
     }
 
+    write_macro_indicators(&mut tx, outputs).await?;
+
     // 7. Atomically promote cycle status inside the same transaction.
     sqlx::query("UPDATE ml_training_cycles SET status = $2, updated_at = now() WHERE cycle_id = $1")
         .bind(&s.cycle_id)
@@ -519,6 +523,81 @@ async fn write_forecast_series(
     Ok(())
 }
 
+/// Whether a macro row fits the columns of `ml_macro_indicators` (migration 000135).
+fn macro_row_fits(r: &MacroIndicatorRow) -> bool {
+    let within = |s: &str, max: usize| !s.is_empty() && s.chars().count() <= max;
+    within(&r.domain, 32)
+        && within(&r.indikator, 120)
+        && within(&r.wilayah_kode, 16)
+        && r.satuan.chars().count() <= 32
+        && within(&r.sumber, 32)
+        && r.nilai.is_finite()
+}
+
+/// Persist the BPS indicators the cycle read (`ml_macro_indicators`, the cycle's macro block) in one statement.
+/// Rows are removed with their cycle (`ON DELETE CASCADE`).
+async fn write_macro_indicators(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    outputs: &CycleOutputs,
+) -> Result<(), DomainError> {
+    let rows: Vec<&MacroIndicatorRow> = outputs
+        .macro_indicators
+        .iter()
+        .filter(|r| macro_row_fits(r))
+        .collect();
+    let skipped = outputs.macro_indicators.len() - rows.len();
+    if skipped > 0 {
+        tracing::warn!(
+            skipped,
+            "baris indikator makro melebihi batas kolom; tidak disimpan"
+        );
+    }
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let col = |f: fn(&MacroIndicatorRow) -> String| rows.iter().map(|r| f(r)).collect::<Vec<String>>();
+    let s = &outputs.summary;
+    sqlx::query(
+        r#"
+        INSERT INTO ml_macro_indicators (
+            cycle_id, cycle_timestamp, domain, indikator, wilayah_kode, periode, nilai, satuan,
+            perubahan, sumber, is_carried_forward, last_available_date
+        )
+        SELECT $1, $2, m.domain, m.indikator, m.wilayah_kode, m.periode, m.nilai, m.satuan,
+               m.perubahan, m.sumber, m.is_carried_forward, m.last_available_date
+        FROM UNNEST($3::text[], $4::text[], $5::text[], $6::date[], $7::float8[], $8::text[], $9::float8[],
+                    $10::text[], $11::bool[], $12::date[])
+             WITH ORDINALITY AS m(domain, indikator, wilayah_kode, periode, nilai, satuan, perubahan, sumber,
+                                  is_carried_forward, last_available_date, urutan)
+        ORDER BY m.urutan
+        "#,
+    )
+    .bind(&s.cycle_id)
+    .bind(s.cycle_timestamp)
+    .bind(col(|r| r.domain.clone()))
+    .bind(col(|r| r.indikator.clone()))
+    .bind(col(|r| r.wilayah_kode.clone()))
+    .bind(rows.iter().map(|r| r.periode).collect::<Vec<NaiveDate>>())
+    .bind(rows.iter().map(|r| r.nilai).collect::<Vec<f64>>())
+    .bind(col(|r| r.satuan.clone()))
+    .bind(
+        rows.iter()
+            .map(|r| r.perubahan.filter(|v| v.is_finite()))
+            .collect::<Vec<Option<f64>>>(),
+    )
+    .bind(col(|r| r.sumber.clone()))
+    .bind(rows.iter().map(|r| r.is_carried_forward).collect::<Vec<bool>>())
+    .bind(
+        rows.iter()
+            .map(|r| r.last_available_date)
+            .collect::<Vec<Option<NaiveDate>>>(),
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| DomainError::Storage(format!("gagal insert ml_macro_indicators: {e}")))?;
+    Ok(())
+}
+
 /// Publish cycle promotion to Redis (`epoch` bump, cached summary, SSE pub/sub).
 ///
 /// Failures degrade gracefully and never roll back the committed S3/PostgreSQL cycle.
@@ -624,6 +703,7 @@ mod tests {
             risk_predictions: vec![],
             xai: vec![],
             ews_signals: vec![],
+            macro_indicators: vec![],
         };
 
         let (prefix, manifest_key, sha1) = archive_to_s3(&store, &outputs, "v1").await.unwrap();

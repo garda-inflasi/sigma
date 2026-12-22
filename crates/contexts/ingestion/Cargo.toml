@@ -15,5 +15,8 @@ thiserror.workspace = true
 url.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+ml-domain = { path = "../../ml/ml-domain" }
+
 [lints]
 workspace = true

@@ -139,21 +139,36 @@ export interface SinyalEwsMlResponse {
   alert: { id: string; kode: string | null; status: string } | null;
 }
 
+/** Satu baris `public.crawl_runs` seperti dikirim `/v1/ml/freshness`. */
+export interface RunKesegaranMl {
+  run_id: string;
+  crawl_date: string;
+  mulai: string;
+  selesai: string | null;
+  status: string;
+  /** Selalu bilangan bulat; 0 untuk run yang tidak menyimpan data. */
+  jumlah_baru: number;
+  jumlah_diteruskan?: number;
+  /** Tanggal data terbaru dalam Parquet run ini (null bila run tidak menyimpan data). */
+  last_available_date: string | null;
+  pesan?: string;
+  pemicu?: string;
+}
+
 export interface SumberKesegaranMlResponse {
   sumber: string;
   dataset: string;
   kategori: "SEGAR" | "BASI" | "GAGAL" | "DILEWATI" | "BELUM_ADA_RUN_TERJADWAL";
   status: string | null;
   pesan: string;
+  /** Tanggal data terakhir yang benar-benar tersimpan; tidak tertimpa run duplikat, dilewati, atau gagal. */
   last_available_date: string | null;
+  /** Umur tanggal itu terhadap hari ini WIB; 0 untuk data prakiraan yang menjangkau masa depan. */
   umur_hari: number | null;
-  run_terakhir: {
-    run_id: string;
-    crawl_date: string;
-    selesai: string | null;
-    status: string;
-    jumlah_baru: number | null;
-  } | null;
+  /** Run jadwal/manual terbaru, apa pun statusnya. */
+  run_terakhir: RunKesegaranMl | null;
+  /** Run terbaru yang membawa data baru (FRESH dengan jumlah_baru > 0). */
+  run_segar_terakhir?: RunKesegaranMl | null;
 }
 
 export interface LampiranMlResponse {

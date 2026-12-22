@@ -168,12 +168,19 @@ pub struct RunSummary {
     /// Object key of the Parquet file written by this run (`None` when nothing was stored).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parquet_key: Option<String>,
+    /// A forced run stored data identical to what an earlier run already stored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub identical_to_stored: bool,
 }
 
 impl RunSummary {
-    /// This run stored new observations that downstream training can read.
+    /// This run stored new observations that downstream training can read. A forced pull of unchanged
+    /// data is stored again but gives training nothing new.
     pub fn has_new_data(&self) -> bool {
-        self.status == SourceStatus::Fresh && self.new_count > 0 && self.parquet_key.is_some()
+        self.status == SourceStatus::Fresh
+            && self.new_count > 0
+            && self.parquet_key.is_some()
+            && !self.identical_to_stored
     }
 }
 

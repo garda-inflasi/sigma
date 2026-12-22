@@ -33,12 +33,18 @@ enum Commands {
     Run {
         #[arg(long)]
         source: String,
+        /// Simpan ulang sebagai FRESH walau data sumber identik dengan yang sudah tersimpan.
+        #[arg(long, default_value_t = false)]
+        force: bool,
     },
     /// Jalankan seluruh sumber aktif default (sekali jalan).
     RunAll {
         /// Skip auto-trigger `ml-worker:8092/run` (mis. saat shadow run).
         #[arg(long, default_value_t = false)]
         no_notify_ml: bool,
+        /// Simpan ulang sebagai FRESH walau data sumber identik dengan yang sudah tersimpan.
+        #[arg(long, default_value_t = false)]
+        force: bool,
     },
     /// Jalankan backfill historis untuk satu sumber (`PIHPS`, `OPEN_METEO`, `BPS`, `DJPK`).
     Backfill {
@@ -93,8 +99,8 @@ async fn run() -> Result<(), String> {
 
     match cli.command.unwrap_or(Commands::Serve) {
         Commands::Healthcheck => run_healthcheck(cfg.ops_addr).await,
-        Commands::Run { source } => {
-            let orch = CrawlOrchestrator::new(cfg, writer, pool);
+        Commands::Run { source, force } => {
+            let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
             let summaries = orch
                 .run_sources(&[source], TriggerType::Manual, None, None, None, cancel, None)
                 .await
@@ -103,9 +109,9 @@ async fn run() -> Result<(), String> {
             println!("{json}");
             Ok(())
         }
-        Commands::RunAll { no_notify_ml } => {
+        Commands::RunAll { no_notify_ml, force } => {
             let sources: Vec<String> = DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect();
-            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool);
+            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(force);
             let summaries = orch
                 .run_sources(&sources, TriggerType::Manual, None, None, None, cancel, None)
                 .await

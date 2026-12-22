@@ -1119,8 +1119,12 @@ export const usePipelineJobs = (enabled = true) => {
 export function useTriggerCrawler() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { sumber?: string[]; gagal_saja?: boolean; lanjut_ml?: boolean }) =>
-      triggerCrawlerJob(input),
+    mutationFn: (input: {
+      sumber?: string[];
+      gagal_saja?: boolean;
+      lanjut_ml?: boolean;
+      force?: boolean;
+    }) => triggerCrawlerJob(input),
     onSuccess: (snap, vars) => {
       qc.setQueryData(qk.crawler.jobs(), snap);
       qc.invalidateQueries({ queryKey: qk.crawler.freshness() });

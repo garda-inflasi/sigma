@@ -33,12 +33,13 @@ import {
   type PipelineJobsSnapshot,
 } from "@/lib/api/pipeline-jobs";
 import type {
+  RunKesegaranMl,
   SiklusMlResponse,
   SumberKesegaranMlResponse,
 } from "@/lib/api/ml-prod";
 import { useCan, useOptionalSession } from "@/lib/auth/session-context";
 import type { Tone } from "@/lib/design/tokens";
-import { formatRelatif } from "@/lib/format";
+import { formatAngka, formatRelatif, formatTanggal } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { ease } from "@/lib/motion/presets";
 import {
@@ -80,6 +81,47 @@ const JADWAL_DEFAULT: Record<string, string> = {
   BAPANAS: "Harian · 06:00 WIB",
   LAPANGAN: "Tiap 1 jam (xx:00 WIB)",
 };
+
+/** Tanggal hari ini di WIB (YYYY-MM-DD), patokan umur data yang sama dengan API. */
+function hariIniWib(sekarang = new Date()): string {
+  return new Date(sekarang.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** Keterangan umur di bawah tanggal data terakhir; null bila tidak ada tanggal. */
+export function keteranganUmurData(
+  tanggal: string | null,
+  umurHari: number | null,
+  sekarang = new Date(),
+): string | null {
+  if (!tanggal) return null;
+  if (tanggal > hariIniWib(sekarang)) return "termasuk prakiraan";
+  if (umurHari == null) return null;
+  if (umurHari <= 0) return "hari ini";
+  if (umurHari === 1) return "kemarin";
+  return `${formatAngka(umurHari)} hari lalu`;
+}
+
+/** Isi kolom "Dokumen baru": jumlah baris baru run terakhir dan, bila nol, sebabnya. */
+export function teksDokumenBaru(run: RunKesegaranMl | null): {
+  jumlah: string;
+  keterangan: string | null;
+} {
+  if (!run) return { jumlah: "—", keterangan: null };
+  const jumlah = formatAngka(run.jumlah_baru ?? 0);
+  if (run.status === "SKIPPED_DUPLICATE") return { jumlah, keterangan: "duplikat — data identik" };
+  if (run.status === "SKIPPED") return { jumlah, keterangan: "dilewati" };
+  if (run.status === "ERROR") return { jumlah, keterangan: "gagal" };
+  if (run.status === "STALE_CARRIED_FORWARD") return { jumlah, keterangan: "tidak ada data baru" };
+  if (run.pesan?.startsWith("dipaksa ulang")) return { jumlah, keterangan: "ditarik ulang — data identik" };
+  return { jumlah, keterangan: null };
+}
+
+/** Isi kolom "Crawl terakhir": waktu selesai, atau waktu mulai bila run belum selesai. */
+export function teksCrawlTerakhir(run: RunKesegaranMl | null): string {
+  if (!run) return "Belum ada";
+  if (run.selesai) return formatRelatif(run.selesai);
+  return `berjalan · mulai ${formatRelatif(run.mulai)}`;
+}
 
 function hitungMundurJamBerikutnya(): string {
   const now = new Date();
@@ -254,31 +296,64 @@ export function CrawlerPage() {
       {
         accessorKey: "last_available_date",
         header: "Tanggal data terakhir",
-        cell: ({ row }) => (
-          <span className="font-mono text-xs tabular-nums">
-            {row.original.last_available_date ?? "—"}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const { last_available_date: tanggal, umur_hari: umur } = row.original;
+          const ket = keteranganUmurData(tanggal, umur);
+          return (
+            <div className="whitespace-nowrap">
+              <div className="font-mono text-xs tabular-nums text-foreground">{tanggal ?? "—"}</div>
+              {ket && (
+                <div
+                  className={cn(
+                    "text-[11px]",
+                    umur != null && umur > 7 ? "text-amber-600" : "text-muted-foreground",
+                  )}
+                >
+                  {ket}
+                </div>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "dokumen",
         header: "Dokumen baru",
-        cell: ({ row }) => (
-          <span className="font-mono text-xs tabular-nums">
-            {row.original.run_terakhir?.jumlah_baru ?? 0}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const { jumlah, keterangan } = teksDokumenBaru(row.original.run_terakhir);
+          const segar = row.original.run_segar_terakhir;
+          return (
+            <div
+              className="whitespace-nowrap"
+              title={
+                segar && segar.run_id !== row.original.run_terakhir?.run_id && segar.selesai
+                  ? `Data baru terakhir: ${formatAngka(segar.jumlah_baru)} baris, ${formatRelatif(segar.selesai)}`
+                  : undefined
+              }
+            >
+              <div className="font-mono text-xs tabular-nums text-foreground">{jumlah}</div>
+              {keterangan && (
+                <div className="text-[11px] text-muted-foreground">{keterangan}</div>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "terakhir",
         header: "Crawl terakhir",
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground whitespace-nowrap">
-            {row.original.run_terakhir?.selesai
-              ? formatRelatif(row.original.run_terakhir.selesai)
-              : "Belum ada"}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const run = row.original.run_terakhir;
+          const waktu = run?.selesai ?? run?.mulai;
+          return (
+            <span
+              className="text-xs text-muted-foreground whitespace-nowrap"
+              title={waktu ? `${formatTanggal(waktu, "d MMM yyyy HH:mm")} · ${run?.pemicu ?? ""}` : undefined}
+            >
+              {teksCrawlTerakhir(run)}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "pesan",
@@ -293,29 +368,42 @@ export function CrawlerPage() {
           const isError =
             row.original.kategori === "GAGAL" ||
             row.original.kategori === "BASI";
+          // Data lapangan disinkronkan crawler tiap jam; API menolak crawl manualnya.
+          const lapangan = row.original.sumber === "LAPANGAN";
+          // Crawl biasa atas data yang identik hanya menghasilkan duplikat lagi: tarik ulang dengan paksa.
+          const duplikat = row.original.run_terakhir?.status === "SKIPPED_DUPLICATE";
+          const nonaktif = !bolehEksekusi || sedangBerjalan || triggerCrawler.isPending || lapangan;
+          const judulLapangan = lapangan ? "Data lapangan disinkronkan otomatis tiap jam" : undefined;
           return (
             <div className="flex items-center justify-end gap-1.5">
               <Button
                 size="sm"
                 variant={isError ? "default" : "outline"}
                 className="h-7 px-2.5 text-xs"
-                disabled={!bolehEksekusi || sedangBerjalan || triggerCrawler.isPending}
+                disabled={nonaktif}
+                title={
+                  judulLapangan ??
+                  (duplikat
+                    ? "Data sumber terakhir identik. Tarik ulang dan simpan sebagai FRESH."
+                    : undefined)
+                }
                 onClick={(e) => {
                   e.stopPropagation();
                   triggerCrawler.mutate({
                     sumber: [row.original.sumber],
                     lanjut_ml: false,
+                    ...(duplikat && !isError ? { force: true } : {}),
                   });
                 }}
               >
                 <RotateCcw className="size-3 mr-1" />
-                {isError ? "Retry" : "Crawl"}
+                {isError ? "Retry" : duplikat ? "Tarik ulang" : "Crawl"}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 className="h-7 px-2.5 text-xs"
-                disabled={!bolehEksekusi || sedangBerjalan || triggerCrawler.isPending}
+                disabled={nonaktif}
                 onClick={(e) => {
                   e.stopPropagation();
                   triggerCrawler.mutate({
@@ -323,7 +411,7 @@ export function CrawlerPage() {
                     lanjut_ml: true,
                   });
                 }}
-                title="Crawl sumber ini lalu langsung latih ulang model ML"
+                title={judulLapangan ?? "Crawl sumber ini lalu langsung latih ulang model ML"}
               >
                 <Workflow className="size-3 mr-1" />
                 + ML

@@ -13,7 +13,7 @@ use chrono::NaiveDate;
 use crawler::adapters::bps::BpsWebApiAdapter;
 use crawler::adapters::create_adapter;
 use crawler::config::{CrawlerConfig, parse_api_skip_robots_hosts};
-use crawler::control::{ControlRunExecutor, CrawlerControlState, build_control_router};
+use crawler::control::{ControlRunExecutor, CrawlerControlState, RunOptions, build_control_router};
 use crawler::ops::{ReadinessState, build_ops_router};
 use crawler::polite_http::{
     PoliteHttpClient, PoliteHttpConfig, parse_robots, redact_secrets, validate_outbound_url,
@@ -52,11 +52,11 @@ fn robots_txt_and_ssrf_and_secret_redaction() {
 #[tokio::test]
 async fn control_http_contract_matches_python_test_control_http() {
     let control = CrawlerControlState::new();
-    let captured = Arc::new(Mutex::new(Vec::<(Vec<String>, bool, String)>::new()));
+    let captured = Arc::new(Mutex::new(Vec::<(Vec<String>, RunOptions, String)>::new()));
     let cap_clone = captured.clone();
-    let exec: ControlRunExecutor = Arc::new(move |_st, sources, failed_only, job_id| {
+    let exec: ControlRunExecutor = Arc::new(move |_st, sources, options, job_id| {
         if let Ok(mut guard) = cap_clone.lock() {
-            guard.push((sources, failed_only, job_id));
+            guard.push((sources, options, job_id));
         }
     });
     let app = build_control_router(control.clone(), None, exec);
@@ -104,13 +104,28 @@ async fn control_http_contract_matches_python_test_control_http() {
         .header("content-type", "application/json")
         .body(Body::from(json!({"sumber": ["PIHPS"], "job_id": "j-2"}).to_string()))
         .expect("req");
-    let resp = app.oneshot(dup_req).await.expect("resp");
+    let resp = app.clone().oneshot(dup_req).await.expect("resp");
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     let conflict: Value = serde_json::from_slice(&to_bytes(resp.into_body(), 8192).await.expect("bytes")).expect("json");
     assert_eq!(conflict["error"], json!("SEDANG_BERJALAN"));
+
+    // After that run, a forced run reaches the executor with `force` and says so in the log.
+    control.finish(None);
+    let forced = Request::builder()
+        .method(Method::POST)
+        .uri("/run")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"sumber": ["PIHPS"], "force": true, "job_id": "j-3"}).to_string()))
+        .expect("req");
+    let resp = app.oneshot(forced).await.expect("resp");
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    assert!(control.snapshot().logs.iter().any(|l| l.contains("Mode paksa")));
     assert_eq!(
         *captured.lock().expect("lock"),
-        vec![(vec!["PIHPS".into(), "BMKG".into()], false, "j-1".into())]
+        vec![
+            (vec!["PIHPS".into(), "BMKG".into()], RunOptions::default(), "j-1".into()),
+            (vec!["PIHPS".into()], RunOptions { failed_only: false, force: true }, "j-3".into()),
+        ]
     );
 }
 
@@ -331,6 +346,7 @@ fn deliberate_skip_is_logged_as_skip_not_error() {
         last_available_date: None,
         message: "DILEWATI: robots.txt".into(),
         parquet_key: None,
+        identical_to_stored: false,
     };
     control.record_progress("BMKG", "peringatan_dini_cuaca", 1, 2, Some(&summary(SourceStatus::Skipped)));
     control.record_progress("BMKG", "prakiraan_cuaca_adm4", 2, 2, Some(&summary(SourceStatus::Error)));

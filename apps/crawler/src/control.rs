@@ -28,8 +28,17 @@ use crate::storage::Zone1ParquetWriter;
 
 const MAX_LOG_ENTRIES: usize = 120;
 
+/// Options of one manual run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunOptions {
+    /// Only the sources whose newest run failed.
+    pub failed_only: bool,
+    /// Store every dataset again as `FRESH`, also when the source sent the same data as before.
+    pub force: bool,
+}
+
 pub type ControlRunExecutor = Arc<
-    dyn Fn(CrawlerControlState, Vec<String>, bool, String) + Send + Sync + 'static,
+    dyn Fn(CrawlerControlState, Vec<String>, RunOptions, String) + Send + Sync + 'static,
 >;
 
 #[derive(Debug, Clone, Serialize)]
@@ -303,6 +312,8 @@ struct RunRequestBody {
     #[serde(default)]
     gagal_saja: Option<bool>,
     #[serde(default)]
+    force: Option<bool>,
+    #[serde(default)]
     job_id: Option<String>,
 }
 
@@ -384,7 +395,11 @@ async fn run_handler(
             .into_response();
     }
 
-    (state.executor)(state.control.clone(), sources, failed_only, job_id);
+    let force = req.force.unwrap_or(false);
+    if force {
+        state.control.push_log("[INFO] Mode paksa: data yang identik tetap disimpan ulang sebagai FRESH.".into());
+    }
+    (state.executor)(state.control.clone(), sources, RunOptions { failed_only, force }, job_id);
     (
         StatusCode::ACCEPTED,
         Json(json!({
@@ -401,13 +416,13 @@ pub fn default_control_executor(
     pool: Option<PgPool>,
     cancel: CancellationToken,
 ) -> ControlRunExecutor {
-    Arc::new(move |state, sources, _failed_only, _job_id| {
+    Arc::new(move |state, sources, options: RunOptions, _job_id| {
         let cfg = cfg.clone();
         let writer = writer.clone();
         let pool = pool.clone();
         let cancel = cancel.clone();
         tokio::spawn(async move {
-            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool);
+            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(options.force);
             let cb_state = state.clone();
             let cb = move |src: &str, ds: &str, done: usize, total: usize, summary: Option<&RunSummary>| {
                 cb_state.record_progress(src, ds, done, total, summary);

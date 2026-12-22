@@ -280,7 +280,7 @@ async fn stock_moves_between_facilities_and_never_exceeds_what_is_there() {
     assert_eq!(t["di_luar_rentang"][0]["batas_maks_c"], 6.0);
     let t = ops.cs_telemetri(&[baca(5, 9.0)], &p).await.unwrap();
     assert_eq!((&t["diterima"], &t["duplikat"], &t["lot_risiko_diperbarui"]), (&json!(0), &json!(1), &json!(0)), "sent twice, counted once");
-    let detail = ops.cs_detail(&a, 48).await.unwrap().unwrap();
+    let detail = ops.cs_detail(&a, 48, true).await.unwrap().unwrap();
     assert_eq!((&detail["fasilitas"]["suhu_aktual_c"], &detail["fasilitas"]["alarm_suhu"]), (&json!(9), &json!(true)));
     let luar: Vec<_> = detail["telemetri"].as_array().unwrap().iter().map(|t| t["di_luar_rentang"].as_bool().unwrap()).collect();
     assert_eq!(luar, [false, true], "oldest first");
@@ -292,7 +292,7 @@ async fn stock_moves_between_facilities_and_never_exceeds_what_is_there() {
     let r = ops.cs_bulk(AksiLot::Buang, &[lot_id, lot_baru], aktor, &p).await.unwrap();
     assert_eq!((&r["berhasil"], &r["volume_ton"]), (&json!(2), &json!(8.0)));
     assert!(matches!(trx(keluar(lot_id, Volume::Semua), None).await, Err(KernelError::Conflict(_))), "the lot is empty");
-    assert!(ops.cs_detail("TIDAK-ADA", 48).await.unwrap().is_none());
+    assert!(ops.cs_detail("TIDAK-ADA", 48, true).await.unwrap().is_none());
 
     for sql in [
         "DELETE FROM transaksi_stok WHERE oleh_id = (SELECT id FROM pengguna WHERE id::text = $1)",
@@ -339,7 +339,7 @@ async fn a_region_without_a_balance_is_unknown_and_the_cycle_reason_follows_the_
     .await
     .unwrap();
 
-    let wilayah = PgOps1116::new(pool.clone()).spasial_wilayah().await.unwrap();
+    let wilayah = PgOps1116::new(pool.clone()).spasial_wilayah(true).await.unwrap();
     let siklus = PgG1Repo::new(pool.clone()).get_siklus_aktif("99").await.unwrap().unwrap();
     bersih().await;
 

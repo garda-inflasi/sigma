@@ -12,6 +12,7 @@ import {
 import {
   amplop,
   pasangFetchPalsu,
+  penggunaSesi,
   renderHalaman,
   type FetchPalsu,
 } from "@/test/render";
@@ -81,5 +82,49 @@ describe("ExecutiveDashboard: Ringkasan Dewan Pengarah per daerah", () => {
       screen.getByRole("heading", { name: "Kota Banda Aceh" }),
       "prioritas teratas terpilih",
     );
+  });
+});
+
+describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
+  const hrefImpor = () =>
+    screen
+      .queryAllByRole("link", { name: /Impor data resmi/ })
+      .map((a) => a.getAttribute("href"));
+
+  it("pemegang sumber.kelola mendapat tautan ke tab impor yang sesuai", async () => {
+    pasang();
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif" });
+    await screen.findByText(
+      "Belum ada data inflasi bulanan. Angka resmi masuk lewat impor dari BPS.",
+    );
+    assert.ok(hrefImpor().includes("/data/impor"));
+    // Kartu "Inflasi vs sasaran" yang belum berdata juga membuka halaman impor.
+    const strip = screen.getByRole("list", { name: "Ringkasan keputusan" });
+    assert.equal(
+      within(strip).getByRole("link", { name: /Inflasi vs sasaran/ }).getAttribute("href"),
+      "/data/impor",
+    );
+  });
+
+  it("tab Neraca: tautan neraca pangan dan ruang fiskal", async () => {
+    pasang();
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=neraca" });
+    await screen.findByText("Belum ada data neraca pangan.");
+    assert.deepEqual(hrefImpor(), [
+      "/data/impor?tab=neraca-pangan",
+      "/data/impor?tab=ruang-fiskal",
+    ]);
+  });
+
+  it("peran tanpa sumber.kelola tidak melihat tautan impor", async () => {
+    pasang();
+    renderHalaman(<ExecutiveDashboard />, {
+      url: "/eksekutif?tab=neraca",
+      sesi: penggunaSesi({ role: "STRATEGIS_BI" }),
+    });
+    await screen.findByText(
+      "Belum ada data ruang fiskal. Angka resmi masuk lewat impor dari DJPb.",
+    );
+    assert.deepEqual(hrefImpor(), []);
   });
 });

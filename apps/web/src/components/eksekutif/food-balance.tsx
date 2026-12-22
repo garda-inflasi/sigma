@@ -3,6 +3,7 @@
 import { motion } from "motion/react";
 import { KomoditasIcon } from "@/components/garda/komoditas-icon";
 import { PanelTitle } from "@/components/garda/page-header";
+import { labelSumberAngka } from "@/lib/api/eksekutif";
 import type { RingkasanEksekutif, SumberAngka } from "@/lib/data/types";
 import { formatAngka, formatPersen } from "@/lib/format";
 import { ease } from "@/lib/motion/presets";
@@ -18,7 +19,7 @@ export function FoodBalance({ data, sumber }: { data: NonNullable<RingkasanEksek
 
   return (
     <section className="glass flex w-full flex-col rounded-lg p-3.5 lg:max-h-full lg:min-h-0">
-      <PanelTitle title="Neraca pangan" description={`Produksi terhadap kebutuhan bulanan provinsi, ${sumber === "DEMO" ? "data demo" : sumber}`} />
+      <PanelTitle title="Neraca pangan" description={`Produksi terhadap kebutuhan bulanan provinsi, ${sumber === "DEMO" ? "data demo" : labelSumberAngka(sumber)}`} />
       <div className="mt-2 grid shrink-0 grid-cols-[128px_1fr_92px] gap-3 pr-1 text-[11px] text-muted-foreground max-sm:grid-cols-[100px_1fr_80px]">
         <span aria-hidden />
         <span className="flex justify-between"><span>Defisit</span><span>Surplus</span></span>

@@ -3,6 +3,9 @@
 //!
 //! Every part is optional: a missing view (image rolled out before migration 000146) or an unreadable table
 //! is reported in [`RegionContext::warnings`] and the cycle continues without that signal.
+//!
+//! Seed balances (`neraca_wilayah.sumber = 'DEMO'`) are never read: a cycle is a real output in every data
+//! environment, so its features and explanation cards rest on official balances only.
 
 use chrono::{NaiveDate, TimeDelta};
 use ml_domain::context::{
@@ -81,7 +84,7 @@ async fn balances(pool: &PgPool, today: NaiveDate) -> Result<Vec<RegionBalance>,
         SELECT komoditas_kode, kabupaten_kode, periode, surplus_defisit_ton::float8 AS ton,
                delta_harga_pct::float8 AS delta, sumber
         FROM public.neraca_wilayah
-        WHERE periode >= $1 AND periode <= $2
+        WHERE periode >= $1 AND periode <= $2 AND sumber <> 'DEMO'
         ORDER BY komoditas_kode, kabupaten_kode, periode
         "#,
     )

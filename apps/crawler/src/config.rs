@@ -102,20 +102,70 @@ fn parse_bps_variables() -> Result<BTreeMap<String, String>, CrawlerError> {
     let Some(raw) = env_nonempty(&["BPS_VARIABEL_JSON"]) else {
         return Ok(BTreeMap::new());
     };
-    let parsed: BTreeMap<String, serde_json::Value> = serde_json::from_str(&raw)
+    parse_bps_variables_json(&raw)
+}
+
+/// Value of a `BPS_VARIABEL_JSON` key for an indicator BPS does not publish in a usable form: the
+/// indicator is left out on purpose, so it is not counted as a failed request.
+pub const BPS_VARIABEL_DILEWATI: &str = "-";
+
+/// One `BPS_VARIABEL_JSON` value: `"<var>"`, `"<domain>:<var>"` or `"<domain>:<var>:<turvar>"`.
+///
+/// The domain picks the BPS table set (`1100` Aceh, `0000` national) and the turvar the column to
+/// read when a table has no `Jumlah`/`Total` column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BpsVariableRef<'a> {
+    pub domain: Option<&'a str>,
+    pub var_id: &'a str,
+    pub turvar: Option<&'a str>,
+}
+
+/// Parse one variable reference; digits only, the domain exactly four of them.
+pub fn parse_bps_variable_ref(raw: &str) -> Option<BpsVariableRef<'_>> {
+    let id = |s: &str| (1..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    let domain = |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit());
+    match raw.trim().split(':').collect::<Vec<_>>().as_slice() {
+        [v] if id(v) => Some(BpsVariableRef {
+            domain: None,
+            var_id: v,
+            turvar: None,
+        }),
+        [d, v] if domain(d) && id(v) => Some(BpsVariableRef {
+            domain: Some(d),
+            var_id: v,
+            turvar: None,
+        }),
+        [d, v, t] if domain(d) && id(v) && id(t) => Some(BpsVariableRef {
+            domain: Some(d),
+            var_id: v,
+            turvar: Some(t),
+        }),
+        _ => None,
+    }
+}
+
+/// Parse and check `BPS_VARIABEL_JSON`; a value in an unknown format stops the start-up.
+pub fn parse_bps_variables_json(raw: &str) -> Result<BTreeMap<String, String>, CrawlerError> {
+    let parsed: BTreeMap<String, serde_json::Value> = serde_json::from_str(raw)
         .map_err(|e| CrawlerError::Config(format!("BPS_VARIABEL_JSON tidak valid: {e}")))?;
-    Ok(parsed
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let s = match v {
-                serde_json::Value::String(s) => s,
-                serde_json::Value::Number(n) => n.to_string(),
-                _ => return None,
-            };
-            let t = s.trim();
-            (!t.is_empty()).then(|| (k, t.to_string()))
-        })
-        .collect())
+    let mut out = BTreeMap::new();
+    for (key, value) in parsed {
+        let text = match value {
+            serde_json::Value::String(s) => s.trim().to_string(),
+            serde_json::Value::Number(n) => n.to_string(),
+            _ => continue,
+        };
+        if text.is_empty() {
+            continue;
+        }
+        if text != BPS_VARIABEL_DILEWATI && parse_bps_variable_ref(&text).is_none() {
+            return Err(CrawlerError::Config(format!(
+                "BPS_VARIABEL_JSON.{key} harus \"<var>\", \"<domain>:<var>\", \"<domain>:<var>:<turvar>\" atau \"-\""
+            )));
+        }
+        out.insert(key, text);
+    }
+    Ok(out)
 }
 
 /// Parse `CRAWLER_API_SKIP_ROBOTS_HOSTS`: exact host names only, `none` disables the allowlist.

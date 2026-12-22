@@ -16,9 +16,13 @@ use crawler_core::domain::{
 use kernel::SecretString;
 use serde_json::{Value, json};
 
+use crate::config::{BPS_VARIABEL_DILEWATI, parse_bps_variable_ref};
+
 pub const BPS_WEBAPI_BASE_URL: &str = "https://webapi.bps.go.id/v1/api";
 pub const BPS_ACEH_DOMAIN: &str = "1100";
 pub const BPS_BASE_YEAR: i32 = 1900;
+/// Years read for an annual indicator: BPS publishes those one to two years after the fact.
+pub const BPS_ANNUAL_LOOKBACK_YEARS: i32 = 2;
 
 /// Decode a base64 BPS table path token like `MjI0NSMy` into `(var_id, table_type)`.
 pub fn decode_bps_table_token(token: &str) -> Result<(String, String), CrawlerError> {
@@ -157,6 +161,17 @@ pub fn parse_bps_payload(
     spec: &BpsIndicatorSpec,
     safe_url: &str,
 ) -> Result<FetchOutcome, CrawlerError> {
+    parse_bps_payload_column(payload, dataset, spec, safe_url, None)
+}
+
+/// Like [`parse_bps_payload`], reading the given turvar column instead of the `Jumlah`/`Total` one.
+pub fn parse_bps_payload_column(
+    payload: &Value,
+    dataset: &DatasetDefinition,
+    spec: &BpsIndicatorSpec,
+    safe_url: &str,
+    turvar: Option<&str>,
+) -> Result<FetchOutcome, CrawlerError> {
     let Some(obj) = payload.as_object() else {
         return Err(CrawlerError::SchemaValidation("respons BPS tidak terbaca".into()));
     };
@@ -182,8 +197,15 @@ pub fn parse_bps_payload(
         )));
     }
     let turvars = obj.get("turvar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let Some((turvar_val, _)) = select_total_turvar(turvars) else {
-        outcome.reject("turvar_ambigu");
+    let chosen = match turvar {
+        Some(wanted) => turvars
+            .iter()
+            .any(|t| t.get("val").map(val_to_key).as_deref() == Some(wanted))
+            .then(|| wanted.to_string()),
+        None => select_total_turvar(turvars).map(|(val, _)| val),
+    };
+    let Some(turvar_val) = chosen else {
+        outcome.reject(if turvar.is_some() { "turvar_tidak_ada" } else { "turvar_ambigu" });
         return Ok(outcome);
     };
     let Some(datacontent) = obj.get("datacontent").and_then(Value::as_object) else {
@@ -301,7 +323,9 @@ impl BpsWebApiAdapter {
             return Ok(combined);
         };
 
-        let has_var_id = |key: &str| self.variables.get(key).is_some_and(|v| !v.is_empty());
+        let has_var_id = |key: &str| {
+            self.variables.get(key).is_some_and(|v| !v.is_empty() && v != BPS_VARIABEL_DILEWATI)
+        };
         let specs = bps_indicator_specs(&dataset.name);
         if specs.iter().all(|s| s.fallback_var_id.is_empty() && !has_var_id(s.key)) {
             let keys: Vec<&str> = specs.iter().map(|s| s.key).collect();
@@ -312,40 +336,55 @@ impl BpsWebApiAdapter {
         }
 
         for spec in specs {
-            let domain = if spec.domain_override.is_empty() {
+            let configured = self.variables.get(spec.key).map(String::as_str).filter(|s| !s.is_empty());
+            if configured == Some(BPS_VARIABEL_DILEWATI) {
+                combined.warnings.push(format!(
+                    "{}: sengaja dilewati (BPS_VARIABEL_JSON bernilai \"-\")",
+                    spec.key
+                ));
+                continue;
+            }
+            let Some(raw_ref) =
+                configured.or_else(|| (!spec.fallback_var_id.is_empty()).then_some(spec.fallback_var_id))
+            else {
+                combined.failed_count += 1;
+                combined.warnings.push(format!(
+                    "{}: variabel belum dikonfigurasi pada BPS_VARIABEL_JSON",
+                    spec.key
+                ));
+                continue;
+            };
+            let Some(var_ref) = parse_bps_variable_ref(raw_ref) else {
+                combined.failed_count += 1;
+                combined.warnings.push(format!("{}: format id variabel BPS tidak dikenali", spec.key));
+                continue;
+            };
+            let domain = var_ref.domain.unwrap_or(if spec.domain_override.is_empty() {
                 BPS_ACEH_DOMAIN
             } else {
                 spec.domain_override
-            };
-            let var_id = match self
-                .variables
-                .get(spec.key)
-                .map(String::as_str)
-                .filter(|s| !s.is_empty())
-                .or_else(|| (!spec.fallback_var_id.is_empty()).then_some(spec.fallback_var_id))
-            {
-                Some(v) => v.to_string(),
-                None => {
-                    combined.failed_count += 1;
-                    combined.warnings.push(format!(
-                        "{}: variabel belum dikonfigurasi pada BPS_VARIABEL_JSON",
-                        spec.key
-                    ));
-                    continue;
-                }
+            });
+            let (var_id, turvar) = (var_ref.var_id, var_ref.turvar);
+            let first_year = if spec.frequency == "TAHUNAN" {
+                start_year.min(end_year - BPS_ANNUAL_LOOKBACK_YEARS)
+            } else {
+                start_year
             };
 
-            for year in start_year..=end_year {
+            for year in first_year..=end_year {
                 combined.request_count += 1;
                 let th_id = year - BPS_BASE_YEAR;
-                let url = build_bps_data_url(domain, &var_id, th_id, api_key.expose());
+                let url = build_bps_data_url(domain, var_id, th_id, api_key.expose());
                 let safe_url = strip_bps_key(&url);
                 match client.get_json(&url, &[]).await {
-                    Ok(payload) => match parse_bps_payload(&payload, dataset, spec, &safe_url) {
+                    Ok(payload) => match parse_bps_payload_column(&payload, dataset, spec, &safe_url, turvar) {
                         Ok(parsed) => {
                             let mut cap_params = BTreeMap::new();
                             cap_params.insert("domain".into(), json!(domain));
                             cap_params.insert("var_id".into(), json!(var_id));
+                            if let Some(turvar) = turvar {
+                                cap_params.insert("turvar".into(), json!(turvar));
+                            }
                             cap_params.insert("th".into(), json!(th_id));
                             cap_params.insert("tahun".into(), json!(year));
                             combined.raw_captures.push(RawCapture {

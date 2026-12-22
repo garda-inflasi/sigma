@@ -55,6 +55,27 @@ fn is_demo_source(v: &Value) -> bool {
     ["sumber", "sumber_model", "sumber_narasi", "pemicu"]
         .iter()
         .any(|k| v.get(k).and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("DEMO")))
+        || bukti_dari_demo(v)
+}
+
+/// Whether an ML explanation card rests on seed rows: one of its `sumber_bukti` is `<tabel>:DEMO`, or its
+/// `bukti.sumber_neraca` is `DEMO`. Cycles run before ML ignored seed balances still carry such cards.
+pub fn bukti_dari_demo(v: &Value) -> bool {
+    let demo = |s: &str| s.trim().eq_ignore_ascii_case("DEMO");
+    let dari_sumber = v
+        .get("sumber_bukti")
+        .and_then(Value::as_array)
+        .is_some_and(|daftar| {
+            daftar
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|s| s.rsplit_once(':').is_some_and(|(_, asal)| demo(asal)))
+        });
+    dari_sumber
+        || v.get("bukti")
+            .and_then(|b| b.get("sumber_neraca"))
+            .and_then(Value::as_str)
+            .is_some_and(demo)
 }
 
 fn is_demo_record(v: &Value) -> bool {
@@ -180,6 +201,30 @@ mod tests {
                 "pipeline": { "demo": false, "bronze": 0, "silver": 0, "gold": 0, "mutu": { "lengkap": null } },
             })
         );
+        let mut staging = asli.clone();
+        filter_demo_data(&mut staging, DataEnvMode::Staging);
+        assert_eq!(staging, asli);
+    }
+
+    #[test]
+    fn prod_mode_drops_ml_cards_resting_on_demo_balances() {
+        let asli = json!({
+            "kartu_kendala": [
+                { "kelompok": "NERACA", "sumber_bukti": ["neraca_wilayah", "neraca_wilayah:DEMO"] },
+                { "kelompok": "NERACA", "sumber_bukti": ["neraca_wilayah"], "bukti": { "sumber_neraca": "demo" } },
+                { "kelompok": "NERACA", "sumber_bukti": ["neraca_wilayah", "neraca_wilayah:BAPANAS"] },
+                { "kelompok": "CUACA", "sumber_bukti": ["OPEN_METEO"] }
+            ]
+        });
+        let mut v = asli.clone();
+        filter_demo_data(&mut v, DataEnvMode::Prod);
+        let kelompok: Vec<_> = v["kartu_kendala"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|k| k["sumber_bukti"][1].clone())
+            .collect();
+        assert_eq!(kelompok, [json!("neraca_wilayah:BAPANAS"), Value::Null]);
         let mut staging = asli.clone();
         filter_demo_data(&mut staging, DataEnvMode::Staging);
         assert_eq!(staging, asli);

@@ -41,7 +41,7 @@ describe("activeNav", () => {
     );
     assert.deepEqual(
       NAV.find((g) => g.grup === "Data")?.items.map((i) => i.label),
-      ["Validasi harga", "Sumber data & API", "Pipeline & Crawler", "Master data"],
+      ["Validasi harga", "Sumber data & API", "Impor data resmi", "Pipeline & Crawler", "Master data"],
     );
     const master = NAV_FLAT.find((i) => i.href === "/master/komoditas");
     assert.equal(master?.badge, "master");

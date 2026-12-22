@@ -15,6 +15,7 @@ dashboard = { path = "../../contexts/dashboard" }
 ews = { path = "../../contexts/ews" }
 intervensi = { path = "../../contexts/intervensi" }
 harga = { path = "../../contexts/harga" }
+ingestion = { path = "../../contexts/ingestion" }
 kpi = { path = "../../contexts/kpi" }
 master = { path = "../../contexts/master" }
 kernel = { path = "../../kernel" }

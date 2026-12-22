@@ -19,6 +19,9 @@ import { PageHeader, PanelTitle } from "@/components/garda/page-header";
 import { PanelSkeleton, Shimmer } from "@/components/garda/shimmer";
 import { SpringLink } from "@/components/garda/spring-button";
 import { ViewTabs, type ViewTab } from "@/components/garda/view-tabs";
+import { TautanImpor, hrefImpor } from "@/components/impor-data/tautan-impor";
+import { labelSumberAngka } from "@/lib/api/eksekutif";
+import type { JenisImpor } from "@/lib/api/impor-data";
 import { useCan } from "@/lib/auth/session-context";
 import type { RingkasanEksekutif, SumberAngka } from "@/lib/data/types";
 import { severityMeta } from "@/lib/design/tokens";
@@ -73,11 +76,23 @@ const TAB_TANPA_PROYEKSI: readonly TabEksekutif[] = [
   "neraca",
 ];
 
-/** Panel kosong: blok yang datanya belum ada, bukan galat. */
-function Kosong({ judul, pesan }: { judul: string; pesan: string }) {
+/**
+ * Panel kosong: blok yang datanya belum ada, bukan galat. `impor` = angka resminya masuk lewat impor data resmi;
+ * pemegang izin `sumber.kelola` mendapat tautan langsung ke tab impornya.
+ */
+function Kosong({
+  judul,
+  pesan,
+  impor,
+}: {
+  judul: string;
+  pesan: string;
+  impor?: JenisImpor;
+}) {
   return (
     <section className="glass w-full rounded-lg p-3.5">
       <PanelTitle title={judul} description={pesan} />
+      {impor && <TautanImpor jenis={impor} className="mt-2" />}
     </section>
   );
 }
@@ -97,7 +112,7 @@ const blokDemo = (d: RingkasanEksekutif) =>
 const blokResmi = (d: RingkasanEksekutif) =>
   blokBerSumber(d)
     .filter((b) => b.sumber !== "DEMO")
-    .map((b) => `${b.nama} (${b.sumber})`);
+    .map((b) => `${b.nama} (${labelSumberAngka(b.sumber)})`);
 
 const LABEL_FISKAL = {
   MEMADAI: "Memadai",
@@ -118,11 +133,14 @@ function itemKeputusan(
     lihatEws,
     bukaNeraca,
     bukaDaerah,
+    bolehImpor = false,
   }: {
     lihatFiskal: boolean;
     lihatEws: boolean;
     bukaNeraca: () => void;
     bukaDaerah?: () => void;
+    /** Pemegang `sumber.kelola`: kartu inflasi yang belum berdata membuka halaman impor. */
+    bolehImpor?: boolean;
   },
 ): ItemRingkas[] {
   const inf = d?.inflasi;
@@ -156,6 +174,7 @@ function itemKeputusan(
         : "Menunggu impor dari BPS",
       tone: !inf ? "netral" : dalam ? "normal" : "defisit",
       arti: GLOSARIUM.inflasi,
+      href: d && !inf && bolehImpor ? hrefImpor("inflasi") : undefined,
     },
     {
       label: "Pendorong terbesar",
@@ -239,6 +258,7 @@ export function ExecutiveDashboard() {
   const lihatPrediksi = useCan("prediksi.lihat");
   const lihatBrief = useCan("brief.lihat");
   const lihatEws = useCan("ews.lihat");
+  const bolehImpor = useCan("sumber.kelola");
   const [tab, setTab] = useTabHalaman<TabEksekutif>(
     lihatPrediksi ? TAB_PENUH : TAB_TANPA_PROYEKSI,
     "ringkasan",
@@ -349,10 +369,11 @@ export function ExecutiveDashboard() {
               lihatEws,
               bukaNeraca: () => setTab("neraca"),
               bukaDaerah: () => setTab("daerah"),
+              bolehImpor,
             })}
           />
           <IsiPas kolom="lg:grid-cols-12">
-            <div className="scrollbar-thin flex min-w-0 flex-col gap-2.5 lg:col-span-8 lg:max-h-full lg:min-h-0 lg:overflow-y-auto">
+            <div className="scrollbar-thin flex min-w-0 flex-col gap-2.5 lg:col-span-8 lg:max-h-full lg:min-h-0 lg:overflow-y-auto [&>*]:shrink-0">
               {isLoading || !data ? (
                 <Shimmer className="h-80 w-full rounded-lg" />
               ) : data.inflasi ? (
@@ -361,6 +382,7 @@ export function ExecutiveDashboard() {
                 <Kosong
                   judul="Inflasi tahunan"
                   pesan="Belum ada data inflasi bulanan. Angka resmi masuk lewat impor dari BPS."
+                  impor="inflasi"
                 />
               )}
               <PanelTekananMl
@@ -372,7 +394,7 @@ export function ExecutiveDashboard() {
               />
               {lihatBrief && <LatestBrief />}
             </div>
-            <div className="scrollbar-thin flex min-w-0 flex-col gap-2.5 lg:col-span-4 lg:max-h-full lg:min-h-0 lg:overflow-y-auto">
+            <div className="scrollbar-thin flex min-w-0 flex-col gap-2.5 lg:col-span-4 lg:max-h-full lg:min-h-0 lg:overflow-y-auto [&>*]:shrink-0">
               {data?.prioritas && data.prioritas.length > 0 && (
                 <PrioritasPerbaikan
                   prioritas={data.prioritas}
@@ -456,6 +478,7 @@ export function ExecutiveDashboard() {
               <Kosong
                 judul="Neraca pangan"
                 pesan="Belum ada data neraca pangan."
+                impor="neraca-pangan"
               />
             )}
           </div>
@@ -469,6 +492,7 @@ export function ExecutiveDashboard() {
                 <Kosong
                   judul="Ruang fiskal"
                   pesan="Belum ada data ruang fiskal. Angka resmi masuk lewat impor dari DJPb."
+                  impor="ruang-fiskal"
                 />
               )}
             </div>

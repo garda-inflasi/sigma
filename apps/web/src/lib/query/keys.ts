@@ -29,6 +29,8 @@ export const qk = {
       ["operasional", "tren", kode, kab, env()] as const,
   },
   eksekutif: {
+    /** Akar seluruh query eksekutif (semua lingkungan data); dipakai invalidasi setelah impor data resmi. */
+    all: () => ["eksekutif"] as const,
     ringkasan: () => ["eksekutif", "ringkasan", env()] as const,
     xaiAll: () => ["eksekutif", "xai"] as const,
     xai: (kode: string, kabupaten?: string) =>
@@ -104,6 +106,11 @@ export const qk = {
     datasets: (params: ParamDaftarDataset = {}) => ["crawler", "datasets", params, env()] as const,
     pratinjau: (runId: string, saring: SaringPratinjau, page: number, limit: number) =>
       ["crawler", "datasets", "pratinjau", runId, saring, page, limit, env()] as const,
+  },
+  /** Impor data resmi (CSV/XLSX): status per jenis, terpisah per lingkungan data. */
+  imporData: {
+    all: () => ["impor-data"] as const,
+    ringkasan: () => ["impor-data", "ringkasan", env()] as const,
   },
   kpi: {
     list: () => ["kpi", "list", env()] as const,

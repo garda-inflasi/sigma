@@ -417,12 +417,13 @@ impl PgOps0510 {
     }
 
     /// Stock movements of the window and active routes. A row is in scope when either end is; who moved the stock and
-    /// why is never returned.
+    /// why is never returned. With `tanpa_demo` seed movements and routes are not counted.
     pub async fn dashboard_logistik(
         &self,
         w: Option<&Wilayah>,
         komoditas: Option<&str>,
         hari: NaiveDate,
+        tanpa_demo: bool,
     ) -> Result<Value, KernelError> {
         let kab = w.map_or(Some("-"), Wilayah::kode);
         let dari = hari - Duration::days(HARI_JENDELA - 1);
@@ -439,6 +440,7 @@ impl PgOps0510 {
                    LEFT JOIN cold_storage ft ON ft.id = t.fasilitas_tujuan_id LEFT JOIN kabupaten kt ON kt.kode = ft.kabupaten_kode
                   WHERE t.waktu >= $3 AND t.waktu < $4 AND ($2::text IS NULL OR s.komoditas_kode = $2)
                     AND ($1::text IS NULL OR fa.kabupaten_kode = $1 OR ft.kabupaten_kode = $1)
+                    AND NOT ($7 AND t.sumber = 'DEMO')
              ), per_kom AS (
                  SELECT komoditas_kode, komoditas_nama, SUM(volume_ton) AS total,
                         jsonb_build_object('jumlah', COUNT(*) FILTER (WHERE jenis = 'MASUK'), 'volume_ton', ROUND(COALESCE(SUM(volume_ton) FILTER (WHERE jenis = 'MASUK'), 0)::numeric, 1)) AS masuk,
@@ -453,6 +455,7 @@ impl PgOps0510 {
                    JOIN komoditas k ON k.kode = r.komoditas_kode
                   WHERE r.status <> 'DIGANTIKAN' AND ($2::text IS NULL OR r.komoditas_kode = $2)
                     AND ($1::text IS NULL OR r.asal_kode = $1 OR r.tujuan_kode = $1)
+                    AND NOT ($7 AND r.sumber = 'DEMO')
              )
              SELECT jsonb_build_object(
                  'dari', $5::date, 'sampai', $6::date,
@@ -471,6 +474,7 @@ impl PgOps0510 {
         .bind(awal_hari(hari + Duration::days(1)))
         .bind(dari)
         .bind(hari)
+        .bind(tanpa_demo)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| map_db("dashboard_logistik", e))

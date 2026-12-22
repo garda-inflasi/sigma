@@ -3,7 +3,7 @@
 //! All validators return `Result<_, KernelError::Validation>` with clear Indonesian messages
 //! that never leak SQL, stack traces, or internal identifiers.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 
 use crate::error::KernelError;
 
@@ -361,6 +361,42 @@ pub fn validate_iso_date(field: &str, raw: &str) -> Result<NaiveDate, KernelErro
     })
 }
 
+/// Validate a month written `YYYY-MM` or `YYYY-MM-DD` and return its first day.
+pub fn validate_month(field: &str, raw: &str) -> Result<NaiveDate, KernelError> {
+    reject_unsafe_chars(field, raw, false)?;
+    let s = raw.trim();
+    let tanggal = match s.len() {
+        7 => NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d").ok(),
+        10 => NaiveDate::parse_from_str(s, "%Y-%m-%d").ok(),
+        _ => None,
+    };
+    tanggal
+        .and_then(|d| d.with_day(1))
+        .ok_or_else(|| KernelError::Validation(format!("{field} harus berformat YYYY-MM atau YYYY-MM-DD")))
+}
+
+/// Parse a decimal written by a person: `12.5` or `12,5` (a comma is the decimal mark when there is no dot), an
+/// optional leading minus, and no thousands separators, blanks or exponent.
+pub fn parse_decimal_text(field: &str, raw: &str) -> Result<f64, KernelError> {
+    reject_unsafe_chars(field, raw, false)?;
+    let s = raw.trim();
+    let angka = s.strip_prefix('-').unwrap_or(s);
+    let mut bagian = angka.splitn(2, ['.', ',']);
+    let utuh = bagian.next().unwrap_or("");
+    let pecahan = bagian.next();
+    let digit = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digit(utuh) || pecahan.is_some_and(|p| !digit(p)) || utuh.len() + pecahan.map_or(0, str::len) > 30 {
+        return Err(KernelError::Validation(format!(
+            "{field} bukan angka (pakai titik atau koma desimal, tanpa pemisah ribuan)"
+        )));
+    }
+    s.replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| KernelError::Validation(format!("{field} bukan angka")))
+}
+
 /// Validate a date range (`start <= end`, maximum span `max_days`).
 pub fn validate_date_range(
     start_raw: &str,
@@ -524,6 +560,46 @@ mod tests {
         assert!(validate_date_range("2026-02-01", "2026-01-01", 90).is_err());
         assert!(validate_aceh_coords(5.5483, 95.3238).is_ok());
         assert!(validate_aceh_coords(-6.2, 106.8).is_err());
+    }
+
+    #[test]
+    fn months_and_decimals_as_people_write_them() {
+        let d = |y, m| NaiveDate::from_ymd_opt(y, m, 1).unwrap();
+        assert_eq!(validate_month("periode", "2026-11").unwrap(), d(2026, 11));
+        assert_eq!(validate_month("periode", " 2026-11-17 ").unwrap(), d(2026, 11));
+        for salah in [
+            "2026-13",
+            "2026/11",
+            "11-2026",
+            "2026-11-31",
+            "202611",
+            "",
+            "2026-1",
+        ] {
+            assert!(validate_month("periode", salah).is_err(), "{salah}");
+        }
+
+        assert_eq!(parse_decimal_text("x", "12.5").unwrap(), 12.5);
+        assert_eq!(parse_decimal_text("x", "12,5").unwrap(), 12.5);
+        assert_eq!(parse_decimal_text("x", " -0,31 ").unwrap(), -0.31);
+        assert_eq!(parse_decimal_text("x", "152000").unwrap(), 152_000.0);
+        for salah in [
+            "1.234,5",
+            "1,234.5",
+            "1.234.567",
+            "1 234",
+            "1e5",
+            "+3",
+            "--1",
+            ".5",
+            "5.",
+            "",
+            "abc",
+            "NaN",
+            "inf",
+        ] {
+            assert!(parse_decimal_text("x", salah).is_err(), "{salah}");
+        }
     }
 
     #[test]

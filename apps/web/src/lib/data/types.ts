@@ -567,8 +567,18 @@ export interface MasterPasarRow {
   versi: number;
 }
 
-/** Asal angka dashboard eksekutif; "DEMO" = data contoh, bukan angka resmi. */
-export type SumberAngka = "BPS" | "BI" | "DJPB" | "BAPANAS" | "DEMO";
+/**
+ * Asal angka dashboard eksekutif; "DEMO" = data contoh, bukan angka resmi. `DINAS` = Dinas Pangan / Distanbun Aceh,
+ * `BPKA` = Badan Pengelolaan Keuangan Aceh (keduanya masuk lewat impor data resmi).
+ */
+export type SumberAngka =
+  | "BPS"
+  | "BI"
+  | "DJPB"
+  | "BAPANAS"
+  | "DINAS"
+  | "BPKA"
+  | "DEMO";
 
 /** Satu layar eksekutif. Blok null = datanya belum ada (fiskal juga null tanpa izin `fiskal.lihat`). */
 export interface RingkasanEksekutif {

@@ -10,14 +10,17 @@ use axum::{Json, Router};
 use chrono::{DateTime, TimeDelta, Utc};
 use cold_storage::{IZIN_KELOLA, IZIN_LOGISTIK, JenisTransaksi, Volume};
 use http::{HeaderMap, Method, StatusCode};
-use http_core::{LimitedJson, ProblemCode, RoutePolicy, RouteTable, map_kernel_error};
+use http_core::{DataEnv, LimitedJson, ProblemCode, RoutePolicy, RouteTable, map_kernel_error};
 use kernel::{KernelError, Principal, validate_code};
 use postgres_primary::{AksiLot, Pembacaan, PermintaanTransaksi, PgOps1116, SaringStok, UbahFasilitas};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::live::G1LiveDeps;
-use crate::umum::{BulkReq, IdBaris, catatan_bersih, galat, naikkan_epoch_dashboard, ok, pemanggil, teks, tidak_siap};
+use crate::umum::{
+    BulkReq, IdBaris, catatan_bersih, galat, naikkan_epoch_dashboard, ok, pemanggil, tanpa_demo, teks,
+    tidak_siap,
+};
 
 const FASILITAS_TIDAK_ADA: &str = "Fasilitas tidak ditemukan";
 const MAKS_LIMIT: i64 = 100;
@@ -114,9 +117,19 @@ struct DetailQuery {
     jam: Option<i32>,
 }
 
-async fn get_fasilitas(deps: Deps, Path(id): Path<String>, Query(q): Query<DetailQuery>) -> Response {
+async fn get_fasilitas(
+    deps: Deps,
+    env: Option<Extension<DataEnv>>,
+    Path(id): Path<String>,
+    Query(q): Query<DetailQuery>,
+) -> Response {
     let hasil = async {
-        let detail = ops(deps)?.1.cs_detail(&id, q.jam.unwrap_or(JAM_BAWAAN).clamp(1, JAM_MAKS)).await.map_err(gagal)?;
+        let jam = q.jam.unwrap_or(JAM_BAWAAN).clamp(1, JAM_MAKS);
+        let detail = ops(deps)?
+            .1
+            .cs_detail(&id, jam, tanpa_demo(env.as_ref()))
+            .await
+            .map_err(gagal)?;
         Ok(detail.map_or_else(|| galat(ProblemCode::NotFound, FASILITAS_TIDAK_ADA), ok))
     };
     hasil.await.unwrap_or_else(|r: Box<Response>| *r)

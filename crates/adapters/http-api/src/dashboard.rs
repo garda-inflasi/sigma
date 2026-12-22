@@ -12,14 +12,14 @@ use chrono::{NaiveDate, Utc};
 use dashboard::saringan::{Permintaan, Saringan};
 use dashboard::{DASHBOARD_CACHE_TTL_SECS, build_cache_key, kpi, today_wib};
 use http::Method;
-use http_core::{ProblemCode, RoutePolicy, RouteTable};
+use http_core::{DataEnv, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{KernelError, Principal};
 use postgres_primary::{PgOps0510, Wilayah};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
-use crate::umum::{galat, ok, pemanggil, tidak_siap};
+use crate::umum::{galat, ok, pemanggil, tanpa_demo, tidak_siap};
 
 pub const DASHBOARD_ROUTE_SPECS: &[(Method, &str, &str, Option<&str>, &str)] = &[
     (Method::GET, "/v1/dashboard/operasional/kpi", "dashboard.operasional", None, "KPI operasional"),
@@ -213,9 +213,19 @@ async fn get_stok(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>
     }
 }
 
-async fn get_logistik(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>) -> Response {
+async fn get_logistik(
+    deps: Deps,
+    env: Option<Extension<DataEnv>>,
+    principal: Pemanggil,
+    Query(f): Query<FilterQuery>,
+) -> Response {
+    let tanpa_demo = tanpa_demo(env.as_ref());
     match Baca::mulai(deps, principal, f).await {
-        Ok(b) => jawab(b.ops.dashboard_logistik(b.wilayah.as_ref(), b.komoditas(), b.hari).await),
+        Ok(b) => jawab(
+            b.ops
+                .dashboard_logistik(b.wilayah.as_ref(), b.komoditas(), b.hari, tanpa_demo)
+                .await,
+        ),
         Err(r) => *r,
     }
 }

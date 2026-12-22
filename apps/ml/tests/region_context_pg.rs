@@ -26,7 +26,40 @@ async fn region_context_reads_every_source_without_warnings_pg() {
     .await
     .unwrap();
     let today = chrono::Utc::now().date_naive();
+    // One official and one seed balance of the same series: only the official one may reach a cycle.
+    let kom: String = sqlx::query_scalar("SELECT kode FROM komoditas ORDER BY kode LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (resmi, demo) = (
+        chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        chrono::NaiveDate::from_ymd_opt(2026, 2, 1).unwrap(),
+    );
+    for (periode, sumber) in [(resmi, "BAPANAS"), (demo, "DEMO")] {
+        sqlx::query(
+            "INSERT INTO neraca_wilayah (komoditas_kode, kabupaten_kode, periode, surplus_defisit_ton, delta_harga_pct, sumber)
+             VALUES ($1, '1106', $2, -42, 3, $3)
+             ON CONFLICT (komoditas_kode, kabupaten_kode, periode) DO UPDATE SET sumber = EXCLUDED.sumber",
+        )
+        .bind(&kom)
+        .bind(periode)
+        .bind(sumber)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     let ctx = load_region_context(&pool, today).await;
+    assert!(
+        ctx.balances.iter().all(|b| b.sumber != "DEMO"),
+        "neraca DEMO terbaca siklus ML"
+    );
+    let seri: Vec<_> = ctx
+        .balances
+        .iter()
+        .filter(|b| b.komoditas_kode == kom && b.kabupaten_kode == "1106")
+        .map(|b| b.periode)
+        .collect();
+    assert!(seri.contains(&resmi) && !seri.contains(&demo), "{seri:?}");
     assert!(ctx.warnings.is_empty(), "{:?}", ctx.warnings);
     eprintln!(
         "tepi={} gangguan={} neraca={} cold_storage={}",

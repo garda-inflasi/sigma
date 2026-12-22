@@ -1,6 +1,7 @@
 //! `/v1/spasial/pemerataan-inflasi` (spillover and equalisation plan) and the regency blocks of
 //! `/v1/dashboard/eksekutif` over HTTP against PostgreSQL. Needs `TEST_DATABASE_URL` with migrations up to 000146
-//! (neighbour graph and population). Read only: nothing is written.
+//! (neighbour graph and population). The analysis tests only read, in the staging data environment, because the
+//! balances of the dev copy are seed rows; the data-environment test writes its own rows and removes them.
 #![allow(deprecated)]
 
 use std::collections::{BTreeSet, HashMap};
@@ -50,6 +51,7 @@ impl Uji {
         Some(Self { app, pool, pengguna })
     }
 
+    /// Request in the staging data environment, where seed rows are read.
     async fn minta(
         &self,
         metode: &str,
@@ -57,10 +59,26 @@ impl Uji {
         badan: Option<Value>,
         izin: &[&str],
     ) -> (StatusCode, Value) {
+        self.minta_di(metode, alamat, badan, izin, Some("staging")).await
+    }
+
+    /// Request in the data environment `env`; `None` sends no header, which means production.
+    async fn minta_di(
+        &self,
+        metode: &str,
+        alamat: &str,
+        badan: Option<Value>,
+        izin: &[&str],
+        env: Option<&str>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder()
             .method(metode)
             .uri(alamat)
-            .header("content-type", "application/json")
+            .header("content-type", "application/json");
+        if let Some(env) = env {
+            req = req.header("x-garda-data-env", env);
+        }
+        let mut req = req
             .body(badan.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .unwrap();
         req.extensions_mut().insert(Principal {

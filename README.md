@@ -77,9 +77,26 @@ tidak mengirim permintaan apa pun. Sumber lain (PIHPS, BMKG, Open-Meteo, DJPK, t
 | Panel Harga Bapanas | `BAPANAS_API_KEY` | Ajukan ke Badan Pangan Nasional (Pusdatin atau PPID). Tidak ada pendaftaran mandiri yang kami temukan |
 | SP2KP Kemendag | `SP2KP_API_KEY` | Ajukan ke Kementerian Perdagangan (pengelola SP2KP atau PPID), dan minta sekaligus dokumentasi API-nya |
 
-- **BPS:** kunci saja hanya mengaktifkan `ihk_150`. Isi id variabel untuk `inflasi_yoy`, `inflasi_mtm`, `inflasi_ytd`,
-  `ihk`, `pengeluaran_per_kapita`, `pengeluaran_makanan`, `pdrb_adhb`, `pdrb_adhk`, `pertumbuhan_ekonomi`, `tpt`,
-  `tpak`, `upah_buruh`, `ntp`, `produksi_padi`, `produksi_kayu`, dan `produksi_perikanan`.
+- **BPS:** kunci saja hanya mengaktifkan `ihk_150`. Indikator lain butuh id variabel di `BPS_VARIABEL_JSON`. Nilainya
+  `"<var>"` untuk tabel domain Aceh (1100), `"<domain>:<var>"` untuk domain lain (mis. `0000` nasional, hanya baris
+  Aceh yang disimpan), atau `"<domain>:<var>:<turvar>"` bila tabel tidak punya kolom Jumlah/Total. Isi `"-"` untuk
+  indikator yang memang tidak diterbitkan BPS: indikator itu dilewati tanpa dihitung gagal. Peta yang dipakai di dev
+  dan staging (diperiksa 22 Desember 2026):
+
+  | Indikator | Nilai | Tabel BPS | Data terbaru |
+  | --- | --- | --- | --- |
+  | `inflasi_mtm`, `inflasi_yoy`, `inflasi_ytd`, `ihk` | `563`, `564`, `565`, `2` | Inflasi & IHK 2022=100, 6 kota IHK | bulanan 2026 |
+  | `pengeluaran_per_kapita` | `247` | Pengeluaran per kapita disesuaikan (IPM), kab/kota | 2026 |
+  | `pengeluaran_makanan` | `-` | Tidak ada tabel per wilayah yang masih terbit | - |
+  | `pdrb_adhb`, `pdrb_adhk`, `pertumbuhan_ekonomi` | `397`, `399`, `447` | PDRB tahunan seri 2010, kab/kota | 2025 |
+  | `tpt`, `tpak` | `206`, `205` | Sakernas, kab/kota | 2025 |
+  | `upah_buruh` | `0000:583` | Upah/gaji bersih sebulan, kolom Jumlah, Februari & Agustus | 2026 |
+  | `ntp` | `0000:1741:6` | NTP per provinsi 2018=100, kolom Petani (NTP gabungan) | bulanan 2026 |
+  | `produksi_padi` | `0000:2506` | Produksi padi per provinsi, baris Tahunan | 2026 |
+  | `produksi_kayu` | `0000:2165` | Produksi kayu bulat per provinsi | 2025 |
+  | `produksi_perikanan` | `0000:1054` | Perikanan tangkap laut per provinsi | 2024 |
+
+  Indikator tahunan dibaca sampai dua tahun ke belakang karena BPS menerbitkannya dengan jeda.
 - **SP2KP:** halaman publiknya dilindungi reCAPTCHA dan tidak di-crawl. Alamat dan format API resminya belum diketahui,
   jadi adapter masih harus dilengkapi setelah dokumentasinya diterima. Sampai saat itu statusnya tetap `SKIPPED`.
 - Setelah mengubah kunci di `.env`, buat ulang container crawler: di server lewat

@@ -119,7 +119,9 @@ impl PgOps0510 {
                      WHERE r.sumber = ANY(s.sumber_crawl) AND r.mulai >= now() - interval '7 days'
                ) m
                CROSS JOIN LATERAL (
-                    SELECT CASE WHEN s.kode = 'SRC-CS' THEN (SELECT max(waktu) FROM telemetri_suhu) END
+                    -- Seed readings say nothing about whether the sensors are sending.
+                    SELECT CASE WHEN s.kode = 'SRC-CS'
+                                THEN (SELECT max(waktu) FROM telemetri_suhu WHERE sumber <> 'DEMO') END
                            AS terakhir_telemetri
                ) t
                CROSS JOIN LATERAL (

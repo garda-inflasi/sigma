@@ -10,6 +10,7 @@ import {
   StatusBadge,
 } from "@/components/garda/status-badge";
 import { SpringLink } from "@/components/garda/spring-button";
+import { TautanImpor } from "@/components/impor-data/tautan-impor";
 import { CountUp } from "@/components/motion/count-up";
 import { useCan } from "@/lib/auth/session-context";
 import type { RingkasanEksekutif } from "@/lib/data/types";
@@ -129,9 +130,12 @@ export function PenyumbangUtama({
     >
       <PanelTitle title="Penyumbang utama (poin persen)" />
       {data.length === 0 ? (
-        <p className="mt-1.5 text-md text-muted-foreground">
-          Andil komoditas untuk bulan ini belum diimpor.
-        </p>
+        <div className="mt-1.5 flex flex-col items-start gap-1">
+          <p className="text-md text-muted-foreground">
+            Andil komoditas untuk bulan ini belum diimpor.
+          </p>
+          <TautanImpor jenis="andil" />
+        </div>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
           {data.map((p, i) => (

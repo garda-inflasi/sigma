@@ -383,7 +383,14 @@ impl PgG1Repo {
 
     // ── Dashboard Eksekutif ─────────────────────────────────────────────────
 
-    pub async fn get_eksekutif_summary(&self, wilayah: &str, include_fiskal: bool) -> Result<EksekutifResponse, KernelError> {
+    /// Executive summary of `wilayah`. With `tanpa_demo` (production data environment) no block is read from seed
+    /// rows (`sumber = 'DEMO'`); otherwise official rows still come first and seed rows fill in, flagged by `demo`.
+    pub async fn get_eksekutif_summary(
+        &self,
+        wilayah: &str,
+        include_fiskal: bool,
+        tanpa_demo: bool,
+    ) -> Result<EksekutifResponse, KernelError> {
         let mut demo = false;
 
         // 1. Inflasi terbaru (resmi lebih dulu daripada DEMO)
@@ -391,11 +398,12 @@ impl PgG1Repo {
             "SELECT periode, sumber, diimpor_pada, ihk::float8 AS ihk,
                     inflasi_yoy::float8 AS yoy, inflasi_mtm::float8 AS mtm, inflasi_ytd::float8 AS ytd
                FROM inflasi_bulanan
-              WHERE wilayah_kode = $1
+              WHERE wilayah_kode = $1 AND NOT ($3 AND sumber = $2)
               ORDER BY (sumber = $2), periode DESC LIMIT 1",
         )
         .bind(wilayah)
         .bind(SUMBER_DEMO)
+        .bind(tanpa_demo)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| map_db_err("inflasi_terbaru", e))?;
@@ -506,13 +514,14 @@ impl PgG1Repo {
               WHERE n.wilayah_kode = $1
                 AND (n.sumber = $2, n.periode) = (
                     SELECT sumber = $2, periode FROM neraca_pangan
-                     WHERE wilayah_kode = $1
+                     WHERE wilayah_kode = $1 AND NOT ($3 AND sumber = $2)
                      ORDER BY (sumber = $2), periode DESC LIMIT 1
                 )
               ORDER BY n.komoditas_kode",
         )
         .bind(wilayah)
         .bind(SUMBER_DEMO)
+        .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db_err("neraca_pangan", e))?;
@@ -547,11 +556,13 @@ impl PgG1Repo {
                    FROM ruang_fiskal
                   WHERE (sumber = $1, tahun, per_tanggal) = (
                       SELECT sumber = $1, tahun, per_tanggal FROM ruang_fiskal
+                       WHERE NOT ($2 AND sumber = $1)
                        ORDER BY (sumber = $1), tahun DESC, per_tanggal DESC LIMIT 1
                   )
                   ORDER BY pagu DESC, instrumen",
             )
             .bind(SUMBER_DEMO)
+            .bind(tanpa_demo)
             .fetch_all(&self.pool)
             .await
             .map_err(|e| map_db_err("ruang_fiskal", e))?;
@@ -647,7 +658,7 @@ impl PgG1Repo {
             .map_or_else(|| "normal".into(), |s| s.siklus);
 
         // 7. Regencies, spillover and equalisation plan (all 23 regencies of the province).
-        let pemerataan = self.ringkasan_pemerataan(wilayah).await;
+        let pemerataan = self.ringkasan_pemerataan(wilayah, tanpa_demo).await;
 
         Ok(EksekutifResponse {
             demo,
@@ -666,11 +677,12 @@ impl PgG1Repo {
 
     /// Executive view of `spasial::pemerataan`. A failure leaves these blocks empty instead of failing the summary,
     /// so the existing blocks keep working where the neighbour graph is not migrated yet.
-    async fn ringkasan_pemerataan(&self, wilayah: &str) -> PemerataanEksekutif {
-        let hasil = match crate::pemerataan_ops::muat_input_pemerataan(&self.pool, None, None).await {
-            Ok(input) => analisis_pemerataan(&input, &ParameterPemerataan::default()),
-            Err(e) => Err(e),
-        };
+    async fn ringkasan_pemerataan(&self, wilayah: &str, tanpa_demo: bool) -> PemerataanEksekutif {
+        let hasil =
+            match crate::pemerataan_ops::muat_input_pemerataan(&self.pool, None, None, tanpa_demo).await {
+                Ok(input) => analisis_pemerataan(&input, &ParameterPemerataan::default()),
+                Err(e) => Err(e),
+            };
         match hasil {
             Ok(h) => susun_pemerataan_eksekutif(&h, wilayah),
             Err(e) => {

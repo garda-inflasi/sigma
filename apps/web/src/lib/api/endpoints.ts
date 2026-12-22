@@ -8,6 +8,7 @@ import {
   toProyeksiXaiProd,
   toRingkasanEksekutifProd,
   toSiklusAktifProd,
+  type LampiranMlResponse,
 } from "./ml-prod";
 import {
   mockAuditIntegritas, queryMockAudit, toAuditDetail, toAuditIntegritas, toAuditPage, toAuditQuery, toMockAuditDetail, unduhEksporAudit,
@@ -323,10 +324,17 @@ export const api = {
     list: async (): Promise<EwsAlert[]> => {
       if (MODE_MOCK) return mockDelay(() => (isProd() ? [] : m.mockEws()));
       if (isProd()) {
-        const { data, ml } = await apiFetchEnvelope<EwsAlertResponse[]>(
-          `/v1/ews?limit=${UKURAN_HALAMAN_EWS}&page=1`,
-        );
-        return toEwsListProd(data, ml);
+        // Aturan berhenti sama dengan Staging; lampiran ML (sinyal siklus) cukup diambil dari halaman pertama.
+        const baris: EwsAlertResponse[] = [];
+        let lampiran: LampiranMlResponse | undefined;
+        for (let page = 1; page <= MAKS_HALAMAN_EWS; page++) {
+          const { data, ml } = await apiFetchEnvelope<EwsAlertResponse[]>(`/v1/ews?limit=${UKURAN_HALAMAN_EWS}&page=${page}`);
+          lampiran ??= ml;
+          baris.push(...data);
+          const terakhir = data[data.length - 1];
+          if (data.length < UKURAN_HALAMAN_EWS || !terakhir || !kritisAktif(toEwsAlert(terakhir))) break;
+        }
+        return toEwsListProd(baris, lampiran);
       }
       const semua: EwsAlert[] = [];
       for (let page = 1; page <= MAKS_HALAMAN_EWS; page++) {
@@ -344,10 +352,17 @@ export const api = {
         return mockDelay(() => (isProd() ? [] : m.mockEws().filter(kritisBelumDitindaklanjuti)));
       }
       if (isProd()) {
-        const { data, ml } = await apiFetchEnvelope<EwsAlertResponse[]>(
-          `/v1/ews?status=BARU&severity=KRITIS&limit=${UKURAN_HALAMAN_KRITIS}&page=1`,
-        );
-        return toEwsListProd(data, ml).filter((a) => a.severity === "KRITIS" && a.status === "BARU");
+        const baris: EwsAlertResponse[] = [];
+        let lampiran: LampiranMlResponse | undefined;
+        for (let page = 1; page <= MAKS_HALAMAN_EWS; page++) {
+          const { data, ml } = await apiFetchEnvelope<EwsAlertResponse[]>(
+            `/v1/ews?status=BARU&severity=KRITIS&limit=${UKURAN_HALAMAN_KRITIS}&page=${page}`,
+          );
+          lampiran ??= ml;
+          baris.push(...data);
+          if (data.length < UKURAN_HALAMAN_KRITIS) break;
+        }
+        return toEwsListProd(baris, lampiran).filter((a) => a.severity === "KRITIS" && a.status === "BARU");
       }
       const semua: EwsAlert[] = [];
       for (let page = 1; page <= MAKS_HALAMAN_EWS; page++) {

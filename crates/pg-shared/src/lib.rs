@@ -12,7 +12,10 @@ pub use crawl::{
 };
 pub use migrate::{MIGRATIONS_DIR, MigrationSummary, list_migration_versions};
 pub use pool::{PgPoolConfig, build_pool, healthcheck};
-pub use silver::{CuacaHarianRow, HargaEksternalRow, upsert_cuaca_harian, upsert_harga_eksternal};
+pub use silver::{
+    CuacaHarianRow, HargaEksternalRow, InflasiBulananRow, upsert_cuaca_harian, upsert_harga_eksternal,
+    upsert_inflasi_bulanan,
+};
 pub use tx::{
     begin_repeatable_read_ro, resolve_canonical_lock_key,
     try_lock_xact,

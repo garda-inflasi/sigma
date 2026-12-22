@@ -111,7 +111,23 @@ export interface RingkasanEksekutifResponse extends TambahanEksekutifResponse {
   siklus_dominan: string;
 }
 
-const SUMBER = ["BPS", "BI", "DJPB", "BAPANAS", "DEMO"] as const;
+const SUMBER = ["BPS", "BI", "DJPB", "BAPANAS", "DINAS", "BPKA", "DEMO"] as const;
+
+/** Nama tampil asal angka resmi; dipakai panel eksekutif dan halaman impor data resmi. */
+export const LABEL_SUMBER_ANGKA: Record<SumberAngka, string> = {
+  BPS: "BPS",
+  BI: "BI",
+  DJPB: "Kanwil DJPb",
+  BAPANAS: "BAPANAS",
+  DINAS: "Dinas Pangan / Distanbun Aceh",
+  BPKA: "BPKA Aceh",
+  DEMO: "Data demo",
+};
+
+/** Nama tampil satu sumber; kode yang tidak dikenal ditampilkan apa adanya. */
+export function labelSumberAngka(sumber: string): string {
+  return LABEL_SUMBER_ANGKA[sumber as SumberAngka] ?? sumber;
+}
 const FISKAL = ["MEMADAI", "TERBATAS", "KRITIS"] as const;
 type StatusFiskal = "MEMADAI" | "TERBATAS" | "KRITIS";
 const SIKLUS: readonly Siklus[] = ["normal", "tekanan", "surplus"];

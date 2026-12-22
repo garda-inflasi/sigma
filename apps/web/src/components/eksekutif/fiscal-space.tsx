@@ -4,12 +4,13 @@ import { motion } from "motion/react";
 import { PolarAngleAxis, RadialBar, RadialBarChart, ResponsiveContainer } from "recharts";
 import { PanelTitle } from "@/components/garda/page-header";
 import { StatusBadge } from "@/components/garda/status-badge";
+import { labelSumberAngka } from "@/lib/api/eksekutif";
 import type { RingkasanEksekutif } from "@/lib/data/types";
 import { garda } from "@/lib/design/tokens";
 import { formatPersen, formatRupiah, formatTanggal } from "@/lib/format";
 import { ease } from "@/lib/motion/presets";
 
-/** Ruang fiskal (perspektif Kanwil DJPb): serapan instrumen belanja pengendalian inflasi. */
+/** Ruang fiskal: serapan instrumen belanja pengendalian inflasi, berlabel asal angkanya (Kanwil DJPb atau BPKA Aceh). */
 export function FiscalSpace({ data }: { data: NonNullable<RingkasanEksekutif["fiskal"]> }) {
   const pct = (data.realisasi / data.pagu) * 100;
   const sisa = data.pagu - data.realisasi;
@@ -18,7 +19,7 @@ export function FiscalSpace({ data }: { data: NonNullable<RingkasanEksekutif["fi
     <section className="glass flex w-full flex-col rounded-lg p-3.5 lg:max-h-full lg:min-h-0">
       <PanelTitle
         title="Ruang fiskal"
-        description={`${data.sumber === "DEMO" ? "Data demo" : "Kanwil DJPb"}, per ${formatTanggal(data.perTanggal)}`}
+        description={`${labelSumberAngka(data.sumber)}, per ${formatTanggal(data.perTanggal)}`}
         actions={<StatusBadge tone={tone}>{data.status === "MEMADAI" ? "Memadai" : data.status === "TERBATAS" ? "Terbatas" : "Kritis"}</StatusBadge>}
       />
       <div className="scrollbar-thin mt-3 flex flex-col lg:min-h-0 lg:overflow-y-auto">

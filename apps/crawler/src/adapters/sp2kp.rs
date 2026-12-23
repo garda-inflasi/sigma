@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{Datelike, NaiveDate, Weekday};
-use crawler_core::config::reference_catalog::{BPS_ACEH_PROVINCE_CODE, REGENCIES, sp2kp_commodity_code};
+use crawler_core::config::reference_catalog::{
+    BPS_ACEH_PROVINCE_CODE, SP2KP_TO_BPS_REGIONS, sp2kp_commodity_code, sp2kp_to_bps,
+};
 use crawler_core::config::source_specs::{
     SP2KP_DATASET, SP2KP_HET_DATASET, SP2KP_MARKET_DATASET, SP2KP_PROVINCE_DATASET, SP2KP_TABULATION_DATASET,
     SP2KP_VARIANT_DATASET, is_archive_only, to_dataset,
@@ -64,6 +66,7 @@ pub struct PriceObservation {
     pub variant_id: i64,
     pub variant_name: String,
     pub unit: String,
+    /// Code of SP2KP: a province, the nation, or a regency by its own numbering (`SP2KP_TO_BPS_REGIONS`).
     pub region: String,
     pub region_name: Option<String>,
     pub date: NaiveDate,
@@ -221,6 +224,11 @@ pub fn parse_reference(payload: &Value) -> Result<Option<ReferencePrice>, Crawle
     }))
 }
 
+/// Code the application knows a region by. An unknown regency gets none, rather than the name of another one.
+fn bps_region(region: &str) -> Option<&str> {
+    if region.len() == 2 || region == NATIONAL_CODE { Some(region) } else { sp2kp_to_bps(region) }
+}
+
 fn series(dataset: &DatasetDefinition, indicator: &str, key: String, unit: &str, variant_id: i64, region: Option<&str>, url: &str) -> TimeSeriesSpec {
     TimeSeriesSpec {
         source_code: "SP2KP".into(),
@@ -255,7 +263,7 @@ fn price_point(dataset: &DatasetDefinition, o: &PriceObservation, url: &str) -> 
         format!("sp2kp{}:{}", o.variant_id, o.region),
         &o.unit,
         o.variant_id,
-        Some(&o.region),
+        bps_region(&o.region),
         url,
     );
     let mut attrs = BTreeMap::from([
@@ -308,7 +316,7 @@ pub fn het_points(
             ("selisih_het_pct".to_string(), json!(pct)),
             ("status_het".to_string(), json!(status)),
         ]);
-        let spec = series(dataset, indicator, key, "persen", o.variant_id, Some(&o.region), url);
+        let spec = series(dataset, indicator, key, "persen", o.variant_id, bps_region(&o.region), url);
         out.push(DataPoint::fresh(spec, o.date, pct, url, attrs));
     }
     for ((variant_id, date), (ok, total)) in compliance {
@@ -398,6 +406,7 @@ const TABULATION_FIRST_YEAR: i32 = 2026;
 
 pub struct Sp2kpKemendagAdapter {
     base_url: String,
+    /// Codes of SP2KP.
     regions: Vec<String>,
     /// BPS codes the operator limited the run to; `None` = every regency, also one the catalogue does not know.
     only: Option<Vec<String>>,
@@ -488,9 +497,12 @@ impl<'a> Collector<'a> {
 impl Sp2kpKemendagAdapter {
     /// `regions` limits the regencies of Aceh that are read; the province and the nation always come along.
     pub fn new(base_url: &str, regions: Option<Vec<String>>) -> Self {
-        let only = regions.clone();
-        let mut all = regions.unwrap_or_else(|| REGENCIES.iter().map(|r| r.code.to_string()).collect());
-        all.retain(|r| r.len() == 4 && r != NATIONAL_CODE);
+        let only = regions;
+        let mut all: Vec<String> = SP2KP_TO_BPS_REGIONS
+            .iter()
+            .filter(|(_, bps)| only.as_ref().is_none_or(|o| o.iter().any(|c| c == bps)))
+            .map(|(code, _)| (*code).to_string())
+            .collect();
         all.push(BPS_ACEH_PROVINCE_CODE.into());
         all.push(NATIONAL_CODE.into());
         Self {
@@ -812,6 +824,25 @@ mod tests {
                 assert!(p.series.series_key.starts_with("sp2kp") && p.series.series_key.ends_with(region));
             }
         }
+    }
+
+    /// 1105 is Aceh Barat for SP2KP and Aceh Timur for BPS; the application must read the BPS code.
+    #[test]
+    fn regencies_are_asked_for_by_sp2kp_code_and_stored_by_bps_code() {
+        let adapter = Sp2kpKemendagAdapter::new("https://x", Some(vec!["1107".into()]));
+        assert_eq!(adapter.regions, ["1105", "11", "0000"]);
+        assert_eq!(Sp2kpKemendagAdapter::new("https://x", None).regions.len(), 25);
+        let at = |region: &str| PriceObservation {
+            variant_id: 52, variant_name: "Beras Medium".into(), unit: "Rp/kg".into(), region: region.into(),
+            region_name: None, date: d(2026, 12, 18), price: 14_000.0,
+        };
+        let p = price_point(&to_dataset(SP2KP_DATASET), &at("1105"), "u");
+        assert_eq!((p.series.series_key.as_str(), p.series.regency_code.as_deref()), ("sp2kp52:1105", Some("1107")));
+        let code = |region: &str| price_point(&to_dataset(SP2KP_DATASET), &at(region), "u").series.regency_code;
+        assert_eq!((code("11").as_deref(), code("0000").as_deref(), code("1199")), (Some("11"), Some("0000"), None));
+        let reference = ReferencePrice { kind: "HET".into(), since: d(2025, 7, 1), price: 14_000.0, zone: String::new() };
+        let het = het_points(&to_dataset(SP2KP_HET_DATASET), &reference, &[at("1105")], "u");
+        assert_eq!(het[0].series.regency_code.as_deref(), Some("1107"));
     }
 
     #[test]

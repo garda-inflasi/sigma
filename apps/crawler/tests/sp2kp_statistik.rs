@@ -15,6 +15,7 @@ use crawler::adapters::sp2kp::tabulasi::parse_tabulation;
 use crawler::adapters::sp2kp::{Sp2kpKemendagAdapter, StatisticsSettings};
 use crawler::config::{parse_commodity_type, parse_tableau_view};
 use crawler::polite_http::{PoliteHttpClient, PoliteHttpConfig, redact_secrets};
+use crawler_core::config::reference_catalog::sp2kp_to_bps;
 use crawler_core::config::source_specs::is_archive_only;
 use crawler_core::domain::{
     CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, HttpSession, HttpTransport, SourceAdapter,
@@ -295,6 +296,10 @@ async fn regencies_get_their_bps_code_by_name() {
         master.regencies.iter().filter(|r| r.bps_code.is_some()).count(),
         23
     );
+    // The fixed table of the older datasets says the same as the names SP2KP publishes.
+    for r in &master.regencies {
+        assert_eq!(r.bps_code.as_deref(), sp2kp_to_bps(&r.code), "{}", r.name);
+    }
 }
 
 #[tokio::test]

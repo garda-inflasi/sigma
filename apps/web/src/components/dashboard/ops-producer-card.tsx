@@ -21,6 +21,8 @@ import { useFilterOperasional } from "./use-filter-operasional";
 export function OpsProducerCard({ className }: { className?: string } = {}) {
   const { saringan } = useFilterOperasional();
   const { data, isLoading, error, refetch } = useProdusenOperasional(saringan);
+  const tanpaProdusen =
+    !!data?.komoditas.length && data.komoditas.every((k) => !k.produsen);
 
   return (
     <section
@@ -33,7 +35,9 @@ export function OpsProducerCard({ className }: { className?: string } = {}) {
         title="Harga produsen & margin"
         description={
           data
-            ? `Rata-rata tertimbang ${formatTanggal(data.dari, "d MMM")} – ${formatTanggal(data.sampai, "d MMM")}`
+            ? tanpaProdusen
+              ? `Harga produsen belum dicatat petugas, jadi margin belum bisa dihitung. Harga konsumen: rata-rata SP2KP dan PIHPS ${formatTanggal(data.dari, "d MMM")} – ${formatTanggal(data.sampai, "d MMM")}`
+              : `Rata-rata tertimbang ${formatTanggal(data.dari, "d MMM")} – ${formatTanggal(data.sampai, "d MMM")}`
             : "Perbandingan harga tingkat produsen vs konsumen dan persentase margin"
         }
       />
@@ -71,7 +75,11 @@ export function OpsProducerCard({ className }: { className?: string } = {}) {
                     <td className="py-2 pr-2">
                       <p className="font-medium">{k.komoditasNama}</p>
                       <p className="text-xs text-muted-foreground">
-                        {k.produksi
+                        {k.produksi?.sumber === "PERKIRAAN"
+                          ? k.produksi.ton > 0
+                            ? `Produksi ±${formatAngka(k.produksi.ton, 0)} ton/bulan (BPS ${k.produksi.periode.slice(0, 4)})`
+                            : `Tidak ada produksi tercatat (BPS ${k.produksi.periode.slice(0, 4)})`
+                          : k.produksi
                           ? `Produksi ${formatAngka(k.produksi.ton, 0)} ton${k.produksi.demo ? " (contoh)" : ""}`
                           : `Satuan /${k.satuan}`}
                       </p>

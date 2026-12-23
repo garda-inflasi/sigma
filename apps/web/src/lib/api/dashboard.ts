@@ -59,7 +59,7 @@ export function toFilterQuery(filter?: FilterOperasional): string {
 export interface KpiResponse {
   id: string;
   label: string;
-  nilai: number;
+  nilai: number | null;
   format: KpiOperasional["format"];
   delta: number;
   keterangan_delta: string;
@@ -178,6 +178,8 @@ export interface PembandingHargaResponse {
   pasangan: number;
   sepakat: number;
   batas_pct: number;
+  /** ANTAR_SUMBER: belum ada harga lapangan; `harga_lapangan` = SP2KP, `harga_eksternal` = PIHPS. */
+  jenis?: "LAPANGAN" | "ANTAR_SUMBER";
   items: {
     komoditas_kode: string;
     komoditas_nama: string;
@@ -198,6 +200,8 @@ export interface PembandingHarga {
   pasangan: number;
   sepakat: number;
   batasPct: number;
+  /** Dua sumber resmi yang dibandingkan, bukan harga lapangan. */
+  antarSumber: boolean;
   /** Selisih terbesar lebih dulu. */
   items: {
     komoditasNama: string;
@@ -216,6 +220,7 @@ export function toPembandingHarga(p: PembandingHargaResponse): PembandingHarga {
     pasangan: p.pasangan,
     sepakat: p.sepakat,
     batasPct: p.batas_pct,
+    antarSumber: p.jenis === "ANTAR_SUMBER",
     items: p.items.map((i) => ({
       komoditasNama: i.komoditas_nama,
       kabupatenNama: namaRingkas(i.kabupaten_kode, i.kabupaten_nama),

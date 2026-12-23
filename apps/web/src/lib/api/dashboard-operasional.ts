@@ -210,6 +210,10 @@ export function toStok(r: StokResponse): StokOperasional {
   };
 }
 
+/** Tidak ada satu lot pun, termasuk yang kedaluwarsa atau di gudang yang sedang dirawat. */
+export const tanpaStok = ({ ringkasan: r }: StokOperasional): boolean =>
+  r.jumlahLot === 0 && r.kedaluwarsaLot === 0 && r.diLuarOperasionalTon === 0;
+
 // ── Produsen ──────────────────────────────────────────────────────────
 
 /** Harga rata-rata satu sisi pada jendela, tertimbang jumlah entri, rupiah penuh per satuan komoditas. */
@@ -247,6 +251,8 @@ export interface ProdusenKomoditasResponse {
   produsen: SisiHargaResponse | null;
   konsumen: SisiHargaResponse | null;
   margin: MarginResponse | null;
+  /** `konsumen` dari harga terbit (SP2KP/PIHPS), bukan entri petugas. */
+  konsumen_resmi?: boolean;
   produksi: ProduksiResponse | null;
 }
 
@@ -286,6 +292,7 @@ export interface ProdusenKomoditas {
   produsen: SisiHarga | null;
   konsumen: SisiHarga | null;
   margin: MarginHarga | null;
+  konsumenResmi: boolean;
   produksi: ProduksiPangan | null;
 }
 
@@ -318,6 +325,7 @@ export function toProdusen(r: ProdusenResponse): ProdusenOperasional {
         persenProdusen: k.margin.persen_produsen,
         persenKonsumen: k.margin.persen_konsumen,
       },
+      konsumenResmi: k.konsumen_resmi ?? false,
       produksi: k.produksi && {
         ton: k.produksi.ton,
         periode: k.produksi.periode,
@@ -395,7 +403,8 @@ export interface RuteAktifResponse {
   biaya: number;
   status: string;
   sumber: string;
-  dibuat_pada: string;
+  /** null pada usulan otomatis yang tidak disimpan (`sumber` PERKIRAAN). */
+  dibuat_pada: string | null;
 }
 
 /** `jumlah`, `volume_ton`, dan `biaya` dihitung atas SEMUA rute aktif dalam cakupan; `items` hanya 10 terbesar biayanya. */
@@ -471,7 +480,7 @@ export interface RuteAktif {
   biaya: number;
   status: string;
   sumber: string;
-  dibuatPada: string;
+  dibuatPada: string | null;
 }
 
 export interface RuteRingkas {

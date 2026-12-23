@@ -141,7 +141,7 @@ export const api = {
     /** Validasi silang harga lapangan vs eksternal (hasil ingestion). */
     pembandingHarga: (): Promise<PembandingHarga> =>
       MODE_MOCK
-        ? mockDelay({ pasangan: 0, sepakat: 0, batasPct: 10, items: [] })
+        ? mockDelay({ pasangan: 0, sepakat: 0, batasPct: 10, antarSumber: false, items: [] })
         : apiFetch<PembandingHargaResponse>("/v1/dashboard/operasional/pembanding-harga").then(toPembandingHarga),
     /** Cuaca harian terbaru per kabupaten/kota (BMKG). */
     cuaca: (): Promise<CuacaWilayah[]> =>

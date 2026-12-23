@@ -124,7 +124,8 @@ export interface EwsAlert {
 export interface KpiOperasional {
   id: string;
   label: string;
-  nilai: number;
+  /** null = belum pernah ada datanya; sebabnya di `keteranganDelta`. */
+  nilai: number | null;
   format: "angka" | "persen" | "rupiah";
   delta: number;
   keteranganDelta: string;
@@ -572,6 +573,8 @@ export interface MasterPasarRow {
  * `BPKA` = Badan Pengelolaan Keuangan Aceh (keduanya masuk lewat impor data resmi).
  */
 export type SumberAngka =
+  /** Produksi tahunan BPS dibagi dua belas, selama neraca pangan resmi belum diimpor. */
+  | "PERKIRAAN"
   | "BPS"
   | "BI"
   | "DJPB"

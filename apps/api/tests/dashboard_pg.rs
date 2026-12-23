@@ -51,6 +51,7 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     let worker = PgWorkerOps::new(pool.clone());
     let hari = NaiveDate::from_ymd_opt(2032, 3, 10).unwrap();
     bersihkan(&pool).await;
+    assert!(!ops.dashboard_dasar(hari - Duration::days(19), hari).await.unwrap().lapangan);
 
     sqlx::query("INSERT INTO komoditas (kode, nama, kategori, satuan, harga_acuan, shelf_life_hari) VALUES ($1, 'Uji Dasbor', 'Uji', 'kg', 10000, 7)")
         .bind(KODE)
@@ -89,6 +90,16 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     let koordinator = CakupanPeran { semua: false, kabupaten_kode: Some(KAB.into()), pemilik_id: None };
     let banda_aceh = Wilayah::irisi(&koordinator, None).unwrap();
 
+    // Published prices: Sabang went from 20,000 to 21,000 (no alarm), Banda Aceh from 11,000 to 15,000 (alarm).
+    assert!(ops.dashboard_dasar(hari - Duration::days(19), hari).await.unwrap().lapangan);
+    let resmi = ops.dashboard_fakta_resmi(&semua, Some(KODE), hari - Duration::days(19), hari).await.unwrap();
+    let mut resmi: Vec<_> = resmi.iter().map(|f| (f.indikator.as_str(), (hari - f.tanggal).num_days(), f.pembilang)).collect();
+    resmi.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        resmi,
+        [("entri", 0, 1.0), ("entri", 1, 2.0), ("entri", 3, 1.0), ("waspada", 0, 1.0), ("waspada", 1, 0.0), ("waspada", 3, 0.0)]
+    );
+
     // Heatmap: field data wins in Banda Aceh, official data fills Sabang.
     let s = Saringan { kabupaten_kode: None, komoditas_kode: Some(KODE.into()), dari: hari - Duration::days(13), sampai: hari, periode: false };
     let h = ops.dashboard_heatmap(&semua, &s).await.unwrap();
@@ -110,6 +121,19 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     assert_eq!((&baris["sepakat"], &baris["demo"], &baris["tanggal"]), (&json!(false), &json!(false), &json!("2032-03-10")));
     assert_eq!((&p["batas_pct"], &p["pasangan"], &p["sepakat"]), (&json!(10.0), &json!(1), &json!(0)));
     assert_eq!(ops.dashboard_pembanding_harga(None, hari).await.unwrap()["items"], json!([]));
+
+    // Sabang has no field price: SP2KP is compared with PIHPS there.
+    let sp2kp = [pg_shared::HargaEksternalRow {
+        komoditas_kode: KODE.into(),
+        kabupaten_kode: "1172".into(),
+        tanggal: hari - Duration::days(1),
+        harga: 23_100.0,
+    }];
+    assert_eq!(pg_shared::upsert_harga_eksternal(&pool, "SRC-SP2KP", &sp2kp).await.unwrap(), 1);
+    let sabang = CakupanPeran { semua: false, kabupaten_kode: Some("1172".into()), pemilik_id: None };
+    let p = ops.dashboard_pembanding_harga(Wilayah::irisi(&sabang, None).as_ref(), hari).await.unwrap();
+    assert_eq!((&p["jenis"], &p["pasangan"], &p["sepakat"]), (&json!("ANTAR_SUMBER"), &json!(1), &json!(1)));
+    assert_eq!((&p["items"][0]["harga_lapangan"], &p["items"][0]["selisih_pct"]), (&json!(23_100), &json!(10)));
 
     // Margin of the producer price against the average consumer price of the same regency.
     let p = ops.dashboard_produsen(Some(&semua), Some(KODE), hari).await.unwrap();

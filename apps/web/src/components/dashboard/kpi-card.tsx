@@ -34,6 +34,16 @@ function satuanDelta(kpi: KpiOperasional): string {
 
 /** Sel ringkasan KPI: angka countUp, delta bermakna (naik belum tentu baik), dan sparkline. */
 export function itemKpi(kpi: KpiOperasional, naikBaik = true): ItemRingkas {
+  // Belum pernah ada datanya: katakan itu, bukan "0" yang terbaca sebagai capaian buruk.
+  if (kpi.nilai === null)
+    return {
+      label: kpi.label,
+      href: kpi.href,
+      tone: "netral",
+      arti: `${kpi.label}: ${kpi.keteranganDelta}`,
+      nilai: "–",
+      keterangan: kpi.keteranganDelta,
+    };
   // Tanpa perubahan (setelah dibulatkan satu desimal seperti tampilannya): netral, bukan "naik" yang dinilai baik/buruk.
   const datar = Math.abs(kpi.delta) < 0.05;
   const naik = kpi.delta >= 0;

@@ -1,5 +1,14 @@
 "use client";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { komoditasByKode } from "@/lib/data/reference";
+import { KOMODITAS_PERKIRAAN } from "@/lib/peta/neraca-perkiraan";
 import type { LapisanPeta } from "@/lib/peta/prediksi";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +24,8 @@ export function PilihLapisan({
   horizon,
   daftarHorizon,
   onHorizon,
+  komoditas,
+  onKomoditas,
   keterangan,
 }: {
   lapisan: LapisanPeta;
@@ -22,6 +33,9 @@ export function PilihLapisan({
   horizon: number;
   daftarHorizon: number[];
   onHorizon: (h: number) => void;
+  /** Terisi bila lapisan neraca memakai perkiraan per komoditas. */
+  komoditas?: string;
+  onKomoditas: (kode: string) => void;
   keterangan: string;
 }) {
   return (
@@ -41,6 +55,20 @@ export function PilihLapisan({
             </Pilihan>
           ))}
         </Grup>
+      )}
+      {lapisan === "neraca" && komoditas && (
+        <Select value={komoditas} onValueChange={onKomoditas}>
+          <SelectTrigger size="sm" aria-label="Komoditas neraca di peta" className="w-40 text-xs md:text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {KOMODITAS_PERKIRAAN.map((k) => (
+              <SelectItem key={k} value={k}>
+                {komoditasByKode[k].nama}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       )}
       <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
         {keterangan}

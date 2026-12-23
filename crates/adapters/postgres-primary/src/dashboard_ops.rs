@@ -4,7 +4,7 @@
 //! the web types. Stock and movements are one statement each, so their totals and details come from one snapshot.
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
-use dashboard::kpi::{FaktaKpi, TargetKpi};
+use dashboard::kpi::{Dasar, FaktaKpi, TargetKpi};
 use dashboard::saringan::Saringan;
 use kernel::KernelError;
 use serde_json::{Value, json};
@@ -30,6 +30,17 @@ const HARI_KEDALUWARSA: i64 = 7;
 const RISIKO_TINGGI: f64 = 0.6;
 /// Province row of the food balance.
 const WILAYAH_PROVINSI: &str = "11";
+
+/// Consumer prices both SP2KP and PIHPS published for the same day, commodity and regency. Parameters: `$1` regency or
+/// null, `$3` and `$4` the first and last day.
+const PASANGAN_RESMI: &str = "SELECT a.tanggal, a.komoditas_kode, a.kabupaten_kode, a.harga AS harga_sp2kp, b.harga AS harga_pihps,
+        ROUND((a.harga - b.harga) / b.harga * 100, 1) AS selisih_pct
+   FROM harga_eksternal a
+   JOIN harga_eksternal b USING (komoditas_kode, kabupaten_kode, tanggal, tipe)
+  WHERE a.sumber_id = (SELECT id FROM sumber_data WHERE kode = 'SRC-SP2KP')
+    AND b.sumber_id = (SELECT id FROM sumber_data WHERE kode = 'SRC-BI')
+    AND a.tipe = 'KONSUMEN' AND b.harga > 0 AND a.tanggal BETWEEN $3 AND $4
+    AND ($1::text IS NULL OR a.kabupaten_kode = $1)";
 
 /// Regencies a read may touch: all of them, or one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +103,64 @@ impl PgOps0510 {
                 pembilang: r.get("pembilang"),
                 penyebut: r.get("penyebut"),
             })
+            .collect())
+    }
+
+    /// What was recorded at all between two days, in the whole province: a regency without entries on a day others
+    /// report is a real zero.
+    pub async fn dashboard_dasar(&self, dari: NaiveDate, sampai: NaiveDate) -> Result<Dasar, KernelError> {
+        let (lapangan, stok): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM entri_harga WHERE status <> 'DRAF' AND dicatat_pada >= $1 AND dicatat_pada < $2),
+                    EXISTS (SELECT 1 FROM stok_cold_storage)",
+        )
+        .bind(awal_hari(dari))
+        .bind(awal_hari(sampai + Duration::days(1)))
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| map_db("dashboard_dasar", e))?;
+        Ok(Dasar { lapangan, stok })
+    }
+
+    /// Facts of published prices per publication day, under the ids of the price cards: prices published (`entri`),
+    /// SP2KP and PIHPS prices that agree (`validasi`), and commodities more than 7% above their average of the seven
+    /// days before (`waspada`, the rule of `mv_kpi_operasional`).
+    pub async fn dashboard_fakta_resmi(
+        &self,
+        w: &Wilayah,
+        komoditas: Option<&str>,
+        dari: NaiveDate,
+        sampai: NaiveDate,
+    ) -> Result<Vec<FaktaKpi>, KernelError> {
+        let sql = format!(
+            "WITH harga AS (
+                 SELECT tanggal, komoditas_kode, harga_eksternal AS harga,
+                        AVG(harga_eksternal) OVER (PARTITION BY komoditas_kode, kabupaten_kode ORDER BY tanggal
+                            RANGE BETWEEN INTERVAL '7 days' PRECEDING AND INTERVAL '1 day' PRECEDING) AS basis
+                   FROM gold_harga_harian
+                  WHERE harga_eksternal IS NOT NULL AND tanggal BETWEEN $3::date - 7 AND $4
+                    AND ($1::text IS NULL OR kabupaten_kode = $1) AND ($2::text IS NULL OR komoditas_kode = $2)
+             ), pasangan AS ({PASANGAN_RESMI})
+             SELECT 'entri' AS indikator, tanggal, COUNT(*)::float8 AS pembilang, 0::float8 AS penyebut
+               FROM harga WHERE tanggal >= $3 GROUP BY tanggal
+             UNION ALL
+             SELECT 'waspada', tanggal, COUNT(DISTINCT komoditas_kode) FILTER (WHERE basis > 0 AND harga > basis * 1.07)::float8, 0
+               FROM harga WHERE tanggal >= $3 GROUP BY tanggal
+             UNION ALL
+             SELECT 'validasi', tanggal, COUNT(*) FILTER (WHERE abs(selisih_pct) <= $5)::float8, COUNT(*)::float8
+               FROM pasangan WHERE $2::text IS NULL OR komoditas_kode = $2 GROUP BY tanggal"
+        );
+        let rows: Vec<(String, NaiveDate, f64, f64)> = sqlx::query_as(&sql)
+            .bind(w.kode())
+            .bind(komoditas)
+            .bind(dari)
+            .bind(sampai)
+            .bind(BATAS_SELISIH_PCT)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db("dashboard_fakta_resmi", e))?;
+        Ok(rows
+            .into_iter()
+            .map(|(indikator, tanggal, pembilang, penyebut)| FaktaKpi { indikator, tanggal, pembilang, penyebut })
             .collect())
     }
 
@@ -239,6 +308,8 @@ impl PgOps0510 {
     }
 
     /// Latest day both a field and an official price exist, per commodity and regency; the largest gaps come first.
+    /// Without any such pair the two official sources are compared with each other (`jenis` = `ANTAR_SUMBER`, with SP2KP
+    /// as `harga_lapangan` and PIHPS as `harga_eksternal`).
     pub async fn dashboard_pembanding_harga(&self, w: Option<&Wilayah>, hari: NaiveDate) -> Result<Value, KernelError> {
         let mut items: Vec<Value> = match w {
             None => Vec::new(),
@@ -264,10 +335,39 @@ impl PgOps0510 {
             .await
             .map_err(|e| map_db("dashboard_pembanding", e))?,
         };
+        let mut jenis = "LAPANGAN";
+        if items.is_empty() && let Some(w) = w {
+            items = self.pembanding_antar_sumber(w, hari).await?;
+            if !items.is_empty() {
+                jenis = "ANTAR_SUMBER";
+            }
+        }
         let pasangan = items.len();
         let sepakat = items.iter().filter(|i| i["sepakat"] == json!(true)).count();
         items.truncate(MAKS_PEMBANDING);
-        Ok(json!({ "pasangan": pasangan, "sepakat": sepakat, "batas_pct": BATAS_SELISIH_PCT, "items": items }))
+        Ok(json!({ "pasangan": pasangan, "sepakat": sepakat, "batas_pct": BATAS_SELISIH_PCT, "jenis": jenis, "items": items }))
+    }
+
+    async fn pembanding_antar_sumber(&self, w: &Wilayah, hari: NaiveDate) -> Result<Vec<Value>, KernelError> {
+        let sql = format!(
+            "SELECT to_jsonb(x) FROM (
+                 SELECT DISTINCT ON (p.komoditas_kode, p.kabupaten_kode)
+                        p.komoditas_kode, k.nama AS komoditas_nama, p.kabupaten_kode, kb.nama AS kabupaten_nama, p.tanggal,
+                        p.harga_sp2kp::float8 AS harga_lapangan, p.harga_pihps::float8 AS harga_eksternal,
+                        p.selisih_pct::float8 AS selisih_pct, abs(p.selisih_pct) <= $2 AS sepakat, false AS demo
+                   FROM ({PASANGAN_RESMI}) p
+                   JOIN komoditas k ON k.kode = p.komoditas_kode JOIN kabupaten kb ON kb.kode = p.kabupaten_kode
+                  ORDER BY p.komoditas_kode, p.kabupaten_kode, p.tanggal DESC) x
+              ORDER BY abs(x.selisih_pct) DESC, x.kabupaten_kode, x.komoditas_kode"
+        );
+        sqlx::query_scalar(&sql)
+            .bind(w.kode())
+            .bind(BATAS_SELISIH_PCT)
+            .bind(hari - Duration::days(HARI_JENDELA))
+            .bind(hari)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_db("dashboard_pembanding_antar_sumber", e))
     }
 
     /// Latest weather of each regency, extremes first. BMKG has no rainfall, so Open-Meteo wins on the same day.
@@ -292,7 +392,9 @@ impl PgOps0510 {
     }
 
     /// Producer price, the consumer price of the same regencies, their margin, and production of one area: the
-    /// province, or the chosen regency (summing both levels would count production twice).
+    /// province, or the chosen regency (summing both levels would count production twice). Without a producer price the
+    /// consumer price is the published one (`konsumen_resmi`); without a food balance the production is the monthly
+    /// average of the yearly BPS figure (`sumber` = `PERKIRAAN`, `periode` = that year).
     pub async fn dashboard_produsen(
         &self,
         w: Option<&Wilayah>,
@@ -325,9 +427,23 @@ impl PgOps0510 {
                                                                  'sumber', n.sumber, 'demo', pilih.demo) AS isi
                        FROM neraca_pangan n JOIN pilih ON pilih.periode = n.periode AND pilih.demo = (n.sumber = 'DEMO')
                       WHERE n.wilayah_kode = COALESCE($1, $5)
+                     UNION ALL
+                     SELECT v.komoditas_kode, jsonb_build_object('ton', ROUND(SUM(v.produksi_ton)::numeric, 1),
+                                'periode', make_date(MAX(v.tahun_produksi), 1, 1), 'sumber', 'PERKIRAAN', 'demo', false)
+                       FROM v_neraca_perkiraan v
+                      WHERE NOT EXISTS (SELECT 1 FROM pilih) AND ($1::text IS NULL OR v.kabupaten_kode = $1)
+                      GROUP BY v.komoditas_kode
+                 ), resmi AS (
+                     SELECT komoditas_kode, jsonb_build_object('harga', ROUND(AVG(harga_eksternal)),
+                                'jumlah_entri', SUM(n_eksternal), 'jumlah_kabupaten', COUNT(DISTINCT kabupaten_kode)) AS isi
+                       FROM gold_harga_harian
+                      WHERE harga_eksternal IS NOT NULL AND tanggal BETWEEN $3 AND $4
+                        AND ($1::text IS NULL OR kabupaten_kode = $1) AND ($2::text IS NULL OR komoditas_kode = $2)
+                      GROUP BY komoditas_kode
                  )
                  SELECT to_jsonb(x) FROM (
-                     SELECT k.kode AS komoditas_kode, k.nama AS komoditas_nama, k.satuan, p.isi AS produsen, c.isi AS konsumen,
+                     SELECT k.kode AS komoditas_kode, k.nama AS komoditas_nama, k.satuan, p.isi AS produsen,
+                            COALESCE(c.isi, r.isi) AS konsumen, p.isi IS NULL AND r.isi IS NOT NULL AS konsumen_resmi,
                             CASE WHEN p.harga > 0 AND c.harga > 0 THEN jsonb_build_object(
                                 'selisih', c.harga - p.harga,
                                 'persen_produsen', ROUND(100 * (c.harga - p.harga) / p.harga, 1),
@@ -336,6 +452,7 @@ impl PgOps0510 {
                        FROM komoditas k
                        LEFT JOIN sisi p ON p.komoditas_kode = k.kode AND p.tipe = 'PRODUSEN'
                        LEFT JOIN sisi c ON c.komoditas_kode = k.kode AND c.tipe = 'KONSUMEN'
+                       LEFT JOIN resmi r ON r.komoditas_kode = k.kode AND p.isi IS NULL
                        LEFT JOIN produksi d ON d.komoditas_kode = k.kode
                       WHERE (p.isi IS NOT NULL OR d.isi IS NOT NULL) AND ($2::text IS NULL OR k.kode = $2)
                       ORDER BY k.pilot DESC, lower(k.nama), k.kode) x",

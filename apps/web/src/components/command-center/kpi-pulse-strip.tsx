@@ -12,7 +12,7 @@ import { CountUp } from "@/components/motion/count-up";
 import { PulseRing } from "@/components/motion/pulse-ring";
 import { Sparkline } from "@/components/motion/sparkline";
 import type { AktivitasLapangan } from "@/lib/api/dashboard";
-import type { StokOperasional } from "@/lib/api/dashboard-operasional";
+import { tanpaStok, type StokOperasional } from "@/lib/api/dashboard-operasional";
 import type { EwsAlert, KpiOperasional, RingkasanEksekutif } from "@/lib/data/types";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +58,8 @@ export const KpiPulseStrip = memo(function KpiPulseStrip({
   const pctLapangan =
     totalTarget > 0 ? Math.min(100, Math.round((totalEntri / totalTarget) * 100)) : 0;
 
-  const utilisasi = stok?.ringkasan.utilisasiPct ?? null;
+  const stokKosong = stok !== undefined && tanpaStok(stok);
+  const utilisasi = stokKosong ? null : (stok?.ringkasan.utilisasiPct ?? null);
   const mendekatiTon = stok?.ringkasan.mendekatiKedaluwarsaTon ?? 0;
 
   return (
@@ -158,7 +159,7 @@ export const KpiPulseStrip = memo(function KpiPulseStrip({
             {pendorong
               ? pendorong.nama
               : topKpi
-                ? `${topKpi.nilai.toLocaleString("id-ID")}`
+                ? (topKpi.nilai?.toLocaleString("id-ID") ?? "–")
                 : "Stabil"}
           </p>
           <p className="truncate text-[11px] text-muted-foreground">
@@ -224,7 +225,9 @@ export const KpiPulseStrip = memo(function KpiPulseStrip({
             )}
           </p>
           <p className="truncate text-[11px] text-muted-foreground">
-            {stok
+            {stokKosong
+              ? "Belum ada stok yang dicatat"
+              : stok
               ? `${mendekatiTon.toFixed(1)} ton mendekati kedaluwarsa`
               : "Memantau stok fasilitas"}
           </p>

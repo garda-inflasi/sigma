@@ -1,12 +1,19 @@
 "use client";
 
 import { ArrowRight, Loader2, Save, Ship } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelTitle } from "@/components/garda/page-header";
 import { SpringButton } from "@/components/garda/spring-button";
 import { RegionMap } from "@/components/map/region-map";
 import type { MarkerWilayah } from "@/lib/peta/aceh";
 import { garisRencana } from "@/lib/peta/garis-rute";
+import {
+  KOMODITAS_NERACA_BAWAAN,
+  META_PERKIRAAN,
+  keteranganPerkiraan,
+  legendaNeraca,
+  markerNeracaTon,
+} from "@/lib/peta/neraca-perkiraan";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,7 +31,7 @@ import type {
 import { useCan } from "@/lib/auth/session-context";
 import { KOMODITAS } from "@/lib/data/reference";
 import { formatAngka, formatRupiah, formatTanggal } from "@/lib/format";
-import { useOptimasiRute, useRiwayatOptimasi } from "@/lib/query/hooks";
+import { useNeracaWilayah, useOptimasiRute, useRiwayatOptimasi } from "@/lib/query/hooks";
 import { FormBff } from "@/components/form/form-bff";
 import { skemaDariValidasi } from "@/lib/form/skema";
 import { useFormBff } from "@/lib/form/use-form-bff";
@@ -47,7 +54,7 @@ export function OptimasiPanel({
   const bisaSimpan = useCan("logistik.kelola");
   const optimasi = useOptimasiRute();
 
-  const [komoditas, setKomoditas] = useState("CBM-KRT");
+  const [komoditas, setKomoditas] = useState(KOMODITAS_NERACA_BAWAAN);
   const [maksJam, setMaksJam] = useState("");
   const [wilayah, setWilayah] = useState(TANPA);
   const [ton, setTon] = useState("");
@@ -77,6 +84,13 @@ export function OptimasiPanel({
     skema: skemaOptimasi,
     kirim: (p) => optimasi.mutateAsync(p),
     sukses: (rencana) => setHasil(rencana),
+  });
+  // Rencana komoditas bawaan langsung dihitung sekali supaya tab tidak kosong; tidak ada yang disimpan.
+  const sudahHitung = useRef(false);
+  useEffect(() => {
+    if (sudahHitung.current) return;
+    sudahHitung.current = true;
+    void kiriman.kirimNilai({ komoditasKode: KOMODITAS_NERACA_BAWAAN });
   });
 
   return (
@@ -210,7 +224,11 @@ function Riwayat() {
           {data.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
               <span className="font-medium">{r.komoditas}</span>
-              <span className="text-xs text-muted-foreground">periode {formatTanggal(r.periode, "MMMM yyyy")}</span>
+              <span className="text-xs text-muted-foreground">
+                {r.perkiraan
+                  ? `perkiraan, produksi ${formatTanggal(r.periode, "yyyy")}`
+                  : `periode ${formatTanggal(r.periode, "MMMM yyyy")}`}
+              </span>
               <span className="num text-xs text-muted-foreground">
                 {formatAngka(r.totalVolumeTon, 1)} ton · {formatRupiah(r.totalBiaya, { compact: true })}
                 {r.belumTerpenuhiTon > 0 && ` · defisit tersisa ${formatAngka(r.belumTerpenuhiTon, 1)} ton`}
@@ -241,14 +259,20 @@ function Hasil({
   const pilih = (idx: number) =>
     setPilihan(dipilih === idx ? undefined : { rencana: hasil, idx });
   const garis = useMemo(() => garisRencana(hasil, dipilih), [hasil, dipilih]);
+  const { data: neraca } = useNeracaWilayah(hasil.komoditasKode);
+  const penanda = useMemo(
+    () => (neraca?.length ? markerNeracaTon(markers, neraca) : markers),
+    [markers, neraca],
+  );
   const tanpaGaris = hasil.rute.filter((r) => r.segmen.length === 0).length;
   const lewatLaut = hasil.rute.some((r) => r.sumberJarak === "MULTIMODA");
 
   return (
     <div className="space-y-3" aria-live="polite">
       <p className="text-sm">
+        {hasil.komoditasNama}:{" "}
         <span className="num font-semibold">
-          {formatAngka(hasil.totalVolumeTon, 1)} ton
+          {formatAngka(hasil.totalVolumeTon, 1)} ton{hasil.perkiraan && " per bulan"}
         </span>{" "}
         tersalur lewat {hasil.rute.length} rute, estimasi biaya{" "}
         <span className="num font-semibold">
@@ -270,13 +294,21 @@ function Hasil({
           </span>
         )}
       </p>
+      {hasil.perkiraan && (
+        <p className="text-xs text-muted-foreground">
+          {keteranganPerkiraan(neraca) ??
+            "Neracanya perkiraan dari produksi BPS dikurangi konsumsi rumah tangga, bukan data resmi."}
+        </p>
+      )}
       {hasil.keteranganSumber && (
         <p className="text-xs text-muted-foreground">{hasil.keteranganSumber}</p>
       )}
       {hasil.rute.length > 0 && (
         <div className="grid gap-3 lg:grid-cols-2">
           <RegionMap
-            markers={markers}
+            markers={penanda}
+            metaStatus={neraca?.length ? META_PERKIRAAN : undefined}
+            legenda={neraca?.length ? legendaNeraca(penanda) : undefined}
             geometri={geometri}
             garisUkur={garis}
             onSelectRute={pilih}

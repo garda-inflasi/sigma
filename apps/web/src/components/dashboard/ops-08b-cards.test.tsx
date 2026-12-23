@@ -10,6 +10,7 @@ import {
 } from "@/test/render";
 import { OpsFilterBar } from "./ops-filter-bar";
 import { OpsLogisticsCard } from "./ops-logistics-card";
+import { OpsNeracaCard } from "./ops-neraca-card";
 import { OpsProducerCard } from "./ops-producer-card";
 import { OpsStockCard } from "./ops-stock-card";
 
@@ -176,5 +177,58 @@ describe("Kartu 08-B Operasional (Stok, Produsen, Logistik, Filter)", () => {
 
     assert.ok(await screen.findByRole("alert"));
     assert.match(screen.getByRole("alert").textContent ?? "", /90 hari/);
+  });
+});
+
+describe("Tab Pasokan tanpa catatan petugas dan gudang", () => {
+  it("stok kosong: kapasitas dan cara mengisinya, bukan 0% terpakai", async () => {
+    api = pasangFetchPalsu({
+      "GET /v1/dashboard/operasional/stok": amplop({
+        tanggal: "2026-12-24", ambang_kedaluwarsa_hari: 7, ambang_risiko: 0.6, komoditas: [],
+        ringkasan: {
+          total_ton: 0, jumlah_lot: 0, jumlah_fasilitas: 0, kapasitas_ton: 950, fasilitas_operasional: 3, utilisasi_pct: 0,
+          mendekati_kedaluwarsa_ton: 0, risiko_tinggi_ton: 0, kedaluwarsa_lot: 0, kedaluwarsa_ton: 0, di_luar_operasional_ton: 0,
+        },
+      }),
+    });
+    renderHalaman(<OpsStockCard />, { url: "/operasional" });
+    assert.ok(await screen.findByText("Belum ada stok yang dicatat"));
+    assert.ok(screen.getByText(/3 fasilitas beroperasi dengan kapasitas 950 ton/));
+    assert.equal(screen.queryByText(/0,0%/), null);
+  });
+
+  it("produsen: harga konsumen resmi dan perkiraan produksi, margin dijelaskan", async () => {
+    api = pasangFetchPalsu({
+      "GET /v1/dashboard/operasional/produsen": amplop({
+        dari: "2026-12-18", sampai: "2026-12-24",
+        komoditas: [{
+          komoditas_kode: "BRS-MED", komoditas_nama: "Beras medium", satuan: "kg", produsen: null,
+          konsumen: { harga: 14925, jumlah_entri: 69, jumlah_kabupaten: 23 }, konsumen_resmi: true, margin: null,
+          produksi: { ton: 66896.2, periode: "2023-01-01", sumber: "PERKIRAAN", demo: false },
+        }],
+      }),
+    });
+    renderHalaman(<OpsProducerCard />, { url: "/operasional" });
+    assert.ok(await screen.findByText(/Produksi ±66\.896 ton\/bulan \(BPS 2023\)/));
+    assert.ok(screen.getByText(/Harga produsen belum dicatat petugas.*SP2KP dan PIHPS/));
+  });
+
+  it("neraca: dijumlahkan per komoditas dalam cakupan, defisit terbesar di atas", async () => {
+    const n = (komoditas_kode: string, komoditas_nama: string, kabupaten_kode: string, ton: number) => ({
+      komoditas_kode, komoditas_nama, kabupaten_kode, wilayah: "KOTA BANDA ACEH", periode: "2023-01-01", surplus_defisit_ton: ton,
+      delta_harga_pct: null, sumber: "PERKIRAAN", produksi_ton: 1, konsumsi_ton: 1, tahun_produksi: 2023, tahun_konsumsi: 2026,
+    });
+    api = pasangFetchPalsu({
+      "GET /v1/spasial/neraca": amplop([
+        n("BRS-MED", "Beras medium", "1171", -100), n("BRS-MED", "Beras medium", "1108", 500), n("TMT", "Tomat", "1171", -30),
+      ]),
+    });
+    renderHalaman(<OpsNeracaCard />, { url: "/operasional" });
+    assert.ok(await screen.findByText("+400,0 ton"));
+    assert.deepEqual(screen.getAllByRole("listitem").map((l) => l.textContent), [
+      "Tomat1 wilayah defisit, 0 surplus−30,0 ton",
+      "Beras medium1 wilayah defisit, 1 surplus+400,0 ton",
+    ]);
+    assert.ok(screen.getByText(/bukan neraca resmi/));
   });
 });

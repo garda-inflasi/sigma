@@ -4814,6 +4814,11 @@ paths:
           dicakup. Dengan filter komoditas, pembilangnya hanya volume komoditas itu sedangkan penyebutnya tetap kapasitas
           seluruh fasilitas (porsi kapasitas yang diisi komoditas itu). Kabupaten tanpa fasilitas operasional bernilai 0.
 
+        Selama tidak ada entri petugas di seluruh Aceh pada periode kartu, tiga kartu pertama dihitung dari harga resmi
+        per hari terbit: jumlah harga terbit, persen harga SP2KP dan PIHPS yang selisihnya paling besar 10%, dan komoditas
+        di atas ambang. `delta` lalu dibandingkan dengan terbitan sebelumnya dan `tren` hanya memuat hari terbit. Kartu
+        `cs` bernilai null selama belum pernah ada stok yang dicatat.
+
         `tone` mengikuti pencapaian target (`target_kpi`) hanya untuk seluruh Aceh tanpa filter kabupaten maupun
         komoditas, karena target itu adalah target provinsi: kartu hitungan satu kabupaten tidak sebanding dengan
         target provinsi, dan utilisasi satu komoditas atau satu kabupaten tanpa fasilitas akan selalu tampak defisit.
@@ -7096,7 +7101,7 @@ paths:
   /v1/spasial/neraca:
     get:
       summary: Neraca surplus/defisit per komoditas dan wilayah
-      description: Memerlukan izin `spasial.lihat`. Tanpa `periode` dipakai periode terbaru. Data demo berlabel `sumber` DEMO.
+      description: Memerlukan izin `spasial.lihat`. Tanpa `periode` dipakai periode terbaru. Data demo berlabel `sumber` DEMO. Bila neraca tersimpan kosong dan `periode` tidak diisi, dikembalikan perkiraan berlabel `sumber` PERKIRAAN (produksi BPS dikurangi konsumsi rumah tangga Susenas, rata-rata ton per bulan) untuk komoditas yang datanya ada.
       operationId: listSpasialNeraca
       tags:
         - Spasial
@@ -7139,7 +7144,7 @@ paths:
   /v1/spasial/rute:
     get:
       summary: Usulan rute distribusi dari sentra surplus ke wilayah tertekan
-      description: Memerlukan izin `spasial.lihat`. Terurut dari biaya terbesar.
+      description: Memerlukan izin `spasial.lihat`. Rute tersimpan terurut dari biaya terbesar, lalu usulan otomatis (`perkiraan` true, `sumber` PERKIRAAN, tidak disimpan) untuk komoditas yang hanya punya perkiraan neraca.
       operationId: listSpasialRute
       tags:
         - Spasial
@@ -11375,7 +11380,8 @@ components:
           description: Judul kartu; kartu `entri` memuat tanggal acuan bila bukan hari ini (mis. "Entri harga 5 Nov 2026")
         nilai:
           type: number
-          description: Nilai pada tanggal acuan (`sampai`), dibulatkan satu desimal
+          nullable: true
+          description: null bila belum pernah ada datanya (sebabnya di `keterangan_delta`). Selain itu nilai pada tanggal acuan (`sampai`), dibulatkan satu desimal
         format:
           type: string
           enum: [angka, persen]
@@ -11488,6 +11494,10 @@ components:
             batas_pct:
               type: number
               example: 10
+            jenis:
+              type: string
+              enum: [LAPANGAN, ANTAR_SUMBER]
+              description: ANTAR_SUMBER bila belum ada pasangan harga lapangan; `harga_lapangan` berisi SP2KP dan `harga_eksternal` berisi PIHPS
             items:
               type: array
               description: Paling banyak 20 pasangan, selisih absolut terbesar lebih dulu
@@ -11776,7 +11786,8 @@ components:
           description: Tanggal 1 bulan neraca
         sumber:
           type: string
-          enum: [BPS, BI, DJPB, BAPANAS, DEMO]
+          enum: [BPS, BI, DJPB, BAPANAS, DEMO, PERKIRAAN]
+          description: PERKIRAAN = produksi tahunan BPS dibagi dua belas; `periode` = 1 Januari tahun itu
         demo:
           type: boolean
           description: Benar bila angkanya contoh (sumber DEMO), bukan data resmi
@@ -11795,6 +11806,9 @@ components:
           $ref: "#/components/schemas/ProdusenSisiHarga"
         konsumen:
           $ref: "#/components/schemas/ProdusenSisiHarga"
+        konsumen_resmi:
+          type: boolean
+          description: Benar bila `konsumen` dari harga terbit (SP2KP/PIHPS), karena belum ada harga produsen
         margin:
           $ref: "#/components/schemas/ProdusenMargin"
         produksi:
@@ -11905,9 +11919,11 @@ components:
       description: Satu rute distribusi aktif; bentuknya sama dengan rute di modul spasial
       properties:
         id:
-          $ref: "#/components/schemas/IdBigint"
+          type: string
+          description: ID BIGINT sebagai string, atau `perkiraan-...` untuk usulan otomatis yang tidak disimpan
         kode:
-          $ref: "#/components/schemas/KodeTampilan"
+          type: string
+          nullable: true
         asal_kode:
           type: string
         asal:
@@ -11941,6 +11957,7 @@ components:
         dibuat_pada:
           type: string
           format: date-time
+          nullable: true
 
     LogistikRuteRingkas:
       type: object
@@ -12907,9 +12924,24 @@ components:
           description: Positif = surplus, negatif = defisit
         delta_harga_pct:
           type: number
+          nullable: true
+          description: null pada PERKIRAAN
         sumber:
           type: string
+          description: DEMO, PERKIRAAN, atau nama sumber resmi
           example: DEMO
+        produksi_ton:
+          type: number
+          description: Hanya pada PERKIRAAN; rata-rata ton per bulan
+        konsumsi_ton:
+          type: number
+          description: Hanya pada PERKIRAAN; konsumsi rumah tangga, rata-rata ton per bulan
+        tahun_produksi:
+          type: integer
+          description: Hanya pada PERKIRAAN
+        tahun_konsumsi:
+          type: integer
+          description: Hanya pada PERKIRAAN
 
     SpasialNeracaListResponse:
       type: object
@@ -12931,9 +12963,16 @@ components:
       type: object
       properties:
         id:
-          $ref: "#/components/schemas/IdBigint"
+          type: string
+          description: ID BIGINT sebagai string desimal, atau `perkiraan-<komoditas>-<asal>-<tujuan>` untuk usulan yang tidak disimpan
+          example: "1024"
         kode:
-          $ref: "#/components/schemas/KodeTampilan"
+          type: string
+          nullable: true
+          description: Kode tampilan; null pada usulan yang tidak disimpan
+        perkiraan:
+          type: boolean
+          description: Dihitung dari perkiraan neraca, bukan neraca resmi
         asal_kode:
           type: string
         asal:
@@ -13883,6 +13922,9 @@ components:
             periode:
               type: string
               format: date
+            sumber_neraca:
+              type: string
+              enum: [RESMI, PERKIRAAN, DEMO]
             rute:
               type: array
               items:

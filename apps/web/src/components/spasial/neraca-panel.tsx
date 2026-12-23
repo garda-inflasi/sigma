@@ -15,6 +15,11 @@ import {
 import { ringkasNeraca, type NeracaWilayah } from "@/lib/api/spasial";
 import { KOMODITAS } from "@/lib/data/reference";
 import { formatAngka, formatPersen, formatTanggal } from "@/lib/format";
+import {
+  KOMODITAS_NERACA_BAWAAN,
+  TANPA_PERKIRAAN,
+  keteranganPerkiraan,
+} from "@/lib/peta/neraca-perkiraan";
 import { useNeracaWilayah } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +54,7 @@ export function NeracaPanel({
   pilih?: string;
   onPilih: (kode: string) => void;
 }) {
-  const [komoditas, setKomoditas] = useState("CBM-KRT");
+  const [komoditas, setKomoditas] = useState(KOMODITAS_NERACA_BAWAAN);
   const { data, isLoading, isError, error } = useNeracaWilayah(
     komoditas === SEMUA ? "" : komoditas,
   );
@@ -57,6 +62,7 @@ export function NeracaPanel({
   const ringkas = useMemo(() => ringkasNeraca(data ?? []), [data]);
   const periode = data?.[0]?.periode;
   const demo = data?.some((n) => n.demo) ?? false;
+  const perkiraan = keteranganPerkiraan(data);
 
   const kolom = useMemo<ColumnDef<NeracaWilayah>[]>(
     () => [
@@ -94,15 +100,30 @@ export function NeracaPanel({
           );
         },
       },
-      {
-        accessorKey: "deltaHargaPct",
-        header: "Δ harga",
-        cell: ({ getValue }) => (
-          <span className="num">
-            {formatPersen(getValue<number>(), { signed: true })}
-          </span>
-        ),
-      },
+      ...(perkiraan
+        ? ([
+            ["produksi", "Produksi", (n) => n.perkiraan?.produksiTon],
+            ["konsumsi", "Konsumsi rumah tangga", (n) => n.perkiraan?.konsumsiTon],
+          ] as [string, string, (n: NeracaWilayah) => number | undefined][]).map(
+            ([id, header, nilai]): ColumnDef<NeracaWilayah> => ({
+              id,
+              accessorFn: nilai,
+              header,
+              cell: ({ getValue }) => (
+                <span className="num">{formatAngka(getValue<number>(), 1)} ton</span>
+              ),
+            }),
+          )
+        : [
+            {
+              accessorKey: "deltaHargaPct",
+              header: "Δ harga",
+              cell: ({ getValue }) => {
+                const v = getValue<number | null>();
+                return <span className="num">{v === null ? "–" : formatPersen(v, { signed: true })}</span>;
+              },
+            } satisfies ColumnDef<NeracaWilayah>,
+          ]),
       {
         accessorKey: "sumber",
         header: "Sumber",
@@ -111,6 +132,10 @@ export function NeracaPanel({
             <StatusBadge tone="waspada" dot={false} className="h-5 text-[10px]">
               Data demo
             </StatusBadge>
+          ) : n.perkiraan ? (
+            <StatusBadge tone="waspada" dot={false} className="h-5 text-[10px]">
+              Perkiraan
+            </StatusBadge>
           ) : (
             <SelTeks className="text-xs text-muted-foreground">
               {n.sumber}
@@ -118,7 +143,7 @@ export function NeracaPanel({
           ),
       },
     ],
-    [],
+    [perkiraan],
   );
 
   return (
@@ -129,11 +154,13 @@ export function NeracaPanel({
       <PanelTitle
         title="Neraca pasokan"
         description={
+          perkiraan ?? (
           <>
             Surplus (+) dan defisit (−) pasokan per wilayah dalam ton
             {periode ? `, periode ${formatTanggal(periode, "MMMM yyyy")}` : ""}
             {demo ? "; data demo" : ""}.
           </>
+          )
         }
       />
       {isError ? (
@@ -155,8 +182,7 @@ export function NeracaPanel({
           rowTone={(n) => (n.kabupatenKode === pilih ? "data" : undefined)}
           empty={{
             title: "Belum ada neraca",
-            description:
-              "Belum ada data neraca pasokan untuk komoditas ini pada periode terbaru.",
+            description: TANPA_PERKIRAAN,
           }}
           filterBar={
             <Select value={komoditas} onValueChange={setKomoditas}>

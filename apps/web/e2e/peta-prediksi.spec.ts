@@ -30,7 +30,41 @@ test("neraca kosong: peta menampilkan prediksi model dan horizonnya dapat digant
   await page.screenshot({ path: info.outputPath("peta-7.png") });
 
   await page.getByRole("button", { name: "Neraca pasokan" }).click();
-  await expect(page.getByText(/Neraca pasokan belum diisi/)).toBeVisible();
+  // Neraca resmi kosong: peta memakai perkiraan per komoditas, dan mengatakannya.
+  await expect(page.getByText(/Perkiraan, bukan neraca resmi/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Legenda perkiraan neraca" })).toBeVisible();
+  await expect(page.getByText(/^[+−][\d.]+,\d ton$/).first()).toBeVisible();
+  await tungguTenang(page);
+  await page.screenshot({ path: info.outputPath("peta-neraca.png") });
+  await page.getByRole("combobox", { name: "Komoditas neraca di peta" }).click();
+  await page.getByRole("option", { name: "Bawang merah" }).click();
+  await expect(page.getByText("Bawang merah, perkiraan ton per bulan")).toBeVisible();
+});
+
+test("neraca kosong: tab Neraca, Rute, dan Optimasi terisi perkiraan yang berlabel", async ({
+  page,
+}, info) => {
+  await masukSebagai(page, "manajerData");
+  await buka(page, "/peta?tab=neraca");
+  await tungguTenang(page);
+  const neraca = page.getByRole("region", { name: "Neraca pasokan" });
+  test.skip(
+    !(await neraca.getByText(/Perkiraan, bukan neraca resmi/).isVisible()),
+    "Neraca terisi atau seri konsumsi belum ada",
+  );
+  await expect(neraca.getByText("Konsumsi rumah tangga").first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("tab-neraca.png") });
+
+  await buka(page, "/peta?tab=rute");
+  await tungguTenang(page);
+  await expect(page.getByText(/belum menjadi usulan sampai rencananya disimpan/)).toBeVisible();
+  await expect(page.getByText("Perkiraan", { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("tab-rute.png") });
+
+  await buka(page, "/peta?tab=optimasi");
+  await expect(page.getByRole("list", { name: "Rute dalam rencana" })).toBeVisible({ timeout: 15_000 });
+  await tungguTenang(page);
+  await page.screenshot({ path: info.outputPath("tab-optimasi.png") });
 });
 
 test("dashboard: peta operasional dan peta Daerah memuat prediksi, tab Neraca memuat angka terbit", async ({

@@ -152,6 +152,7 @@ export const LABEL_SUMBER_ANGKA: Record<SumberAngka, string> = {
   BAPANAS: "BAPANAS",
   DINAS: "Dinas Pangan / Distanbun Aceh",
   BPKA: "BPKA Aceh",
+  PERKIRAAN: "Perkiraan",
   DEMO: "Data demo",
 };
 

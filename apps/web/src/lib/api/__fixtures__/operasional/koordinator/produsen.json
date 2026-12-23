@@ -16,6 +16,7 @@
         "jumlah_entri": 6,
         "jumlah_kabupaten": 1
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 13150,
         "persen_produsen": 39,
@@ -37,6 +38,7 @@
         "jumlah_entri": 4,
         "jumlah_kabupaten": 1
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 15325,
         "persen_produsen": 35.7,
@@ -58,6 +60,7 @@
         "jumlah_entri": 5,
         "jumlah_kabupaten": 1
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 3700,
         "persen_produsen": 37.7,
@@ -79,6 +82,7 @@
         "jumlah_entri": 5,
         "jumlah_kabupaten": 1
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 2885,
         "persen_produsen": 38.1,

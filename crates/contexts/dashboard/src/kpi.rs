@@ -1,5 +1,8 @@
 //! The four cards of the operational dashboard, from daily facts (numerator and denominator kept apart, so a rate is
 //! always `sum / sum` and never an average of percentages).
+//!
+//! While no officer has recorded a price, the price cards are computed from published prices ([`rakit_resmi`]) and say
+//! so in their label; a card without any data has no value instead of a zero.
 
 use std::collections::HashMap;
 
@@ -35,13 +38,23 @@ pub struct TargetKpi {
 pub struct KartuKpi {
     pub id: &'static str,
     pub label: String,
-    pub nilai: f64,
+    /// `None`: nothing was ever recorded for this card; `keterangan_delta` says what is missing.
+    pub nilai: Option<f64>,
     pub format: &'static str,
     pub delta: f64,
-    pub keterangan_delta: &'static str,
+    pub keterangan_delta: String,
     pub tren: Vec<f64>,
     pub tone: &'static str,
     pub href: &'static str,
+}
+
+/// Which facts exist at all, in the whole province and the period of the cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dasar {
+    /// Officers recorded prices.
+    pub lapangan: bool,
+    /// Cold storage lots were recorded.
+    pub stok: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -66,6 +79,9 @@ const KARTU: [Definisi; 4] = [
     Definisi { id: "cs", label: "Utilisasi cold storage", href: "/cold-storage", keterangan: "poin dari pekan lalu", hitung: Hitung::Rasio },
 ];
 
+/// Published prices are shown on the price tab: the heatmap and the comparison of the sources.
+const HREF_HARGA: &str = "/operasional?tab=harga";
+
 /// First day of facts the cards of this filter need.
 pub fn awal_fakta(s: &Saringan) -> NaiveDate {
     awal_hitung(s) - Duration::days(HARI_VALIDASI - 1)
@@ -77,7 +93,7 @@ fn awal_hitung(s: &Saringan) -> NaiveDate {
 }
 
 /// Targets apply to the whole province only, so the caller passes none for a filtered view.
-pub fn rakit(fakta: &[FaktaKpi], s: &Saringan, hari_ini: NaiveDate, target: &[TargetKpi]) -> Vec<KartuKpi> {
+pub fn rakit(fakta: &[FaktaKpi], s: &Saringan, hari_ini: NaiveDate, target: &[TargetKpi], dasar: Dasar) -> Vec<KartuKpi> {
     let per_hari: HashMap<(&str, NaiveDate), (f64, f64)> =
         fakta.iter().map(|f| ((f.indikator.as_str(), f.tanggal), (f.pembilang, f.penyebut))).collect();
     let awal = awal_hitung(s);
@@ -86,6 +102,9 @@ pub fn rakit(fakta: &[FaktaKpi], s: &Saringan, hari_ini: NaiveDate, target: &[Ta
     KARTU
         .iter()
         .map(|d| {
+            if d.id == "cs" && !dasar.stok {
+                return kosong(d, d.label, "Belum ada stok yang dicatat");
+            }
             let titik = |hari: NaiveDate| per_hari.get(&(d.id, hari)).copied().unwrap_or_default();
             let nilai: Vec<f64> = awal
                 .iter_days()
@@ -109,16 +128,96 @@ pub fn rakit(fakta: &[FaktaKpi], s: &Saringan, hari_ini: NaiveDate, target: &[Ta
                 } else {
                     d.label.into()
                 },
-                nilai: bulat(terakhir),
+                nilai: Some(bulat(terakhir)),
                 format: if d.hitung == Hitung::Jumlah { "angka" } else { "persen" },
                 delta: bulat(delta(d.id, &nilai)),
-                keterangan_delta: d.keterangan,
+                keterangan_delta: d.keterangan.into(),
                 tren: nilai[awal_tren..].iter().map(|v| bulat(*v)).collect(),
                 tone,
                 href: d.href,
             }
         })
         .collect()
+}
+
+/// Replaces the price cards by ones from published prices (same indicator ids, facts per publication day). There is no
+/// publication on weekends, so the latest day is compared with the publication before it, and the trend skips the rest.
+pub fn rakit_resmi(kartu: Vec<KartuKpi>, resmi: &[FaktaKpi], s: &Saringan, target: &[TargetKpi]) -> Vec<KartuKpi> {
+    let mut hari: Vec<NaiveDate> =
+        resmi.iter().filter(|f| f.indikator == "entri" && f.tanggal <= s.sampai).map(|f| f.tanggal).collect();
+    hari.sort_unstable();
+    hari.dedup();
+    let label = |id: &str| match id {
+        "entri" => hari.last().map_or("Harga resmi".into(), |t| format!("Harga resmi {}", tanggal_id(*t))),
+        "validasi" => "Harga SP2KP dan PIHPS cocok".into(),
+        _ => "Komoditas di atas ambang".to_string(),
+    };
+    KARTU
+        .iter()
+        .zip(kartu)
+        .map(|(d, asli)| {
+            if d.id == "cs" {
+                return asli;
+            }
+            let titik = |t: NaiveDate| {
+                resmi
+                    .iter()
+                    .find(|f| f.indikator == d.id && f.tanggal == t)
+                    .map_or((0.0, 0.0), |f| (f.pembilang, f.penyebut))
+            };
+            // A ratio only exists on days with something to compare.
+            let seri: Vec<(NaiveDate, f64)> = hari
+                .iter()
+                .map(|t| (*t, titik(*t)))
+                .filter(|(_, (_, penyebut))| d.id != "validasi" || *penyebut > 0.0)
+                .map(|(t, isi)| (t, if d.id == "validasi" { persen(isi) } else { isi.0 }))
+                .collect();
+            let Some(&(_, terakhir)) = seri.last() else {
+                let sebab = if d.id == "validasi" && !hari.is_empty() {
+                    "Hanya satu sumber harga di cakupan ini"
+                } else {
+                    "Belum ada harga yang masuk"
+                };
+                return kosong(d, &label(d.id), sebab);
+            };
+            let sebelum = seri.len().checked_sub(2).map_or(terakhir, |i| seri[i].1);
+            let (delta, keterangan) = match d.id {
+                "entri" if sebelum > 0.0 => ((terakhir - sebelum) / sebelum * 100.0, "dari terbitan sebelumnya"),
+                "validasi" => (terakhir - sebelum, "poin dari terbitan sebelumnya"),
+                "waspada" => (terakhir - sebelum, "komoditas dari terbitan sebelumnya"),
+                _ => (0.0, "dari terbitan sebelumnya"),
+            };
+            // The target of `validasi` is about entries of officers, so it does not judge this ratio.
+            let tone = target.iter().find(|t| t.indikator == d.id && d.id == "waspada").map_or("data", |t| nada(terakhir, t));
+            let tren: Vec<f64> = seri.iter().filter(|(t, _)| *t >= s.dari).map(|(_, v)| bulat(*v)).collect();
+            KartuKpi {
+                id: d.id,
+                label: label(d.id),
+                nilai: Some(bulat(terakhir)),
+                format: asli.format,
+                delta: bulat(delta),
+                keterangan_delta: keterangan.into(),
+                tren,
+                tone,
+                href: HREF_HARGA,
+            }
+        })
+        .collect()
+}
+
+/// Card of an indicator nobody has recorded anything for.
+fn kosong(d: &Definisi, label: &str, sebab: &str) -> KartuKpi {
+    KartuKpi {
+        id: d.id,
+        label: label.into(),
+        nilai: None,
+        format: if d.hitung == Hitung::Jumlah { "angka" } else { "persen" },
+        delta: 0.0,
+        keterangan_delta: sebab.into(),
+        tren: Vec::new(),
+        tone: "data",
+        href: d.href,
+    }
 }
 
 fn persen((pembilang, penyebut): (f64, f64)) -> f64 {
@@ -170,6 +269,8 @@ mod tests {
     use super::*;
     use crate::saringan::Permintaan;
 
+    const ADA: Dasar = Dasar { lapangan: true, stok: true };
+
     fn hari(n: i64) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 21).unwrap() - Duration::days(n)
     }
@@ -190,8 +291,8 @@ mod tests {
             TargetKpi { indikator: "waspada".into(), target: 4.0, turun: true },
             TargetKpi { indikator: "cs".into(), target: 80.0, turun: false },
         ];
-        let k = rakit(&fakta, &s, hari(0), &target);
-        let ringkas: Vec<_> = k.iter().map(|k| (k.id, k.nilai, k.delta, k.tone, k.tren.len())).collect();
+        let k = rakit(&fakta, &s, hari(0), &target, ADA);
+        let ringkas: Vec<_> = k.iter().map(|k| (k.id, k.nilai.unwrap(), k.delta, k.tone, k.tren.len())).collect();
         assert_eq!(
             ringkas,
             [("entri", 12.0, 20.0, "data", 14), ("validasi", 91.0, 91.0, "normal", 14), ("waspada", 5.0, 2.0, "waspada", 14), ("cs", 60.0, 10.0, "defisit", 14)]
@@ -204,8 +305,40 @@ mod tests {
         let minta = Permintaan { dari: Some("2026-12-14".into()), sampai: Some("2026-12-15".into()), ..Permintaan::default() };
         let s = Saringan::baca(&minta, hari(0)).unwrap();
         assert_eq!(awal_fakta(&s).to_string(), "2026-11-26");
-        let k = rakit(&[], &s, hari(0), &[]);
+        let k = rakit(&[], &s, hari(0), &[], ADA);
         assert_eq!((k[0].label.as_str(), k[0].tren.as_slice()), ("Entri harga 15 Des 2026", [0.0, 0.0].as_slice()));
-        assert!(k.iter().all(|k| k.nilai == 0.0 && k.delta == 0.0 && k.tone == "data"));
+        assert!(k.iter().all(|k| k.nilai == Some(0.0) && k.delta == 0.0 && k.tone == "data"));
+    }
+    #[test]
+    fn published_prices_stand_in_and_nothing_recorded_is_not_a_zero() {
+        let s = Saringan::baca(&Permintaan::default(), hari(0)).unwrap();
+        // Published on days 6, 3 and 2 before today; two sources only on the last two.
+        let resmi = [
+            f("entri", 6, 200.0, 0.0), f("entri", 3, 200.0, 0.0), f("entri", 2, 210.0, 0.0),
+            f("validasi", 3, 20.0, 25.0), f("validasi", 2, 23.0, 25.0),
+            f("waspada", 3, 5.0, 0.0), f("waspada", 2, 4.0, 0.0),
+        ];
+        let target = [
+            TargetKpi { indikator: "validasi".into(), target: 99.0, turun: false },
+            TargetKpi { indikator: "waspada".into(), target: 3.0, turun: true },
+        ];
+        let tanpa = Dasar { lapangan: false, stok: false };
+        let k = rakit_resmi(rakit(&[], &s, hari(0), &target, tanpa), &resmi, &s, &target);
+        let ringkas: Vec<_> = k.iter().map(|k| (k.id, k.nilai, k.delta, k.tone, k.tren.as_slice())).collect();
+        assert_eq!(
+            ringkas,
+            [
+                ("entri", Some(210.0), 5.0, "data", [200.0, 200.0, 210.0].as_slice()),
+                ("validasi", Some(92.0), 12.0, "data", [80.0, 92.0].as_slice()),
+                ("waspada", Some(4.0), -1.0, "defisit", [0.0, 5.0, 4.0].as_slice()),
+                ("cs", None, 0.0, "data", [].as_slice()),
+            ]
+        );
+        assert_eq!((k[0].label.as_str(), k[3].keterangan_delta.as_str()), ("Harga resmi 19 Des 2026", "Belum ada stok yang dicatat"));
+
+        let satu = rakit_resmi(rakit(&[], &s, hari(0), &[], tanpa), &resmi[..1], &s, &[]);
+        assert_eq!((satu[0].nilai, satu[1].nilai), (Some(200.0), None));
+        assert_eq!(satu[1].keterangan_delta, "Hanya satu sumber harga di cakupan ini");
+        assert!(rakit_resmi(rakit(&[], &s, hari(0), &[], tanpa), &[], &s, &[]).iter().all(|k| k.nilai.is_none()));
     }
 }

@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
+use crate::spasial::rute_perkiraan;
 use crate::umum::{galat, ok, pemanggil, tanpa_demo, tidak_siap};
 
 pub const DASHBOARD_ROUTE_SPECS: &[(Method, &str, &str, Option<&str>, &str)] = &[
@@ -50,6 +51,8 @@ struct FilterQuery {
     dari: Option<String>,
     sampai: Option<String>,
 }
+
+const MAKS_RUTE: usize = 10;
 
 type Deps = Option<Extension<G1LiveDeps>>;
 type Pemanggil = Option<Extension<Principal>>;
@@ -134,16 +137,27 @@ async fn get_kpi(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>)
     };
     let s = &b.saringan;
     b.simpanan("kpi", async {
-        let (fakta, target) = match &b.wilayah {
-            None => (Vec::new(), Vec::new()),
+        let awal = kpi::awal_fakta(s);
+        let dasar = b.ops.dashboard_dasar(awal, s.sampai).await?;
+        let (fakta, resmi, target) = match &b.wilayah {
+            None => (Vec::new(), Vec::new(), Vec::new()),
             Some(w) => {
-                let fakta = b.ops.dashboard_fakta_kpi(w, b.komoditas(), kpi::awal_fakta(s), s.sampai).await?;
+                let fakta = b.ops.dashboard_fakta_kpi(w, b.komoditas(), awal, s.sampai).await?;
+                let resmi = if dasar.lapangan {
+                    Vec::new()
+                } else {
+                    b.ops.dashboard_fakta_resmi(w, b.komoditas(), awal, s.sampai).await?
+                };
                 // Targets are set for the province, so a part of it is not judged against them.
                 let seluruh_aceh = w.kode().is_none() && s.komoditas_kode.is_none();
-                (fakta, if seluruh_aceh { b.ops.dashboard_target_kpi(s.sampai).await? } else { Vec::new() })
+                (fakta, resmi, if seluruh_aceh { b.ops.dashboard_target_kpi(s.sampai).await? } else { Vec::new() })
             }
         };
-        serde_json::to_value(kpi::rakit(&fakta, s, b.hari, &target)).map_err(|e| KernelError::Internal(e.to_string()))
+        let mut kartu = kpi::rakit(&fakta, s, b.hari, &target, dasar);
+        if !dasar.lapangan {
+            kartu = kpi::rakit_resmi(kartu, &resmi, s, &target);
+        }
+        serde_json::to_value(kartu).map_err(|e| KernelError::Internal(e.to_string()))
     })
     .await
 }
@@ -213,6 +227,21 @@ async fn get_stok(deps: Deps, principal: Pemanggil, Query(f): Query<FilterQuery>
     }
 }
 
+/// Routes of the proposals that touch the scope: totals of all, details of the ten most expensive.
+fn ringkas_rute(mut rute: Vec<Value>, kabupaten: Option<&str>, komoditas: Option<&str>) -> Value {
+    let biaya = |r: &Value| r["biaya"].as_i64().unwrap_or_default();
+    rute.retain(|r| {
+        kabupaten.is_none_or(|k| r["asal_kode"] == k || r["tujuan_kode"] == k)
+            && komoditas.is_none_or(|k| r["komoditas_kode"] == k)
+    });
+    rute.sort_by_key(|r| std::cmp::Reverse(biaya(r)));
+    let volume: f64 = rute.iter().filter_map(|r| r["volume_ton"].as_f64()).sum();
+    let total: i64 = rute.iter().map(biaya).sum();
+    let jumlah = rute.len();
+    rute.truncate(MAKS_RUTE);
+    json!({ "jumlah": jumlah, "volume_ton": (volume * 10.0).round() / 10.0, "biaya": total, "items": rute })
+}
+
 async fn get_logistik(
     deps: Deps,
     env: Option<Extension<DataEnv>>,
@@ -221,11 +250,22 @@ async fn get_logistik(
 ) -> Response {
     let tanpa_demo = tanpa_demo(env.as_ref());
     match Baca::mulai(deps, principal, f).await {
-        Ok(b) => jawab(
-            b.ops
-                .dashboard_logistik(b.wilayah.as_ref(), b.komoditas(), b.hari, tanpa_demo)
-                .await,
-        ),
+        Ok(b) => {
+            let mut hasil = match b.ops.dashboard_logistik(b.wilayah.as_ref(), b.komoditas(), b.hari, tanpa_demo).await {
+                Ok(v) => v,
+                Err(e) => return http_core::internal_error("dashboard", e),
+            };
+            // No saved route in this scope: show what the balance estimate suggests, as the map page does.
+            if hasil["rute"]["jumlah"] == json!(0)
+                && let (Some(w), Some(spasial)) = (&b.wilayah, &b.live.ops_11_16)
+            {
+                match rute_perkiraan(&b.live, spasial, tanpa_demo).await {
+                    Ok(rute) => hasil["rute"] = ringkas_rute(rute, w.kode(), b.komoditas()),
+                    Err(r) => return r,
+                }
+            }
+            ok(hasil)
+        }
         Err(r) => *r,
     }
 }

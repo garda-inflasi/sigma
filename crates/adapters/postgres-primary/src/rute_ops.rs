@@ -11,6 +11,7 @@ use spasial::geometri::{Titik, sederhanakan_cincin, titik_di_poligon};
 use spasial::rute::GangguanAktif;
 use spasial::{Koordinat, haversine_km};
 use sqlx::Row;
+use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
@@ -50,7 +51,12 @@ pub struct NeracaKomoditas {
     pub wilayah: Vec<SaldoWilayah>,
     /// Some rows are seed rows (`sumber = 'DEMO'`); only possible outside the production data environment.
     pub demo: bool,
+    /// Estimated from published production and consumption because no balance is stored.
+    pub perkiraan: bool,
 }
+
+/// `sumber` of balances and routes that come from `v_neraca_perkiraan`.
+pub const SUMBER_PERKIRAAN: &str = "PERKIRAAN";
 
 #[derive(Debug, Clone)]
 pub struct SaldoWilayah {
@@ -399,14 +405,15 @@ impl PgOps1116 {
     // ── Supply balance and distribution routes ──────────────────────────────
 
     /// Balance rows of one period; without `periode` the newest period of the chosen commodity. With `tanpa_demo`
-    /// seed rows are not read, so the newest period is the newest official one.
+    /// seed rows are not read, so the newest period is the newest official one. When nothing is stored for the newest
+    /// period, the estimates of [`Self::neraca_perkiraan`] are returned instead.
     pub async fn neraca_wilayah(
         &self,
         komoditas_kode: Option<&str>,
         periode: Option<NaiveDate>,
         tanpa_demo: bool,
     ) -> Result<Vec<Value>, KernelError> {
-        sqlx::query_scalar(
+        let resmi: Vec<Value> = sqlx::query_scalar(
             "SELECT to_jsonb(t) FROM (
                 SELECT n.id::text AS id, n.komoditas_kode, COALESCE(k.nama, n.komoditas_kode) AS komoditas_nama,
                        n.kabupaten_kode, COALESCE(w.nama, n.kabupaten_kode) AS wilayah, n.periode,
@@ -427,11 +434,36 @@ impl PgOps1116 {
         .bind(tanpa_demo)
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| map_db("neraca_wilayah", e))
+        .map_err(|e| map_db("neraca_wilayah", e))?;
+        if resmi.is_empty() && periode.is_none() { self.neraca_perkiraan(komoditas_kode).await } else { Ok(resmi) }
     }
 
-    /// Input of the optimiser. `None` when the commodity has no balance in that period (no official one with
-    /// `tanpa_demo`).
+    /// Indicative monthly balance: BPS production minus Susenas household consumption (`v_neraca_perkiraan`). Never
+    /// an official figure, so every row says `PERKIRAAN` and carries both sides with their years.
+    async fn neraca_perkiraan(&self, komoditas_kode: Option<&str>) -> Result<Vec<Value>, KernelError> {
+        sqlx::query_scalar(
+            "SELECT to_jsonb(t) FROM (
+                SELECT 'perkiraan-' || n.komoditas_kode || '-' || n.kabupaten_kode AS id, n.komoditas_kode,
+                       k.nama AS komoditas_nama, n.kabupaten_kode, w.nama AS wilayah,
+                       make_date(n.tahun_produksi, 1, 1) AS periode, n.surplus_defisit_ton,
+                       NULL::float8 AS delta_harga_pct, $2::text AS sumber,
+                       n.produksi_ton, n.konsumsi_ton, n.tahun_produksi, n.tahun_konsumsi
+                  FROM v_neraca_perkiraan n
+                  JOIN komoditas k ON k.kode = n.komoditas_kode
+                  JOIN kabupaten w ON w.kode = n.kabupaten_kode
+                 WHERE $1::text IS NULL OR n.komoditas_kode = $1
+                 ORDER BY n.komoditas_kode, n.kabupaten_kode
+                 LIMIT 1000) t",
+        )
+        .bind(komoditas_kode)
+        .bind(SUMBER_PERKIRAAN)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("neraca_perkiraan", e))
+    }
+
+    /// Input of the optimiser. Without a stored balance (no official one with `tanpa_demo`) and without a requested
+    /// period the estimate is used; `None` when that does not cover the commodity either.
     pub async fn neraca_komoditas(
         &self,
         komoditas_kode: &str,
@@ -455,22 +487,41 @@ impl PgOps1116 {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("neraca_komoditas", e))?;
-        Ok(rows.first().map(|r| (r.get("komoditas_nama"), r.get("periode"))).map(|(komoditas_nama, periode)| {
-            NeracaKomoditas {
-                komoditas_nama,
-                periode,
-                demo: rows.iter().any(|r| r.get::<bool, _>("demo")),
-                wilayah: rows
-                    .iter()
-                    .map(|r| SaldoWilayah {
-                        kode: r.get("kabupaten_kode"),
-                        nama: r.get("nama"),
-                        titik: Koordinat { lat: r.get("lat"), lng: r.get("lng") },
-                        ton: r.get("ton"),
-                    })
-                    .collect(),
-            }
-        }))
+        if !rows.is_empty() || periode.is_some() {
+            return Ok(susun_neraca(&rows, false));
+        }
+        let rows = sqlx::query(
+            "SELECT make_date(n.tahun_produksi, 1, 1) AS periode, k.nama AS komoditas_nama, n.kabupaten_kode, w.nama,
+                    w.lat, w.lng, n.surplus_defisit_ton AS ton, false AS demo
+               FROM v_neraca_perkiraan n
+               JOIN komoditas k ON k.kode = n.komoditas_kode
+               JOIN kabupaten w ON w.kode = n.kabupaten_kode
+              WHERE n.komoditas_kode = $1
+              ORDER BY n.kabupaten_kode",
+        )
+        .bind(komoditas_kode)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("neraca_komoditas_perkiraan", e))?;
+        Ok(susun_neraca(&rows, true))
+    }
+
+    /// Commodities that only have an estimate and no open proposal: the ones `GET /v1/spasial/rute` plans itself.
+    pub async fn komoditas_perkiraan_tanpa_rute(&self, tanpa_demo: bool) -> Result<Vec<String>, KernelError> {
+        sqlx::query_scalar(
+            "SELECT DISTINCT n.komoditas_kode
+               FROM v_neraca_perkiraan n
+              WHERE NOT EXISTS (SELECT 1 FROM neraca_wilayah r
+                                 WHERE r.komoditas_kode = n.komoditas_kode AND NOT ($1 AND r.sumber = 'DEMO'))
+                AND NOT EXISTS (SELECT 1 FROM rute_distribusi d
+                                 WHERE d.komoditas_kode = n.komoditas_kode AND d.status <> 'DIGANTIKAN'
+                                   AND NOT ($1 AND d.sumber = 'DEMO'))
+              ORDER BY 1",
+        )
+        .bind(tanpa_demo)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("komoditas_perkiraan", e))
     }
 
     /// Routes that are not replaced; with `tanpa_demo` seed routes are left out.
@@ -480,11 +531,13 @@ impl PgOps1116 {
                 SELECT r.id::text AS id, r.kode, r.asal_kode, a.nama AS asal, r.tujuan_kode, z.nama AS tujuan,
                        r.komoditas_kode, k.nama AS komoditas_nama, r.volume_ton::float8 AS volume_ton, r.jarak_km,
                        r.jam_tempuh::float8 AS jam_tempuh, r.biaya, r.status, r.sumber,
+                       COALESCE(o.parameter->>'sumber_neraca' = 'PERKIRAAN', false) AS perkiraan,
                        r.optimasi_id::text AS optimasi_id
                   FROM rute_distribusi r
                   JOIN kabupaten a ON a.kode = r.asal_kode
                   JOIN kabupaten z ON z.kode = r.tujuan_kode
                   JOIN komoditas k ON k.kode = r.komoditas_kode
+                  LEFT JOIN optimasi_rute o ON o.id = r.optimasi_id
                  WHERE r.status <> 'DIGANTIKAN' AND NOT ($1 AND r.sumber = 'DEMO')
                  ORDER BY r.biaya DESC, r.id
                  LIMIT 500) t",
@@ -502,7 +555,8 @@ impl PgOps1116 {
                        o.periode, o.total_volume_ton::float8 AS total_volume_ton, o.total_biaya,
                        o.belum_terpenuhi_ton::float8 AS belum_terpenuhi_ton, o.biaya_pembanding,
                        p.nama AS dibuat_oleh, o.dibuat_pada,
-                       CASE WHEN o.parameter->>'sumber_neraca' = 'DEMO' THEN 'DEMO' END AS sumber
+                       CASE WHEN o.parameter->>'sumber_neraca' IN ('DEMO', 'PERKIRAAN')
+                            THEN o.parameter->>'sumber_neraca' END AS sumber
                   FROM optimasi_rute o
                   LEFT JOIN komoditas k ON k.kode = o.komoditas_kode
                   LEFT JOIN pengguna p ON p.id = o.dibuat_oleh
@@ -611,6 +665,25 @@ impl PgOps1116 {
         tx.commit().await.map_err(|e| map_db("simpan_optimasi_commit", e))?;
         Ok((id, kode))
     }
+}
+
+fn susun_neraca(rows: &[PgRow], perkiraan: bool) -> Option<NeracaKomoditas> {
+    let awal = rows.first()?;
+    Some(NeracaKomoditas {
+        komoditas_nama: awal.get("komoditas_nama"),
+        periode: awal.get("periode"),
+        demo: rows.iter().any(|r| r.get::<bool, _>("demo")),
+        perkiraan,
+        wilayah: rows
+            .iter()
+            .map(|r| SaldoWilayah {
+                kode: r.get("kabupaten_kode"),
+                nama: r.get("nama"),
+                titik: Koordinat { lat: r.get("lat"), lng: r.get("lng") },
+                ton: r.get("ton"),
+            })
+            .collect(),
+    })
 }
 
 fn catatan(aksi: &str, entitas: &str, entitas_id: String) -> AuditWriteEvent {

@@ -2,8 +2,8 @@
  * /peta: neraca pasokan, pencarian lokasi (geolokasi dan klik peta), riwayat optimasi rute,
  * serta pemeriksaan API spasial (neraca, lokasi, riwayat) menurut izin.
  *
- * Asumsi data seed: seeder `spasial.demo` (neraca periode terbaru untuk CBM-KRT dan BRS-MED di
- * 23 kabupaten/kota, poligon wilayah) dan akun demo: manajer.data (spasial.lihat), manajer.program
+ * Neraca berasal dari seeder `spasial.demo`, atau dari perkiraan bila neraca tersimpan kosong. Perlu poligon
+ * wilayah dan akun demo: manajer.data (spasial.lihat), manajer.program
  * (spasial.lihat + logistik.kelola), agregator (OPS_AGREGATOR, tanpa spasial.lihat).
  *
  * Uji simpan optimasi memakai Tomat (TMT) dan menghapus baris yang dibuatnya (optimasi_rute dan
@@ -29,7 +29,7 @@ type Neraca = {
   wilayah: string;
   periode: string;
   surplus_defisit_ton: number;
-  delta_harga_pct: number;
+  delta_harga_pct: number | null;
   sumber: string;
 };
 type Lokasi = {
@@ -49,24 +49,30 @@ test.describe("neraca pasokan", () => {
     const panel = page.getByRole("region", { name: "Neraca pasokan" });
     await expect(panel).toBeVisible();
 
-    // Bawaan: Cabai merah keriting.
-    await expect(
-      panel.getByRole("row", { name: /Cabai merah keriting/ }).first(),
-    ).toBeVisible();
-    await expect(panel.getByText("Data demo").first()).toBeVisible();
-    await expect(panel.getByText(/^(Surplus|Defisit)$/).first()).toBeVisible();
-
-    await panel.getByRole("combobox", { name: "Komoditas neraca" }).click();
-    await page
-      .getByRole("option", { name: "Beras medium", exact: true })
-      .click();
-
+    // Bawaan: beras, dengan label asal angkanya.
     await expect(
       panel.getByRole("row", { name: /Beras medium/ }).first(),
     ).toBeVisible();
     await expect(
-      panel.getByRole("row", { name: /Cabai merah keriting/ }),
-    ).toHaveCount(0);
+      panel.getByText(/^(Data demo|Perkiraan)$/).first(),
+    ).toBeVisible();
+    await expect(panel.getByText(/^(Surplus|Defisit)$/).first()).toBeVisible();
+
+    await panel.getByRole("combobox", { name: "Komoditas neraca" }).click();
+    await page
+      .getByRole("option", { name: "Cabai merah keriting", exact: true })
+      .click();
+
+    // Tanpa data demo cabai merah memang kosong, dan alasannya disebutkan.
+    await expect(
+      panel
+        .getByRole("row", { name: /Cabai merah keriting/ })
+        .or(panel.getByText(/perkiraan hanya tersedia untuk/))
+        .first(),
+    ).toBeVisible();
+    await expect(panel.getByRole("row", { name: /Beras medium/ })).toHaveCount(
+      0,
+    );
   });
 });
 
@@ -175,7 +181,7 @@ test.describe("riwayat optimasi", () => {
       await page.getByRole("option", { name: "Tomat", exact: true }).click();
 
       await panel.getByRole("button", { name: "Hitung rute optimal" }).click();
-      await expect(panel.getByText(/tersalur lewat/)).toBeVisible();
+      await expect(panel.getByText(/Tomat:.*tersalur lewat/)).toBeVisible();
 
       await panel
         .getByRole("button", { name: "Simpan sebagai usulan" })
@@ -211,14 +217,15 @@ test.describe("riwayat optimasi", () => {
 test.describe("API spasial", () => {
   test("neraca 200 dengan kolom yang diharapkan dan filter komoditas", async () => {
     const api = await apiSebagai("manajerData");
-    const res = await api.get("spasial/neraca?komoditas=CBM-KRT");
+    const res = await api.get("spasial/neraca?komoditas=BRS-MED");
     expect(res.status()).toBe(200);
     const rows = ((await res.json()) as Amplop<Neraca[]>).data;
     expect(rows.length).toBeGreaterThan(0);
     for (const n of rows) {
-      expect(n.komoditas_kode).toBe("CBM-KRT");
+      expect(n.komoditas_kode).toBe("BRS-MED");
       expect(typeof n.surplus_defisit_ton).toBe("number");
-      expect(typeof n.delta_harga_pct).toBe("number");
+      if (n.sumber === "PERKIRAAN") expect(n.delta_harga_pct).toBeNull();
+      else expect(typeof n.delta_harga_pct).toBe("number");
       expect(n.wilayah).toBeTruthy();
       expect(n.kabupaten_kode).toBeTruthy();
       expect(n.periode).toMatch(/^\d{4}-\d{2}-\d{2}$/);

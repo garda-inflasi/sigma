@@ -39,7 +39,7 @@ export function ValidationQueue() {
           pageSize={8}
           searchPlaceholder="Cari komoditas, pasar, atau petugas"
           rowTone={(r) => (Math.abs(r.deviasiPct) > 25 ? "defisit" : Math.abs(r.deviasiPct) > 10 ? "waspada" : undefined)}
-          empty={{ title: "Antrean validasi kosong", description: "Semua entri lapangan sudah diverifikasi. Entri baru akan masuk otomatis saat agen lapangan menyinkronkan data." }}
+          empty={{ title: "Antrean validasi kosong", description: "Tidak ada entri petugas yang menunggu. Antrean terisi saat petugas mengirim harga lewat Input harga. Harga resmi SP2KP dan PIHPS masuk otomatis tanpa lewat antrean ini." }}
         />
       )}
     </section>

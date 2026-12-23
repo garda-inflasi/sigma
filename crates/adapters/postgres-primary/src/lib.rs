@@ -73,7 +73,7 @@ pub use ops_secondary::{CakupanPeran, PgSecondaryOps};
 pub use ml_terbit_ops::PgMlTerbitOps;
 pub use prediksi_ops::PgPrediksiOps;
 pub use rujukan::Rujukan;
-pub use rute_ops::{GangguanUbah, NeracaKomoditas, RencanaBaru, RuteRencana, SaldoWilayah};
+pub use rute_ops::{GangguanUbah, NeracaKomoditas, RencanaBaru, RuteRencana, SUMBER_PERKIRAAN, SaldoWilayah};
 pub use sumber_ops::{AksiSumber, RekapCrawl, SumberJalan};
 pub use worker_ops::{
     AUDIT_MAINTENANCE_LOCK_KEY, MigrationEntry, MigrationReport, OutboxRelayReport, PgWorkerOps,

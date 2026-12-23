@@ -60,8 +60,11 @@ const rencana: OptimasiResponse = {
 
 describe("OptimasiPanel", () => {
   it("menampilkan rute dengan kapal, gangguan, dan jarak perkiraan; baris dapat dipilih", async () => {
-    api = pasangFetchPalsu({ [`GET ${RUTE}`]: amplop([]), [`POST ${RUTE}`]: amplop(rencana) });
+    api = pasangFetchPalsu({ "GET /v1/spasial/neraca": amplop([]), [`GET ${RUTE}`]: amplop([]), [`POST ${RUTE}`]: amplop(rencana) });
     const { user } = renderHalaman(<OptimasiPanel markers={[]} />, { url: "/peta" });
+    // Rencana komoditas bawaan dihitung sendiri saat tab dibuka, tanpa disimpan.
+    await screen.findByRole("list", { name: "Rute dalam rencana" });
+    assert.deepEqual(api.ke("POST", RUTE).map((p) => p.body), [{ komoditas_kode: "BRS-MED" }]);
     await user.click(screen.getByRole("button", { name: "Hitung rute optimal" }));
 
     const daftar = await screen.findByRole("list", { name: "Rute dalam rencana" });
@@ -72,7 +75,7 @@ describe("OptimasiPanel", () => {
     assert.ok(screen.getByText(/tarif kapal belum termasuk.*Garis 1 rute belum dapat digambar/));
     const legenda = screen.getByRole("list", { name: "Legenda garis rute" });
     assert.match(legenda.textContent ?? "", /Jalur utama.*Kapal penyeberangan/);
-    assert.deepEqual(api.ke("POST", RUTE)[0].body, { komoditas_kode: "CBM-KRT" });
+    assert.deepEqual(api.ke("POST", RUTE)[1].body, { komoditas_kode: "BRS-MED" });
 
     await user.click(laut);
     assert.equal(laut.getAttribute("aria-pressed"), "true");

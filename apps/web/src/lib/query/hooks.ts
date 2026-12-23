@@ -221,9 +221,9 @@ export const useKandidatColdStorage = () => {
   return useQuery({ queryKey: qk.spasial.kandidat(), queryFn: api.spasial.kandidatColdStorage });
 };
 /** Neraca per wilayah untuk satu komoditas ("" = semua komoditas), periode terbaru. */
-export const useNeracaWilayah = (komoditas: string) => {
+export const useNeracaWilayah = (komoditas: string, opsi?: { enabled?: boolean }) => {
   useDataEnv();
-  return useQuery({ queryKey: qk.spasial.neraca(komoditas), queryFn: () => api.spasial.neraca(komoditas || undefined), placeholderData: keepPreviousData });
+  return useQuery({ queryKey: qk.spasial.neraca(komoditas), queryFn: () => api.spasial.neraca(komoditas || undefined), enabled: opsi?.enabled ?? true, placeholderData: keepPreviousData });
 };
 /** Mencari kabupaten/kota untuk satu koordinat; galat (mis. 404 tanpa data wilayah) ditampilkan oleh pemanggil. */
 export const useCariLokasi = () => useMutation({ mutationFn: (t: { lat: number; lng: number }) => api.spasial.lokasi(t.lat, t.lng) });

@@ -31,6 +31,20 @@ describe("PembandingHargaCard", () => {
     assert.equal(screen.queryByRole("alert"), null);
   });
 
+  it("tanpa harga lapangan: dua sumber resmi dibandingkan dan kolomnya disebut namanya", async () => {
+    const item = {
+      komoditas_kode: "DAG-AYM", komoditas_nama: "Daging ayam ras", kabupaten_kode: "1107", kabupaten_nama: "KABUPATEN ACEH BARAT",
+      tanggal: "2026-12-22", harga_lapangan: 38000, harga_eksternal: 30150, selisih_pct: 26, sepakat: false, demo: false,
+    };
+    api = pasangFetchPalsu({
+      [`GET ${PEMBANDING}`]: amplop({ pasangan: 25, sepakat: 23, batas_pct: 10, jenis: "ANTAR_SUMBER", items: [item] }),
+    });
+    renderHalaman(<PembandingHargaCard />, { url: "/operasional" });
+    assert.ok(await screen.findByText(/SP2KP dibandingkan PIHPS, karena belum ada harga lapangan: 23 dari 25/));
+    assert.ok(screen.getByRole("columnheader", { name: "SP2KP" }));
+    assert.equal(screen.queryByRole("columnheader", { name: "Lapangan" }), null);
+  });
+
   it("galat: panel galat, bukan ajakan menjalankan ingestion yang menyesatkan", async () => {
     api = pasangFetchPalsu({ [`GET ${PEMBANDING}`]: galatApi(500, "Gagal mengambil pembanding harga") });
     renderHalaman(<PembandingHargaCard />, { url: "/operasional" });

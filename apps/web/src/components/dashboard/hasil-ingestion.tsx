@@ -15,7 +15,10 @@ import {
 import { useCuacaTerbaru, usePembandingHarga } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
 
-/** Validasi silang: harga lapangan tervalidasi dibandingkan dengan harga eksternal (PIHPS) pada hari yang sama. */
+/**
+ * Validasi silang: harga lapangan tervalidasi dibandingkan dengan harga eksternal pada hari yang sama. Selama belum ada
+ * harga lapangan, server membandingkan dua sumber resmi (SP2KP dan PIHPS).
+ */
 export function PembandingHargaCard() {
   const { data, isLoading, error, refetch } = usePembandingHarga();
   const demo = data?.items.some((i) => i.demo) ?? false;
@@ -26,7 +29,7 @@ export function PembandingHargaCard() {
         title="Validasi silang harga"
         description={
           data && data.pasangan > 0
-            ? `${formatAngka(data.sepakat)} dari ${formatAngka(data.pasangan)} pasangan sepakat (selisih ≤ ${formatAngka(data.batasPct)}%), 7 hari terakhir${demo ? ", termasuk data contoh" : ""}`
+            ? `${data.antarSumber ? "SP2KP dibandingkan PIHPS, karena belum ada harga lapangan: " : ""}${formatAngka(data.sepakat)} dari ${formatAngka(data.pasangan)} pasangan sepakat (selisih ≤ ${formatAngka(data.batasPct)}%), 7 hari terakhir${demo ? ", termasuk data contoh" : ""}`
             : "Harga lapangan tervalidasi vs harga eksternal, 7 hari terakhir"
         }
       />
@@ -50,8 +53,8 @@ export function PembandingHargaCard() {
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
                 <th className="pb-2 font-medium">Komoditas, wilayah</th>
-                <th className="pb-2 pl-2 text-right font-medium">Lapangan</th>
-                <th className="pb-2 pl-2 text-right font-medium">Eksternal</th>
+                <th className="pb-2 pl-2 text-right font-medium">{data.antarSumber ? "SP2KP" : "Lapangan"}</th>
+                <th className="pb-2 pl-2 text-right font-medium">{data.antarSumber ? "PIHPS" : "Eksternal"}</th>
                 <th className="pb-2 pl-2 text-right font-medium">Selisih</th>
               </tr>
             </thead>

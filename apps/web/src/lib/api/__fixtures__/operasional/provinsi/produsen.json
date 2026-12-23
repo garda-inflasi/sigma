@@ -16,6 +16,7 @@
         "jumlah_entri": 49,
         "jumlah_kabupaten": 10
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 12802,
         "persen_produsen": 38.5,
@@ -34,6 +35,7 @@
       "satuan": "kg",
       "produsen": null,
       "konsumen": null,
+      "konsumen_resmi": false,
       "margin": null,
       "produksi": {
         "ton": 146200,
@@ -56,6 +58,7 @@
         "jumlah_entri": 47,
         "jumlah_kabupaten": 10
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 15788,
         "persen_produsen": 37.9,
@@ -74,6 +77,7 @@
       "satuan": "kg",
       "produsen": null,
       "konsumen": null,
+      "konsumen_resmi": false,
       "margin": null,
       "produksi": {
         "ton": 6200,
@@ -88,6 +92,7 @@
       "satuan": "kg",
       "produsen": null,
       "konsumen": null,
+      "konsumen_resmi": false,
       "margin": null,
       "produksi": {
         "ton": 7400,
@@ -110,6 +115,7 @@
         "jumlah_entri": 52,
         "jumlah_kabupaten": 10
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 3724,
         "persen_produsen": 39,
@@ -128,6 +134,7 @@
       "satuan": "kg",
       "produsen": null,
       "konsumen": null,
+      "konsumen_resmi": false,
       "margin": null,
       "produksi": {
         "ton": 4800,
@@ -150,6 +157,7 @@
         "jumlah_entri": 51,
         "jumlah_kabupaten": 10
       },
+      "konsumen_resmi": false,
       "margin": {
         "selisih": 2923,
         "persen_produsen": 38.8,

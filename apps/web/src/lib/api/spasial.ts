@@ -28,6 +28,8 @@ export interface RuteResponse {
   jarak_km: number;
   jam_tempuh: number;
   biaya: number;
+  /** Dihitung dari perkiraan neraca, bukan neraca resmi. */
+  perkiraan?: boolean;
 }
 
 export interface KandidatResponse {
@@ -47,6 +49,7 @@ export interface Rute {
   jarakKm: number;
   jamTempuh: number;
   biaya: number;
+  perkiraan?: boolean;
 }
 
 export interface KandidatColdStorage {
@@ -138,6 +141,7 @@ export interface OptimasiResponse {
   komoditas_kode: string;
   komoditas_nama: string;
   periode: string;
+  sumber_neraca?: "RESMI" | "PERKIRAAN" | "DEMO";
   rute: {
     asal_kode: string;
     asal: string;
@@ -184,8 +188,11 @@ export interface RuteRencana extends Rute {
 }
 
 export interface RencanaOptimasi {
+  komoditasKode: string;
   komoditasNama: string;
   periode: string;
+  /** Neracanya perkiraan (produksi BPS dikurangi konsumsi), bukan data resmi. */
+  perkiraan: boolean;
   rute: RuteRencana[];
   totalVolumeTon: number;
   totalBiaya: number;
@@ -220,8 +227,10 @@ export function toOptimasiBody(p: OptimasiParams): Record<string, unknown> {
 
 export function toRencanaOptimasi(r: OptimasiResponse): RencanaOptimasi {
   return {
+    komoditasKode: r.komoditas_kode,
     komoditasNama: r.komoditas_nama,
     periode: r.periode,
+    perkiraan: r.sumber_neraca === "PERKIRAAN",
     rute: r.rute.map((x) => ({
       id: `${x.asal_kode}-${x.tujuan_kode}`,
       asal: formatWilayah(x.asal),
@@ -276,6 +285,7 @@ export function toRute(r: RuteResponse): Rute {
     jarakKm: r.jarak_km,
     jamTempuh: r.jam_tempuh,
     biaya: r.biaya,
+    ...(r.perkiraan ? { perkiraan: true } : {}),
   };
 }
 
@@ -298,12 +308,25 @@ export interface NeracaResponse {
   wilayah: string;
   periode: string;
   surplus_defisit_ton: number;
-  delta_harga_pct: number;
-  /** DEMO = data contoh; selain itu data resmi. */
+  /** null pada perkiraan: neraca itu tidak memuat perubahan harga. */
+  delta_harga_pct: number | null;
+  /** DEMO = data contoh; PERKIRAAN = produksi BPS dikurangi konsumsi rumah tangga; selain itu data resmi. */
   sumber: string;
+  /** Hanya pada PERKIRAAN: rata-rata ton per bulan beserta tahun datanya. */
+  produksi_ton?: number;
+  konsumsi_ton?: number;
+  tahun_produksi?: number;
+  tahun_konsumsi?: number;
 }
 
 export type StatusNeraca = "surplus" | "defisit" | "seimbang";
+
+export interface PerkiraanNeraca {
+  produksiTon: number;
+  konsumsiTon: number;
+  tahunProduksi: number;
+  tahunKonsumsi: number;
+}
 
 export interface NeracaWilayah {
   /** Kunci unik baris: komoditas + kabupaten. */
@@ -315,9 +338,11 @@ export interface NeracaWilayah {
   periode: string;
   /** Positif = surplus, negatif = defisit. */
   surplusDefisitTon: number;
-  deltaHargaPct: number;
+  deltaHargaPct: number | null;
   sumber: string;
   demo: boolean;
+  /** Terisi bila angkanya perkiraan, bukan neraca resmi. */
+  perkiraan?: PerkiraanNeraca;
   status: StatusNeraca;
 }
 
@@ -338,6 +363,16 @@ export function toNeraca(r: NeracaResponse): NeracaWilayah {
     sumber: r.sumber,
     demo: r.sumber === "DEMO",
     status: statusNeraca(r.surplus_defisit_ton),
+    ...(r.sumber === "PERKIRAAN"
+      ? {
+          perkiraan: {
+            produksiTon: r.produksi_ton ?? 0,
+            konsumsiTon: r.konsumsi_ton ?? 0,
+            tahunProduksi: r.tahun_produksi ?? 0,
+            tahunKonsumsi: r.tahun_konsumsi ?? 0,
+          },
+        }
+      : {}),
   };
 }
 
@@ -449,6 +484,8 @@ export interface RiwayatOptimasiResponse {
   /** Nama pembuat; null bila akunnya sudah dihapus. */
   dibuat_oleh: string | null;
   dibuat_pada: string;
+  /** Terisi bila neracanya bukan data resmi. */
+  sumber?: "DEMO" | "PERKIRAAN" | null;
 }
 
 export interface RiwayatOptimasi {
@@ -462,6 +499,7 @@ export interface RiwayatOptimasi {
   belumTerpenuhiTon: number;
   dibuatOleh: string | null;
   dibuatPada: string;
+  perkiraan?: boolean;
 }
 
 export function toRiwayatOptimasi(r: RiwayatOptimasiResponse): RiwayatOptimasi {
@@ -476,5 +514,6 @@ export function toRiwayatOptimasi(r: RiwayatOptimasiResponse): RiwayatOptimasi {
     belumTerpenuhiTon: r.belum_terpenuhi_ton,
     dibuatOleh: r.dibuat_oleh,
     dibuatPada: r.dibuat_pada,
+    ...(r.sumber === "PERKIRAAN" ? { perkiraan: true } : {}),
   };
 }

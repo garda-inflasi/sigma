@@ -121,8 +121,10 @@ export function mockRencanaOptimasi(p: OptimasiParams): RencanaOptimasi {
       };
     });
   return {
+    komoditasKode: p.komoditasKode,
     komoditasNama: nama,
     periode: "2026-11-01",
+    perkiraan: false,
     rute,
     totalVolumeTon: rute.reduce((n, r) => n + r.volumeTon, 0),
     totalBiaya: rute.reduce((n, r) => n + r.biaya, 0),

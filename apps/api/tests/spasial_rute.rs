@@ -228,9 +228,11 @@ async fn rencana_distribusi_menerima_badan_web_dan_menyimpan_usulan() {
           ORDER BY LEAST(COUNT(*) FILTER (WHERE surplus_defisit_ton > 0), COUNT(*) FILTER (WHERE surplus_defisit_ton < 0)) DESC, 1
           LIMIT 1",
     )
-    .fetch_one(&u.pool)
+    .fetch_optional(&u.pool)
     .await
-    .unwrap();
+    .unwrap()
+    // Nothing stored: the plan comes from the estimate and is saved the same way.
+    .unwrap_or_else(|| "BRS-MED".into());
     let alamat = "/v1/spasial/optimasi-rute";
     let (lihat, kelola) = (&["spasial.lihat"], &["spasial.lihat", "logistik.kelola"]);
     let kirim = |b: Value, izin| u.minta("POST", alamat, Some(b), izin);
@@ -331,4 +333,58 @@ async fn data_peta_mengikuti_bentuk_yang_dibaca_web() {
     for salah in ["/v1/spasial/jarak", "/v1/spasial/jarak?asal_lat=5.5", "/v1/spasial/geometri?bbox=1,2", "/v1/spasial/lokasi?lat=5"] {
         assert!(u.minta("GET", salah, None, &["spasial.lihat"]).await.0.is_client_error(), "{salah}");
     }
+}
+
+/// Without a stored balance the pages show the estimate, labelled as such, and nothing is written.
+#[tokio::test]
+async fn neraca_kosong_memakai_perkiraan_berlabel() {
+    let _giliran = GILIRAN.lock().await;
+    let Some(u) = Uji::siapkan(mesin_uji().await).await else { return };
+    let kosong: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM neraca_wilayah) AND NOT EXISTS (SELECT 1 FROM rute_distribusi)
+            AND EXISTS (SELECT 1 FROM v_neraca_perkiraan WHERE komoditas_kode = 'BRS-MED')",
+    )
+    .fetch_one(&u.pool)
+    .await
+    .unwrap();
+    if !kosong {
+        eprintln!("SKIP: neraca atau rute sudah terisi, atau seri konsumsi belum ada");
+        return;
+    }
+
+    let n = u.ambil("/v1/spasial/neraca?komoditas=BRS-MED").await;
+    let n = n.as_array().unwrap();
+    assert_eq!(n.len(), 23);
+    for r in n {
+        assert_eq!(r["sumber"], "PERKIRAAN");
+        assert!(r["delta_harga_pct"].is_null());
+        let selisih = r["produksi_ton"].as_f64().unwrap() - r["konsumsi_ton"].as_f64().unwrap();
+        assert!((selisih - r["surplus_defisit_ton"].as_f64().unwrap()).abs() < 0.11, "{r}");
+    }
+    // An explicit period asks for a stored balance; red chili has no usable production figures.
+    assert_eq!(u.ambil("/v1/spasial/neraca?komoditas=BRS-MED&periode=2026-01-01").await, json!([]));
+    assert_eq!(u.ambil("/v1/spasial/neraca?komoditas=CBM-KRT").await, json!([]));
+
+    let alamat = "/v1/spasial/optimasi-rute";
+    let badan = json!({ "komoditas_kode": "BRS-MED" });
+    let (status, h) = u.minta("POST", alamat, Some(badan), &["spasial.lihat"]).await;
+    assert_eq!(status, StatusCode::OK, "{h}");
+    assert_eq!(h["data"]["sumber_neraca"], "PERKIRAAN");
+    let (status, _) = u.minta("POST", alamat, Some(json!({ "komoditas_kode": "CBM-KRT" })), &["spasial.lihat"]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The proposals are the plans of the optimiser with its defaults.
+    let rute = u.ambil("/v1/spasial/rute").await;
+    let rute = rute.as_array().unwrap();
+    assert!(rute.iter().all(|r| r["perkiraan"] == true && r["sumber"] == "PERKIRAAN" && r["optimasi_id"].is_null()));
+    let id: std::collections::HashSet<_> = rute.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(id.len(), rute.len());
+    let volume: f64 =
+        rute.iter().filter(|r| r["komoditas_kode"] == "BRS-MED").map(|r| r["volume_ton"].as_f64().unwrap()).sum();
+    assert!((volume - h["data"]["total_volume_ton"].as_f64().unwrap()).abs() < 0.5, "{volume}");
+    let tersimpan: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM rute_distribusi) + (SELECT count(*) FROM neraca_wilayah)")
+        .fetch_one(&u.pool)
+        .await
+        .unwrap();
+    assert_eq!(tersimpan, 0);
 }

@@ -219,3 +219,20 @@ describe("KpiGrid: galat dan kosong", () => {
     assert.equal(screen.queryByRole("alert"), null);
   });
 });
+
+describe("KpiGrid tanpa entri petugas", () => {
+  it("harga resmi menggantikan entri, dan yang belum pernah dicatat bukan 0%", async () => {
+    const dasar = { format: "angka" as const, delta: 0, tren: [200, 209], tone: "data" as const, href: "/operasional?tab=harga" };
+    api = pasangFetchPalsu({
+      [`GET ${KPI}`]: amplop([
+        { ...dasar, id: "entri", label: "Harga resmi 22 Des 2026", nilai: 209, keterangan_delta: "dari terbitan sebelumnya" },
+        { ...dasar, id: "cs", label: "Utilisasi cold storage", format: "persen", nilai: null, tren: [], keterangan_delta: "Belum ada stok yang dicatat", href: "/cold-storage" },
+      ] satisfies KpiResponse[]),
+    });
+    renderHalaman(<KpiGrid />, { url: "/operasional" });
+    assert.ok(await screen.findByText("Harga resmi 22 Des 2026"));
+    assert.equal(angka("Harga resmi 22 Des 2026"), "209");
+    assert.match(kartu("Utilisasi cold storage").textContent ?? "", /–Belum ada stok yang dicatat$/);
+    assert.equal(screen.queryByText(/0,0%/), null);
+  });
+});

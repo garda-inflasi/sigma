@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { screen, within } from "@testing-library/react";
-import type { MarkerResponse } from "@/lib/api/spasial";
+import type { MarkerResponse, NeracaResponse, RuteResponse } from "@/lib/api/spasial";
 import { useUi } from "@/lib/stores/ui-store";
 import {
   amplop,
@@ -38,7 +38,12 @@ const prediksi = (horizon: number, perubahan_pct: number, status: string) => ({
   dari_model: 2,
 });
 
-const pasang = (markers: MarkerResponse[], denganPrediksi = true) => {
+const pasang = (
+  markers: MarkerResponse[],
+  denganPrediksi = true,
+  neraca: NeracaResponse[] = [],
+  rute: RuteResponse[] = [],
+) => {
   useUi.setState({ lingkunganData: "prod" });
   api = pasangFetchPalsu({
     [`GET ${WILAYAH}`]: {
@@ -62,7 +67,8 @@ const pasang = (markers: MarkerResponse[], denganPrediksi = true) => {
       },
     },
     "GET /v1/spasial/geometri": amplop({ type: "FeatureCollection", features: [] }),
-    "GET /v1/spasial/rute": amplop([]),
+    "GET /v1/spasial/neraca": amplop(neraca),
+    "GET /v1/spasial/rute": amplop(rute),
     "GET /v1/spasial/kandidat-cold-storage": amplop([]),
     "GET /v1/spasial/titik-desa": amplop([]),
     "GET /v1/spasial/gangguan-jalan": amplop([]),
@@ -105,5 +111,56 @@ describe("PetaPage: lapisan prediksi", () => {
     const peta = await screen.findByRole("list", { name: "Daftar wilayah di peta" });
     assert.ok(within(peta).getByText(/Belum ada data/));
     assert.equal(screen.queryByRole("button", { name: "30 hari" }), null);
+  });
+});
+
+const BERAS: NeracaResponse = {
+  komoditas_kode: "BRS-MED",
+  komoditas_nama: "Beras medium",
+  kabupaten_kode: "1171",
+  wilayah: "KOTA BANDA ACEH",
+  periode: "2023-01-01",
+  surplus_defisit_ton: -1243.8,
+  delta_harga_pct: null,
+  sumber: "PERKIRAAN",
+  produksi_ton: 2.4,
+  konsumsi_ton: 1246.2,
+  tahun_produksi: 2023,
+  tahun_konsumsi: 2026,
+};
+
+describe("PetaPage: perkiraan neraca", () => {
+  it("lapisan neraca memakai perkiraan per komoditas bila neraca resmi kosong", async () => {
+    pasang([marker(), SABANG], true, [BERAS]);
+    const { user } = renderHalaman(<PetaPage />, { url: "/peta" });
+    const peta = await screen.findByRole("list", { name: "Daftar wilayah di peta" });
+    assert.equal(api.ke("GET", "/v1/spasial/neraca").length, 0);
+
+    await user.click(screen.getByRole("button", { name: "Neraca pasokan" }));
+    assert.ok(await within(peta).findByText(/Kota Banda Aceh.*−1\.243,8 ton/i));
+    assert.ok(screen.getByText(/Perkiraan, bukan neraca resmi: produksi BPS 2023/));
+    assert.ok(screen.getByRole("combobox", { name: "Komoditas neraca di peta" }));
+  });
+
+  it("tab Neraca menampilkan kedua sisi hitungan dan labelnya", async () => {
+    pasang([marker()], true, [BERAS]);
+    renderHalaman(<PetaPage />, { url: "/peta?tab=neraca" });
+    assert.ok((await screen.findAllByText("1.246,2 ton")).length > 0);
+    assert.ok(screen.getAllByText("Perkiraan").length > 0);
+    assert.equal(screen.queryByText("Δ harga"), null);
+  });
+
+  it("tab Rute menandai usulan dari perkiraan", async () => {
+    pasang([marker()], true, [BERAS], [
+      {
+        id: "perkiraan-BRS-MED-1108-1171", asal: "KABUPATEN ACEH BESAR", tujuan: "KOTA BANDA ACEH",
+        komoditas_nama: "Beras medium", volume_ton: 1243.8, jarak_km: 52, jam_tempuh: 1.1, biaya: 271_000_000,
+        perkiraan: true,
+      },
+    ]);
+    renderHalaman(<PetaPage />, { url: "/peta?tab=rute" });
+    assert.ok((await screen.findAllByText("1.243,8 ton")).length > 0);
+    assert.ok(screen.getAllByText("Perkiraan").length > 0);
+    assert.ok(screen.getByText(/belum menjadi usulan sampai rencananya disimpan/));
   });
 });

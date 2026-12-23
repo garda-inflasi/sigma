@@ -51,6 +51,14 @@ import {
 } from "@/lib/peta/aceh";
 import type { GarisUkurPeta } from "@/lib/peta/garis-rute";
 import {
+  KOMODITAS_NERACA_BAWAAN,
+  META_PERKIRAAN,
+  keteranganPerkiraan,
+  legendaNeraca,
+  markerNeracaTon,
+} from "@/lib/peta/neraca-perkiraan";
+import { komoditasByKode } from "@/lib/data/reference";
+import {
   asalPrediksi,
   HORIZON_BAWAAN,
   type LapisanPeta,
@@ -61,6 +69,7 @@ import {
   useGangguanJalan,
   useGeometriWilayah,
   useKandidatColdStorage,
+  useNeracaWilayah,
   useMasterPasar,
   useRuteDistribusi,
   useTitikDesa,
@@ -93,6 +102,13 @@ const KETERANGAN_PREDIKSI: Record<StatusWilayah, string> = {
   surplus: "Turun lebih dari 6%",
   tanpa_data: "Model belum menerbitkan",
 };
+const KETERANGAN_TON: Record<StatusWilayah, string> = {
+  defisit: "Produksi di bawah konsumsi",
+  waspada: "",
+  normal: "Produksi setara konsumsi",
+  surplus: "Produksi di atas konsumsi",
+  tanpa_data: "Angka belum tersedia",
+};
 const TONE_STATUS = {
   defisit: "defisit",
   waspada: "waspada",
@@ -109,11 +125,12 @@ export function PetaPage() {
   const [cycleId] = useSiklusMlTerpilih();
   const [pilihanLapisan, setPilihanLapisan] = useState<LapisanPeta>();
   const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
+  const [komoditasNeraca, setKomoditasNeraca] = useState(KOMODITAS_NERACA_BAWAAN);
   const {
     kueri: { isLoading, error: galatMarker, refetch: muatMarker },
-    markers,
+    markers: markersDasar,
     markerNeraca,
-    metaStatus,
+    metaStatus: metaDasar,
     lapisan,
     prediksiTampil,
     horizon,
@@ -125,6 +142,21 @@ export function PetaPage() {
     lapisan: pilihanLapisan,
     horizon: pilihanHorizon,
   });
+  // Neraca resmi kosong: lapisan neraca memakai perkiraan per komoditas, bila ada.
+  const perluPerkiraan =
+    !prediksiTampil &&
+    !!markerNeraca?.length &&
+    markerNeraca.every((m) => m.status === "tanpa_data");
+  const neracaPeta = useNeracaWilayah(komoditasNeraca, { enabled: perluPerkiraan });
+  const perkiraanTampil = perluPerkiraan && !!neracaPeta.data?.length;
+  const markers = useMemo(
+    () =>
+      perkiraanTampil && markerNeraca && neracaPeta.data
+        ? markerNeracaTon(markerNeraca, neracaPeta.data)
+        : markersDasar,
+    [perkiraanTampil, markerNeraca, neracaPeta.data, markersDasar],
+  );
+  const metaStatus = perkiraanTampil ? META_PERKIRAAN : metaDasar;
   const asal = useMemo(
     () => asalPrediksi(wilayahMl, horizon),
     [wilayahMl, horizon],
@@ -210,7 +242,7 @@ export function PetaPage() {
       [...(markers ?? [])]
         .filter(
           (m) =>
-            (prediksiTampil || m.punyaPasar) &&
+            (prediksiTampil || perkiraanTampil || m.punyaPasar) &&
             (!saringStatus || m.status === saringStatus),
         )
         .sort(
@@ -218,7 +250,7 @@ export function PetaPage() {
             META_STATUS[a.status].urutan - META_STATUS[b.status].urutan ||
             b.delta - a.delta,
         ),
-    [markers, saringStatus, prediksiTampil],
+    [markers, saringStatus, prediksiTampil, perkiraanTampil],
   );
 
   // Lokasi dari geolokasi atau klik peta; wilayah hasilnya langsung dipilih di peta.
@@ -235,12 +267,18 @@ export function PetaPage() {
     cariLokasi.mutate(t, { onSuccess: (l) => setPilih(l.kode) });
   };
 
-  const statusTampil: StatusWilayah[] = ["defisit", "waspada", "normal", "surplus"];
+  const statusTampil: StatusWilayah[] = perkiraanTampil
+    ? ["defisit", "normal", "surplus"]
+    : ["defisit", "waspada", "normal", "surplus"];
   if (jumlahStatus.tanpa_data > 0) statusTampil.push("tanpa_data");
   const ringkasan: ItemRingkas[] = statusTampil.map((s) => ({
     label: metaStatus[s].label,
     nilai: markers ? `${jumlahStatus[s]} wilayah` : "–",
-    keterangan: (prediksiTampil ? KETERANGAN_PREDIKSI : KETERANGAN_STATUS)[s],
+    keterangan: (perkiraanTampil
+      ? KETERANGAN_TON
+      : prediksiTampil
+        ? KETERANGAN_PREDIKSI
+        : KETERANGAN_STATUS)[s],
     tone: TONE_STATUS[s],
     arti: metaStatus[s].arti,
     aktif: saringStatus === s,
@@ -251,7 +289,11 @@ export function PetaPage() {
     ? asal.total > 0
       ? `Warna mengikuti perubahan harga terbesar di tiap wilayah. ${asal.model} dari ${asal.total} deret harga memakai model; sisanya diperkirakan tetap di harga terakhir karena model belum lebih akurat.`
       : "Belum ada prediksi yang diterbitkan untuk siklus ini."
-    : jumlahStatus.tanpa_data === (markers?.length ?? 0)
+    : perkiraanTampil
+      ? (keteranganPerkiraan(neracaPeta.data) ?? "")
+      : neracaPeta.isLoading
+        ? "Memuat perkiraan neraca…"
+        : jumlahStatus.tanpa_data === (markers?.length ?? 0)
       ? "Neraca pasokan belum diisi. Impor datanya untuk melihat surplus dan defisit."
       : "Status dari neraca pasokan periode terbaru.";
 
@@ -278,7 +320,7 @@ export function PetaPage() {
         accessorKey: "volumeTon",
         header: "Volume",
         cell: ({ getValue }) => (
-          <span className="num">{getValue<number>()} ton</span>
+          <span className="num">{formatAngka(getValue<number>(), 1)} ton</span>
         ),
       },
       {
@@ -302,6 +344,16 @@ export function PetaPage() {
           <span className="num font-semibold">
             {formatRupiah(getValue<number>(), { compact: true })}
           </span>
+        ),
+      },
+      {
+        id: "dasar",
+        accessorFn: (r) => (r.perkiraan ? "Perkiraan" : "Neraca tersimpan"),
+        header: "Dasar",
+        cell: ({ row: { original: r }, getValue }) => (
+          <StatusBadge tone={r.perkiraan ? "waspada" : "netral"} dot={false} className="h-5 text-[10px]">
+            {getValue<string>()}
+          </StatusBadge>
         ),
       },
     ],
@@ -363,6 +415,8 @@ export function PetaPage() {
                   horizon={horizon}
                   daftarHorizon={daftarHorizon}
                   onHorizon={setPilihanHorizon}
+                  komoditas={perkiraanTampil ? komoditasNeraca : undefined}
+                  onKomoditas={setKomoditasNeraca}
                   keterangan={keteranganLapisan}
                 />
                 <LokasiPanel
@@ -380,6 +434,7 @@ export function PetaPage() {
               <RegionMap
                 markers={markers}
                 metaStatus={metaStatus}
+                legenda={perkiraanTampil ? legendaNeraca(markers) : undefined}
                 geometri={geometri}
                 titikLain={titikLain}
                 titikCari={titik}
@@ -410,6 +465,8 @@ export function PetaPage() {
                     ? `Hanya status ${metaStatus[saringStatus].label}`
                     : prediksiTampil
                       ? `Perubahan harga terbesar, ${horizon} hari ke depan`
+                      : perkiraanTampil
+                        ? `${komoditasByKode[komoditasNeraca].nama}, perkiraan ton per bulan`
                       : "Urut dari yang paling tertekan"
                 }
                 aksi={
@@ -470,9 +527,10 @@ export function PetaPage() {
                             </span>
                           </span>
                           <span className="num text-[13px] font-semibold">
-                            {m.status === "tanpa_data"
-                              ? "–"
-                              : formatPersen(m.delta, { signed: true })}
+                            {m.tampilan?.nilai ??
+                              (m.status === "tanpa_data"
+                                ? "–"
+                                : formatPersen(m.delta, { signed: true }))}
                           </span>
                         </button>
                       </li>
@@ -509,6 +567,8 @@ export function PetaPage() {
             Biaya dihitung Rp4.200/ton-km. Jarak mengikuti jaringan jalan dan
             lintas kapal; bila mesin rute tidak tersedia, jarak diperkirakan
             dari garis lurus dikali faktor jalan 1,35.
+            {rute?.some((r) => r.perkiraan) &&
+              " Baris berlabel Perkiraan dihitung otomatis dari produksi BPS dikurangi konsumsi rumah tangga, volumenya rata-rata per bulan, dan belum menjadi usulan sampai rencananya disimpan di tab Optimasi."}
           </p>
           <DataTable
             isiPenuh

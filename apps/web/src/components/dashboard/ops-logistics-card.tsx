@@ -18,6 +18,9 @@ export function OpsLogisticsCard({ className }: { className?: string } = {}) {
   const { saringan } = useFilterOperasional();
   const { data, isLoading, error, refetch } = useLogistikOperasional(saringan);
   const ringkas = data?.ringkasan;
+  const perkiraan = data?.rute.items.some((r) => r.sumber === "PERKIRAAN") ?? false;
+  const tanpaGerak =
+    !!ringkas && ringkas.masuk.jumlah + ringkas.keluar.jumlah + ringkas.pindah.jumlah === 0;
 
   return (
     <section className={cn("glass flex w-full flex-col rounded-lg p-3.5 lg:max-h-full lg:min-h-0", className)}>
@@ -25,7 +28,7 @@ export function OpsLogisticsCard({ className }: { className?: string } = {}) {
         title="Pergerakan logistik & rute aktif"
         description={
           data
-            ? `${formatTanggal(data.dari, "d MMM")} – ${formatTanggal(data.sampai, "d MMM")} · ${formatAngka(data.rute.jumlah)} rute aktif (${formatAngka(data.rute.volumeTon, 1)} ton)`
+            ? `${formatTanggal(data.dari, "d MMM")} – ${formatTanggal(data.sampai, "d MMM")} · ${formatAngka(data.rute.jumlah)} ${perkiraan ? "usulan rute" : "rute aktif"} (${formatAngka(data.rute.volumeTon, 1)} ton)`
             : "Ringkasan arus stok 7 hari terakhir dan rute distribusi aktif"
         }
       />
@@ -41,45 +44,51 @@ export function OpsLogisticsCard({ className }: { className?: string } = {}) {
           />
         ) : (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-lg border border-border bg-card p-2.5">
-                <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                  <ArrowDownToLine className="size-3.5 text-normal" />
-                  Masuk
-                </p>
-                <p className="num mt-1 text-sm font-semibold text-foreground">
-                  {formatAngka(ringkas.masuk.volumeTon, 1)} t
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatAngka(ringkas.masuk.jumlah)} transaksi
-                </p>
+            {tanpaGerak ? (
+              <p className="text-xs text-muted-foreground">
+                Tidak ada barang masuk, keluar, atau pindah gudang yang dicatat dalam 7 hari terakhir.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-lg border border-border bg-card p-2.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <ArrowDownToLine className="size-3.5 text-normal" />
+                    Masuk
+                  </p>
+                  <p className="num mt-1 text-sm font-semibold text-foreground">
+                    {formatAngka(ringkas.masuk.volumeTon, 1)} t
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formatAngka(ringkas.masuk.jumlah)} transaksi
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-card p-2.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <ArrowUpFromLine className="size-3.5 text-waspada-ink" />
+                    Keluar
+                  </p>
+                  <p className="num mt-1 text-sm font-semibold text-foreground">
+                    {formatAngka(ringkas.keluar.volumeTon, 1)} t
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formatAngka(ringkas.keluar.jumlah)} transaksi
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-card p-2.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <ArrowLeftRight className="size-3.5 text-data-600" />
+                    Pindah
+                  </p>
+                  <p className="num mt-1 text-sm font-semibold text-foreground">
+                    {formatAngka(ringkas.pindah.volumeTon, 1)} t
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formatAngka(ringkas.pindah.jumlah)} transaksi
+                  </p>
+                </div>
               </div>
-              <div className="rounded-lg border border-border bg-card p-2.5">
-                <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                  <ArrowUpFromLine className="size-3.5 text-waspada-ink" />
-                  Keluar
-                </p>
-                <p className="num mt-1 text-sm font-semibold text-foreground">
-                  {formatAngka(ringkas.keluar.volumeTon, 1)} t
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatAngka(ringkas.keluar.jumlah)} transaksi
-                </p>
-              </div>
-              <div className="rounded-lg border border-border bg-card p-2.5">
-                <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                  <ArrowLeftRight className="size-3.5 text-data-600" />
-                  Pindah
-                </p>
-                <p className="num mt-1 text-sm font-semibold text-foreground">
-                  {formatAngka(ringkas.pindah.volumeTon, 1)} t
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatAngka(ringkas.pindah.jumlah)} transaksi
-                </p>
-              </div>
-            </div>
 
+            )}
             {data.rute.items.length === 0 ? (
               <EmptyState
                 title="Belum ada rute distribusi aktif pada cakupan ini."
@@ -88,8 +97,13 @@ export function OpsLogisticsCard({ className }: { className?: string } = {}) {
             ) : (
               <div className="space-y-2">
                 <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <Truck className="size-3.5" /> Rute distribusi aktif
+                  <Truck className="size-3.5" /> {perkiraan ? "Usulan rute, belum disimpan" : "Rute distribusi aktif"}
                 </p>
+                {perkiraan && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Dihitung dari perkiraan neraca (produksi BPS dikurangi konsumsi rumah tangga), volume per bulan.
+                  </p>
+                )}
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {data.rute.items.slice(0, 5).map((r) => (
                     <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
@@ -106,8 +120,8 @@ export function OpsLogisticsCard({ className }: { className?: string } = {}) {
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className="num font-semibold">{formatAngka(r.volumeTon, 1)} t</span>
-                        <StatusBadge tone="data" dot={false}>
-                          {r.status}
+                        <StatusBadge tone={r.sumber === "PERKIRAAN" ? "waspada" : "data"} dot={false}>
+                          {r.sumber === "PERKIRAAN" ? "Perkiraan" : r.status}
                         </StatusBadge>
                       </div>
                     </li>

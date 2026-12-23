@@ -2,6 +2,7 @@
   "pasangan": 16,
   "sepakat": 11,
   "batas_pct": 10,
+  "jenis": "LAPANGAN",
   "items": [
     {
       "komoditas_kode": "CBM-KRT",

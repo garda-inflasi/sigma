@@ -7,6 +7,7 @@ import { PanelGalat } from "@/components/garda/panel-galat";
 import { Shimmer } from "@/components/garda/shimmer";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { formatAngka, formatPersen } from "@/lib/format";
+import { tanpaStok } from "@/lib/api/dashboard-operasional";
 import { useStokOperasional } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
 import { useFilterOperasional } from "./use-filter-operasional";
@@ -19,6 +20,7 @@ export function OpsStockCard({ className }: { className?: string } = {}) {
   const { saringan } = useFilterOperasional();
   const { data, isLoading, error, refetch } = useStokOperasional(saringan);
   const r = data?.ringkasan;
+  const kosong = data ? tanpaStok(data) : false;
   const utilisasiTinggi = (r?.utilisasiPct ?? 0) >= 90;
 
   return (
@@ -26,7 +28,7 @@ export function OpsStockCard({ className }: { className?: string } = {}) {
       <PanelTitle
         title="Stok cold storage"
         description={
-          r
+          r && !kosong
             ? `${formatAngka(r.totalTon, 1)} ton berlaku di ${formatAngka(r.jumlahFasilitas)} fasilitas (${formatAngka(r.jumlahLot)} lot)`
             : "Utilisasi kapasitas dan risiko food loss gudang pendingin"
         }
@@ -40,6 +42,12 @@ export function OpsStockCard({ className }: { className?: string } = {}) {
             judul="Stok cold storage gagal dimuat"
             error={error}
             onCoba={() => void refetch()}
+          />
+        ) : kosong ? (
+          <EmptyState
+            title="Belum ada stok yang dicatat"
+            description={r.fasilitasOperasional === 0 ? "Tidak ada cold storage yang beroperasi di wilayah ini." : `${formatAngka(r.fasilitasOperasional)} fasilitas beroperasi dengan kapasitas ${formatAngka(r.kapasitasTon)} ton. Stok muncul di sini setelah pengelola gudang mencatat barang masuk di halaman Cold storage.`}
+            className="py-6"
           />
         ) : (
           <div className="space-y-3">

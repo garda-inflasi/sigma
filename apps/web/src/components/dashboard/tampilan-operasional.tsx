@@ -26,6 +26,7 @@ import { KpiGrid } from "./kpi-grid";
 import { OpsFilterBar } from "./ops-filter-bar";
 import { OpsLogisticsCard } from "./ops-logistics-card";
 import { OpsMap } from "./ops-map";
+import { OpsNeracaCard } from "./ops-neraca-card";
 import { OpsProducerCard } from "./ops-producer-card";
 import { OpsStockCard } from "./ops-stock-card";
 import { OpsWilayahPrioritas } from "./ops-wilayah-prioritas";
@@ -229,14 +230,21 @@ export function TampilanOperasional({
 
       {tab === "pasokan" && (
         <IsiPas kolom="lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-          <SelBento judul="Stok cold storage">
-            <OpsStockCard />
-          </SelBento>
+          <div className={KOLOM_PAS}>
+            {lihatPeta && (
+              <SelBento judul="Neraca pasokan">
+                <OpsNeracaCard />
+              </SelBento>
+            )}
+            <SelBento judul="Stok cold storage">
+              <OpsStockCard />
+            </SelBento>
+          </div>
           <SelBento judul="Harga produsen & margin">
             <OpsProducerCard />
           </SelBento>
           <div className={KOLOM_PAS}>
-            <SelBento judul="Pergerakan logistik">
+            <SelBento judul="Pergerakan logistik" className="lg:max-h-[60%] lg:shrink-0">
               <OpsLogisticsCard />
             </SelBento>
             <SelBento judul="Cuaca wilayah">
@@ -254,12 +262,15 @@ export function TampilanOperasional({
       )}
 
       {tab === "validasi" && lihatHarga && (
-        <IsiPas>
+        <IsiPas kolom="lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <SelBento
             judul="Antrean validasi"
             className="scrollbar-thin lg:overflow-y-auto"
           >
             <ValidationQueue />
+          </SelBento>
+          <SelBento judul="Validasi silang harga">
+            <PembandingHargaCard />
           </SelBento>
         </IsiPas>
       )}

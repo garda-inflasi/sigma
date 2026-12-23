@@ -17,7 +17,7 @@ use kernel::{
     KernelError, Principal, normalize_multiline, normalize_single_line, validate_aceh_coords, validate_bounded_int,
     validate_code, validate_enum, validate_iso_date, validate_komoditas_kode, validate_wilayah_kode,
 };
-use postgres_primary::{GangguanInput, GangguanUbah, PgOps1116, RencanaBaru, RuteRencana, SaldoWilayah};
+use postgres_primary::{GangguanInput, GangguanUbah, PgOps1116, RencanaBaru, RuteRencana, SUMBER_PERKIRAAN, SaldoWilayah};
 use routing_valhalla::{
     HasilWilayah, JaringanLaut, PermintaanRute, Profil, StatusMesin, TitikBernama, ValhallaAdapter,
 };
@@ -69,6 +69,7 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
 
 const EPOCH_SPASIAL: &str = "apiv2:spasial:epoch";
 const UMUR_CACHE_JARAK_DETIK: u64 = 300;
+const UMUR_CACHE_USULAN_DETIK: u64 = 300;
 const FAKTOR_JARAK_BAWAAN: f64 = 1.30;
 const JENIS_GANGGUAN: &[&str] = &["LONGSOR", "BANJIR", "JEMBATAN_PUTUS", "JALAN_RUSAK", "PENUTUPAN"];
 const TINGKAT_GANGGUAN: &[&str] = &["TUTUP_TOTAL", "TERHAMBAT"];
@@ -138,11 +139,76 @@ async fn get_neraca(deps: Deps, env: Env, Query(q): Query<NeracaQuery>) -> Hasil
 }
 
 async fn get_rute(deps: Deps, env: Env) -> Hasil {
-    let (_, ops) = siap(deps)?;
-    ok(ops
-        .rute_distribusi(tanpa_demo(env.as_ref()))
-        .await
-        .map_err(map_err)?)
+    let (d, ops) = siap(deps)?;
+    let tanpa_demo = tanpa_demo(env.as_ref());
+    let mut rute = ops.rute_distribusi(tanpa_demo).await.map_err(map_err)?;
+    rute.extend(rute_perkiraan(&d, &ops, tanpa_demo).await?);
+    ok(rute)
+}
+
+/// Proposals for the commodities that have neither an official balance nor a saved route.
+pub(crate) async fn rute_perkiraan(d: &G1LiveDeps, ops: &PgOps1116, tanpa_demo: bool) -> Result<Vec<Value>, Response> {
+    let perlu = ops.komoditas_perkiraan_tanpa_rute(tanpa_demo).await.map_err(map_err)?;
+    if perlu.is_empty() { Ok(Vec::new()) } else { usulan_perkiraan(d, ops, &perlu, tanpa_demo).await }
+}
+
+/// Cheapest plan per commodity from its estimated balance, with the defaults of the optimiser. Nothing is stored: the
+/// proposals disappear once an official balance is imported or a plan is saved for the commodity.
+async fn usulan_perkiraan(
+    d: &G1LiveDeps,
+    ops: &PgOps1116,
+    komoditas: &[String],
+    tanpa_demo: bool,
+) -> Result<Vec<Value>, Response> {
+    let epoch = match &d.redis {
+        Some(r) => r.get_epoch(EPOCH_SPASIAL).await,
+        None => 0,
+    };
+    let kunci = format!("spasial:usulan-perkiraan:v1:e{epoch}:{}", komoditas.join(","));
+    if let Some(r) = &d.redis
+        && let Some(hit) = r.get_string(&kunci).await
+        && let Ok(data) = serde_json::from_str(&hit)
+    {
+        return Ok(data);
+    }
+
+    let gangguan = ops.gangguan_aktif().await.map_err(map_err)?;
+    let (pelabuhan, lintas) = ops.jaringan_laut().await.map_err(map_err)?;
+    let mesin = d.valhalla.clone().unwrap_or_else(|| Arc::new(ValhallaAdapter::new(None)));
+    let batas = Batas { tarif_ton_km: TARIF_BAWAAN_TON_KM, maks_jam: 0.0 };
+    let mut hasil = Vec::new();
+    let mut jarak: Option<(Vec<String>, HasilWilayah)> = None;
+    for kode in komoditas {
+        let Some(n) = ops.neraca_komoditas(kode, None, tanpa_demo).await.map_err(map_err)? else { continue };
+        // Every commodity covers the same regencies, so one distance table normally serves them all.
+        let wilayah: Vec<String> = n.wilayah.iter().map(|w| w.kode.clone()).collect();
+        if jarak.as_ref().is_none_or(|(w, _)| *w != wilayah) {
+            let titik: Vec<(String, Koordinat)> = n.wilayah.iter().map(|w| (w.kode.clone(), w.titik)).collect();
+            let laut = JaringanLaut { pelabuhan: &pelabuhan, lintas: &lintas };
+            jarak = Some((wilayah, mesin.jarak_wilayah(&titik, FAKTOR_JALAN_BAWAAN, &gangguan, laut).await));
+        }
+        let Some((_, tabel)) = &jarak else { continue };
+        let saldo: Vec<(String, f64)> = n.wilayah.iter().map(|w| (w.kode.clone(), w.ton)).collect();
+        let (pasokan, kebutuhan) = pisah_posisi(&saldo);
+        let nama = |kode: &str| n.wilayah.iter().find(|w| w.kode == kode).map(|w| w.nama.as_str());
+        for a in optimalkan(&pasokan, &kebutuhan, |x: &str, y: &str| tabel.jalur(x, y), batas).alokasi {
+            hasil.push(json!({
+                "id": format!("perkiraan-{kode}-{}-{}", a.asal_kode, a.tujuan_kode),
+                "kode": null, "asal_kode": a.asal_kode, "asal": nama(&a.asal_kode).unwrap_or(&a.asal_kode),
+                "tujuan_kode": a.tujuan_kode, "tujuan": nama(&a.tujuan_kode).unwrap_or(&a.tujuan_kode),
+                "komoditas_kode": kode, "komoditas_nama": n.komoditas_nama, "volume_ton": a.volume_ton,
+                "jarak_km": a.jarak_km, "jam_tempuh": a.jam_tempuh, "biaya": a.biaya, "status": "USULAN",
+                "sumber": SUMBER_PERKIRAAN, "perkiraan": true, "optimasi_id": null, "dibuat_pada": null,
+            }));
+        }
+    }
+    // Straight-line distances are not kept: the real ones must appear as soon as the engine is back.
+    if jarak.is_some_and(|(_, j)| j.status_mesin == StatusMesin::Terhubung)
+        && let (Some(r), Ok(raw)) = (&d.redis, serde_json::to_string(&hasil))
+    {
+        r.set_string_ex(&kunci, &raw, UMUR_CACHE_USULAN_DETIK).await;
+    }
+    Ok(hasil)
 }
 
 async fn get_kandidat_cs(deps: Deps, env: Env) -> Hasil {
@@ -644,7 +710,7 @@ async fn run_optimasi(
         .neraca_komoditas(&komoditas, body.periode, tanpa_demo(env.as_ref()))
         .await
         .map_err(map_err)?
-        .ok_or_else(|| tidak_ada("belum ada neraca untuk komoditas dan periode ini"))?;
+        .ok_or_else(|| tidak_ada("belum ada neraca atau perkiraan neraca untuk komoditas dan periode ini"))?;
     let saldo = terapkan_penyesuaian(&neraca.wilayah, &body.penyesuaian).map_err(salah)?;
     let (pasokan, kebutuhan) = pisah_posisi(&saldo);
 
@@ -666,6 +732,11 @@ async fn run_optimasi(
         daftar.iter().map(|p| json!({ "kode": p.kode, "nama": nama(&p.kode), "ton": p.ton })).collect()
     };
 
+    let sumber_neraca = match (neraca.demo, neraca.perkiraan) {
+        (true, _) => "DEMO",
+        (_, true) => SUMBER_PERKIRAAN,
+        _ => "RESMI",
+    };
     let simpanan = if body.simpan {
         let baru = RencanaBaru {
             komoditas_kode: komoditas.clone(),
@@ -674,7 +745,7 @@ async fn run_optimasi(
             parameter: json!({
                 "tarif_ton_km": tarif_ton_km, "faktor_jalan": faktor, "kecepatan_km": KECEPATAN_ESTIMASI_KMJ,
                 "maks_jam_tempuh": maks_jam, "status_mesin": jarak.status_mesin,
-                "sumber_neraca": if neraca.demo { "DEMO" } else { "RESMI" },
+                "sumber_neraca": sumber_neraca,
             }),
             total_volume_ton: rencana.total_volume_ton,
             total_biaya: rencana.total_biaya,
@@ -722,6 +793,7 @@ async fn run_optimasi(
         "komoditas_kode": komoditas,
         "komoditas_nama": neraca.komoditas_nama,
         "periode": neraca.periode,
+        "sumber_neraca": sumber_neraca,
         "rute": rute,
         "total_volume_ton": rencana.total_volume_ton,
         "total_biaya": rencana.total_biaya,

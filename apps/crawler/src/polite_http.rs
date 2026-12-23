@@ -321,6 +321,14 @@ pub struct PoliteHttpClient {
     last_req: Arc<Mutex<HashMap<String, Instant>>>,
     robots_cache: Arc<Mutex<HashMap<String, (Instant, RobotsPolicy)>>>,
     circuits: Arc<Mutex<HashMap<String, CircuitState>>>,
+    traffic: Arc<Mutex<HashMap<String, HostTraffic>>>,
+}
+
+/// Requests sent to one host and how many of them failed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostTraffic {
+    pub requests: u64,
+    pub failed: u64,
 }
 
 impl std::fmt::Debug for PoliteHttpClient {
@@ -351,7 +359,27 @@ impl PoliteHttpClient {
             last_req: Arc::new(Mutex::new(HashMap::new())),
             robots_cache: Arc::new(Mutex::new(HashMap::new())),
             circuits: Arc::new(Mutex::new(HashMap::new())),
+            traffic: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    /// Count `host` as just visited: another process may have used it until now, so the first request waits its turn.
+    pub async fn assume_just_visited(&self, host: &str) {
+        self.last_req.lock().await.insert(host.to_string(), Instant::now());
+    }
+
+    pub async fn traffic(&self, host: &str) -> HostTraffic {
+        self.traffic.lock().await.get(host).copied().unwrap_or_default()
+    }
+
+    async fn count_request(&self, host: &str) {
+        self.traffic.lock().await.entry(host.to_string()).or_default().requests += 1;
+        metrics::counter!("crawler_http_requests_total", "host" => host.to_string()).increment(1);
+    }
+
+    async fn count_failure(&self, host: &str) {
+        self.traffic.lock().await.entry(host.to_string()).or_default().failed += 1;
+        metrics::counter!("crawler_http_failures_total", "host" => host.to_string()).increment(1);
     }
 
     async fn throttle_host(&self, host: &str) -> Result<(), CrawlerError> {
@@ -394,6 +422,7 @@ impl PoliteHttpClient {
         let parsed_robots = validate_outbound_url(&robots_url, self.cfg.allow_private_for_test)?;
         let host = parsed_robots.host_str().unwrap_or("").to_string();
         self.throttle_host(&host).await?;
+        self.count_request(&host).await;
         let resp = self
             .http
             .get(parsed_robots)
@@ -466,6 +495,7 @@ impl PoliteHttpClient {
                 return Err(CrawlerError::Cancelled);
             }
             self.throttle_host(&host).await?;
+            self.count_request(&host).await;
             let mut request = match form {
                 Some(form) => self.http.post(url.clone()).form(form),
                 None => self.http.get(url.clone()),
@@ -476,6 +506,9 @@ impl PoliteHttpClient {
             match request.send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
+                    if status >= 400 || is_antibot_challenge(&resp) {
+                        self.count_failure(&host).await;
+                    }
                     if is_antibot_challenge(&resp) {
                         return Err(CrawlerError::AntiBotChallenge(format!(
                             "HTTP {status} dari {}",
@@ -542,6 +575,7 @@ impl PoliteHttpClient {
                     return Ok(resp);
                 }
                 Err(e) => {
+                    self.count_failure(&host).await;
                     self.circuits
                         .lock()
                         .await

@@ -142,22 +142,19 @@ pub async fn finish_backfill_chunk(
     .map_err(|e| db("simpan titik lanjut backfill", e))
 }
 
-/// Those of `sources` without a scheduled run on `day` (WIB), in the given order.
+/// Pieces (`<sumber>:<dataset>:JADWAL[:<potongan>]`, the run id without its time) that have a scheduled run on `day`
+/// (WIB).
 ///
-/// Read under the slot lock, this keeps a restart or a second instance from running a slot twice.
-pub async fn sources_without_scheduled_run(
-    pool: &PgPool,
-    sources: &[String],
-    day: NaiveDate,
-) -> Result<Vec<String>, KernelError> {
-    let done: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT sumber::text FROM public.crawl_runs
+/// Read under the host lock, this keeps a restart or a second instance from running a piece twice, while a piece that
+/// never ran stays due.
+pub async fn scheduled_pieces(pool: &PgPool, sources: &[String], day: NaiveDate) -> Result<Vec<String>, KernelError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT substr(run_id, strpos(run_id, ':') + 1) FROM public.crawl_runs
           WHERE pemicu = 'JADWAL' AND crawl_date = $1 AND sumber = ANY($2)",
     )
     .bind(day)
     .bind(sources)
     .fetch_all(pool)
     .await
-    .map_err(|e| db("baca slot terjadwal crawl_runs", e))?;
-    Ok(sources.iter().filter(|s| !done.contains(s)).cloned().collect())
+    .map_err(|e| db("baca potongan terjadwal crawl_runs", e))
 }

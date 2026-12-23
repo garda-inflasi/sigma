@@ -455,6 +455,10 @@ impl SourceAdapter for BpsWebApiAdapter {
         bps_datasets()
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        BPS_WEBAPI_BASE_URL.into()
+    }
+
     fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         let mut out = Vec::new();
         for spec in bps_indicator_specs(&dataset.name) {

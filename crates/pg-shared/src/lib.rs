@@ -3,6 +3,7 @@
 
 pub mod crawl;
 pub mod crawl_keys;
+pub mod crawl_locks;
 pub mod makro;
 pub mod migrate;
 pub mod pool;
@@ -14,8 +15,9 @@ pub use crawl::{
 };
 pub use crawl_keys::{
     DatasetScope, commit_run_with_keys, finish_backfill_chunk, finished_backfill_chunks, load_data_keys,
-    sources_without_scheduled_run,
+    scheduled_pieces,
 };
+pub use crawl_locks::HostLocks;
 pub use makro::{IndikatorMakroRow, KATEGORI_INDIKATOR, KatalogIndikatorRow, upsert_indikator_makro};
 pub use migrate::{MIGRATIONS_DIR, MigrationSummary, list_migration_versions};
 pub use pool::{PgPoolConfig, build_pool, healthcheck};

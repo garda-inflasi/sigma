@@ -3,6 +3,7 @@
 pub mod adapters;
 pub mod config;
 pub mod control;
+mod host_worker;
 pub mod ops;
 pub mod orchestrator;
 pub mod polite_http;

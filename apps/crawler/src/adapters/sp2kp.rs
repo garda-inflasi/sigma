@@ -667,6 +667,10 @@ impl SourceAdapter for Sp2kpKemendagAdapter {
         vec![to_dataset(SP2KP_DATASET), to_dataset(SP2KP_HET_DATASET), to_dataset(SP2KP_PROVINCE_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        self.base_url.clone()
+    }
+
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         Vec::new()
     }

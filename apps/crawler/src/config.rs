@@ -17,6 +17,8 @@ pub const DEFAULT_ML_PIPELINE_URL: &str = "http://ml-worker:8092";
 /// REST API hosts whose `robots.txt` (`Disallow: /`) keeps search engines out, not API clients.
 pub const DEFAULT_API_SKIP_ROBOTS_HOSTS: &str = "archive-api.open-meteo.com";
 pub const DEFAULT_CONTROL_ADDR: &str = "0.0.0.0:8091";
+/// Most hosts crawled at the same moment.
+pub const MAX_WORKERS: usize = 10;
 pub const DEFAULT_OPS_ADDR: &str = "0.0.0.0:9094";
 
 /// Immutable runtime configuration with redacted `Debug` output.
@@ -37,6 +39,8 @@ pub struct CrawlerConfig {
     pub djpk_nationwide: bool,
     pub database_url: Option<SecretString>,
     pub db_max_connections: u32,
+    /// Hosts crawled at the same moment (`CRAWLER_MAX_WORKERS`, 1 to [`MAX_WORKERS`]).
+    pub max_workers: usize,
     /// `dev` | `staging` | `prod`, for logs.
     pub deploy_env: &'static str,
     pub s3_endpoint: Option<String>,
@@ -61,6 +65,7 @@ impl std::fmt::Debug for CrawlerConfig {
             .field("bps_api_key", &self.bps_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("bapanas_api_key", &self.bapanas_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("sp2kp_api_key", &self.sp2kp_api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("max_workers", &self.max_workers)
             .field("database_url", &self.database_url.as_ref().map(|_| "[REDACTED]"))
             .field("s3_endpoint", &self.s3_endpoint)
             .field("s3_region", &self.s3_region)
@@ -206,6 +211,16 @@ fn parse_djpk_scope(raw: Option<&str>) -> Result<bool, CrawlerError> {
     }
 }
 
+/// `CRAWLER_MAX_WORKERS`: a number from 1 to [`MAX_WORKERS`], which is also the default.
+pub fn parse_max_workers(raw: Option<&str>) -> Result<usize, CrawlerError> {
+    let Some(raw) = raw else {
+        return Ok(MAX_WORKERS);
+    };
+    raw.trim().parse::<usize>().ok().filter(|n| (1..=MAX_WORKERS).contains(n)).ok_or_else(|| {
+        CrawlerError::Config(format!("CRAWLER_MAX_WORKERS harus angka 1 sampai {MAX_WORKERS}, bukan '{raw}'"))
+    })
+}
+
 fn parse_addr(val: Option<String>, default: &str, name: &str) -> Result<SocketAddr, CrawlerError> {
     let raw = val.unwrap_or_else(|| default.to_string());
     raw.parse::<SocketAddr>()
@@ -271,6 +286,7 @@ impl CrawlerConfig {
             djpk_nationwide: parse_djpk_scope(env_nonempty(&["DJPK_CAKUPAN"]).as_deref())?,
             database_url,
             db_max_connections,
+            max_workers: parse_max_workers(env_nonempty(&["CRAWLER_MAX_WORKERS"]).as_deref())?,
             deploy_env,
             s3_endpoint,
             s3_region,

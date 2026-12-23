@@ -165,6 +165,10 @@ impl SourceAdapter for BapanasPanelAdapter {
         vec![to_dataset(BAPANAS_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        self.base_url.clone()
+    }
+
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         Vec::new()
     }

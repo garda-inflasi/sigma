@@ -191,6 +191,10 @@ impl SourceAdapter for OpenMeteoArchiveAdapter {
         vec![to_dataset(OPEN_METEO_ARCHIVE_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        OPEN_METEO_ARCHIVE_URL.into()
+    }
+
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         let mut out = Vec::new();
         for regency_code in &self.regions {

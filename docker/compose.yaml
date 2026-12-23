@@ -191,6 +191,7 @@ services:
     image: garda-crawler:${IMAGE_TAG:-latest}
     container_name: garda-crawler
     restart: unless-stopped
+    stop_grace_period: 30s
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -205,6 +206,8 @@ services:
       CRAWLER_OPS_ADDR: "0.0.0.0:9094"
       DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:-${POSTGRES_USER:-garda}}}:${DB_APP_PASSWORD:-${DB_PASSWORD:-${POSTGRES_PASSWORD:-garda}}}@postgres:5432/${DB_NAME:-${POSTGRES_DB:-garda_inflasi}}?sslmode=disable"
       CRAWLER_DB_MAX_CONNS: "${CRAWLER_DB_MAX_CONNS:-6}"
+      # Host yang di-crawl bersamaan (1-10); dalam satu host tetap berurutan.
+      CRAWLER_MAX_WORKERS: "${CRAWLER_MAX_WORKERS:-10}"
       BPS_API_KEY: "${BPS_API_KEY:-}"
       BPS_VARIABEL_JSON: "${BPS_VARIABEL_JSON:-}"
       BAPANAS_API_KEY: "${BAPANAS_API_KEY:-}"

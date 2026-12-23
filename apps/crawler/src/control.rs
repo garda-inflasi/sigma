@@ -22,9 +22,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::{active_sources, supports_backfill};
-use crate::config::CrawlerConfig;
 use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
-use crate::storage::Zone1ParquetWriter;
 
 const MAX_LOG_ENTRIES: usize = 120;
 
@@ -90,7 +88,8 @@ struct InnerState {
     failed_only: bool,
     stage: String,
     progress_pct: u8,
-    active_dataset: Option<String>,
+    /// Datasets being crawled right now, one per host.
+    active_datasets: Vec<String>,
     completed_datasets: usize,
     total_datasets: usize,
     started_at: Option<DateTime<Utc>>,
@@ -115,7 +114,7 @@ impl Default for InnerState {
             failed_only: false,
             stage: "idle".into(),
             progress_pct: 0,
-            active_dataset: None,
+            active_datasets: Vec::new(),
             completed_datasets: 0,
             total_datasets: 0,
             started_at: None,
@@ -127,6 +126,15 @@ impl Default for InnerState {
             slots,
         }
     }
+}
+
+/// The first active dataset and how many run next to it.
+fn active_label(active: &[String]) -> Option<String> {
+    let first = active.first()?;
+    Some(match active.len() {
+        1 => first.clone(),
+        n => format!("{first} (+{} lainnya)", n - 1),
+    })
 }
 
 fn trim_logs(logs: &mut Vec<String>) {
@@ -194,7 +202,7 @@ impl CrawlerControlState {
             gagal_saja: guard.failed_only,
             tahap: guard.stage.clone(),
             progress_pct: guard.progress_pct,
-            dataset_aktif: guard.active_dataset.clone(),
+            dataset_aktif: active_label(&guard.active_datasets),
             selesai_dataset: guard.completed_datasets,
             total_dataset: guard.total_datasets,
             mulai: guard.started_at.map(|d| d.to_rfc3339()),
@@ -221,7 +229,7 @@ impl CrawlerControlState {
         guard.failed_only = failed_only;
         guard.stage = "menyiapkan".into();
         guard.progress_pct = 0;
-        guard.active_dataset = None;
+        guard.active_datasets.clear();
         guard.completed_datasets = 0;
         guard.total_datasets = 0;
         guard.started_at = Some(Utc::now());
@@ -250,11 +258,11 @@ impl CrawlerControlState {
         guard.total_datasets = total;
         guard.completed_datasets = completed;
         guard.stage = "mengambil".into();
-        guard.active_dataset = if summary.is_some() {
-            None
-        } else {
-            Some(format!("{source_code}:{dataset_name}"))
-        };
+        let dataset = format!("{source_code}:{dataset_name}");
+        guard.active_datasets.retain(|d| *d != dataset);
+        if summary.is_none() {
+            guard.active_datasets.push(dataset);
+        }
         if total > 0 {
             guard.progress_pct = ((completed as f64 / total as f64) * 100.0).round() as u8;
         }
@@ -302,7 +310,7 @@ impl CrawlerControlState {
                 .num_milliseconds()
                 .max(0) as u64;
         }
-        guard.active_dataset = None;
+        guard.active_datasets.clear();
         if let Some(err) = &error {
             guard.stage = "gagal".into();
             guard.logs.push(format!("[ERROR] {err}"));
@@ -475,18 +483,15 @@ async fn run_handler(
 }
 
 pub fn default_control_executor(
-    cfg: CrawlerConfig,
-    writer: Zone1ParquetWriter,
-    pool: Option<PgPool>,
+    orch: CrawlOrchestrator,
+    ml_pipeline_url: String,
     cancel: CancellationToken,
 ) -> ControlRunExecutor {
     Arc::new(move |state, sources, options: RunOptions, _job_id| {
-        let cfg = cfg.clone();
-        let writer = writer.clone();
-        let pool = pool.clone();
+        let orch = orch.clone().with_force(options.force);
+        let ml_pipeline_url = ml_pipeline_url.clone();
         let cancel = cancel.clone();
         tokio::spawn(async move {
-            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(options.force);
             let cb_state = state.clone();
             let cb = move |src: &str, ds: &str, done: usize, total: usize, summary: Option<&RunSummary>| {
                 cb_state.record_progress(src, ds, done, total, summary);
@@ -497,8 +502,8 @@ pub fn default_control_executor(
             };
             let result = orch.run_sources(&sources, trigger, None, range.from, range.to, cancel, Some(&cb)).await;
             match result {
-                Ok(summaries) => {
-                    state.push_log(notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await);
+                Ok(report) => {
+                    state.push_log(notify_ml_pipeline(&ml_pipeline_url, &report.summaries).await);
                     state.finish(None);
                 }
                 Err(e) => {

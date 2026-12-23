@@ -7,12 +7,12 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDate, Timelike, Utc};
 use crawler_core::domain::{CrawlerError, TriggerType};
 use crawler_core::incremental::{OFFICIAL_SLOT_SOURCES, official_slot_due, to_wib};
-use pg_shared::{sources_without_scheduled_run, try_lock_crawler_job};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::active_sources;
 use crate::adapters::field_entries::sync_field_entries;
-use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
+use crate::orchestrator::notify_ml_pipeline;
 use crate::state::CrawlerState;
 
 pub const DAILY_RUN_HOUR_WIB: u32 = 6;
@@ -30,7 +30,7 @@ pub enum Slot {
 impl Slot {
     pub const ALL: [Self; 2] = [Self::Harian, Self::Resmi];
 
-    /// Name in `/status` and in the slot lock.
+    /// Name in `/status` and in the log.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Harian => "harian",
@@ -54,42 +54,34 @@ impl Slot {
     }
 }
 
-/// Run the sources of `slot` that have no scheduled run on `day` yet; returns whether the slot is finished.
+/// Run what is still due of `slot`; returns whether the slot is finished.
 ///
-/// The slot lock is held for the whole run and `crawl_runs` is read under it, so neither a second instance nor a
-/// restart can run a slot twice.
-async fn run_slot(state: &CrawlerState, slot: Slot, day: NaiveDate, cancel: &CancellationToken) -> Result<bool, CrawlerError> {
-    let failed = |e: String| CrawlerError::Config(e);
+/// Which pieces are due is read from `crawl_runs` under the lock of each host, so neither a second instance nor a
+/// restart runs a piece twice. A host that another run kept busy leaves the slot unfinished and is tried again.
+async fn run_slot(state: &CrawlerState, slot: Slot, cancel: &CancellationToken) -> Result<bool, CrawlerError> {
     let mut sources = active_sources(state.pool.as_ref()).await;
     sources.retain(|s| slot.runs(s));
-
-    let mut lock = None;
-    if let Some(pool) = &state.pool {
-        let mut tx = pool.begin().await.map_err(|e| failed(format!("mulai kunci slot gagal: {e}")))?;
-        if !try_lock_crawler_job(&mut tx, &format!("slot.{}", slot.name())).await.map_err(|e| failed(e.to_string()))? {
-            return Ok(false);
-        }
-        sources = sources_without_scheduled_run(pool, &sources, day).await.map_err(|e| failed(e.to_string()))?;
-        lock = Some(tx);
+    if sources.is_empty() {
+        return Ok(true);
     }
-    if !sources.is_empty() {
-        tracing::info!(slot = slot.name(), ?sources, "crawl terjadwal dimulai");
-        let orch = CrawlOrchestrator::new(state.config.clone(), state.writer.clone(), state.pool.clone());
-        let summaries =
-            orch.run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None).await?;
-        notify_ml_pipeline(&state.config.ml_pipeline_url, &summaries).await;
+    tracing::info!(slot = slot.name(), ?sources, "crawl terjadwal dimulai");
+    let report = state
+        .orchestrator
+        .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None)
+        .await?;
+    notify_ml_pipeline(&state.config.ml_pipeline_url, &report.summaries).await;
+    if !report.postponed_hosts.is_empty() {
+        tracing::warn!(slot = slot.name(), host = ?report.postponed_hosts, "slot belum selesai; host ini dicoba lagi");
     }
-    if let Some(tx) = lock
-        && let Err(e) = tx.commit().await
-    {
-        tracing::warn!(error = %e, slot = slot.name(), "kunci slot tidak dilepas dengan rapi");
-    }
-    Ok(true)
+    Ok(report.postponed_hosts.is_empty() && !cancel.is_cancelled())
 }
 
 pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) {
     let mut finished: [Option<NaiveDate>; Slot::ALL.len()] = [None; Slot::ALL.len()];
     let mut last_hourly_slot: Option<String> = None;
+    // Slots run next to this loop: a slot waiting for a busy host holds up neither the other slot nor the field entries.
+    let mut slots: JoinSet<(Slot, NaiveDate, Result<bool, CrawlerError>)> = JoinSet::new();
+    let mut active: Vec<Slot> = Vec::new();
 
     let mut interval = tokio::time::interval(Duration::from_secs(SCHEDULER_TICK_SECONDS));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -98,6 +90,7 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
         tokio::select! {
             _ = cancel.cancelled() => {
                 state.readiness.shutting_down.store(true, Ordering::Release);
+                while slots.join_next().await.is_some() {}
                 tracing::info!("crawler scheduler berhenti dengan rapi");
                 break;
             }
@@ -125,18 +118,40 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                     }
                 }
 
-                for (slot, done) in Slot::ALL.into_iter().zip(finished.iter_mut()) {
-                    let Some(day) = slot.due(Utc::now()).filter(|day| *done != Some(*day)) else {
+                while let Some(ended) = slots.try_join_next() {
+                    match ended {
+                        Ok((slot, day, result)) => {
+                            active.retain(|s| *s != slot);
+                            match result {
+                                Ok(true) => {
+                                    state.control.set_slot(slot.name(), day.to_string());
+                                    for (s, done) in Slot::ALL.into_iter().zip(finished.iter_mut()) {
+                                        if s == slot {
+                                            *done = Some(day);
+                                        }
+                                    }
+                                }
+                                Ok(false) => {}
+                                Err(e) => tracing::warn!(error = %e, slot = slot.name(), "crawl terjadwal gagal"),
+                            }
+                        }
+                        Err(e) => {
+                            tracing::error!(error = %e, "slot berhenti tak terduga");
+                            // Which slot it was is unknown; the host locks keep a slot that still runs from doubling.
+                            active.clear();
+                        }
+                    }
+                }
+                for (slot, done) in Slot::ALL.into_iter().zip(finished) {
+                    let Some(day) = slot.due(Utc::now()).filter(|day| done != Some(*day)) else {
                         continue;
                     };
-                    match run_slot(&state, slot, day, &cancel).await {
-                        Ok(true) => {
-                            state.control.set_slot(slot.name(), day.to_string());
-                            *done = Some(day);
-                        }
-                        Ok(false) => tracing::info!(slot = slot.name(), "slot sedang dijalankan instans lain"),
-                        Err(e) => tracing::warn!(error = %e, slot = slot.name(), "crawl terjadwal gagal"),
+                    if active.contains(&slot) {
+                        continue;
                     }
+                    active.push(slot);
+                    let (state, cancel) = (state.clone(), cancel.clone());
+                    slots.spawn(async move { (slot, day, run_slot(&state, slot, &cancel).await) });
                 }
             }
         }

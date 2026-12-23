@@ -1,8 +1,9 @@
-//! Fault-isolated multi-source crawl orchestrator with canonical PG advisory lock,
+//! Fault-isolated multi-source crawl orchestrator: one worker per target host (see `host_worker`), PG host locks,
 //! SHA-256 and row-level deduplication (`public.crawl_data_keys`), resumable backfills,
 //! Zone 1 ZSTD Parquet writes, `public.crawl_runs` upsert, and best-effort `ml-worker:8092/run` trigger.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
@@ -13,15 +14,19 @@ use crawler_core::domain::{
 use crawler_core::incremental::{CrawlChunk, DedupSummary, RowKey, dedup_points, rolling_window};
 use crawler_core::schema::compute_captures_sha256;
 use pg_shared::{
-    CrawlDetails, CrawlRunUpsert, DatasetScope, commit_run_with_keys, finish_backfill_chunk, finished_backfill_chunks,
-    has_duplicate_source_sha, load_data_keys, try_lock_crawler_job, upsert_crawl_run,
+    CrawlDetails, CrawlRunUpsert, DatasetScope, HostLocks, commit_run_with_keys, finish_backfill_chunk,
+    finished_backfill_chunks, has_duplicate_source_sha, load_data_keys, scheduled_pieces, try_lock_crawler_job,
+    upsert_crawl_run,
 };
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::{DEFAULT_ACTIVE_SOURCES, create_adapter, first_published_day};
 use crate::config::CrawlerConfig;
+use crate::host_worker::{CrawlLimits, HostEvent, HostReport, HostRun, PlannedChunk, host_of, piece_key};
 use crate::polite_http::{PoliteHttpClient, PoliteHttpConfig};
 use crate::publish::{publish_indicators, publish_points, publish_regional_prices, unmapped_of};
 use crate::storage::Zone1ParquetWriter;
@@ -109,8 +114,10 @@ pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> Str
 const ALLOW_REVISION: bool = true;
 /// Longest wait for another run that is storing the same dataset.
 const WRITE_LOCK_WAIT: Duration = Duration::from_secs(120);
-/// Pieces of one source in a row that may fail before the rest is left for the next run.
-const MAX_FAILED_CHUNKS: usize = 2;
+/// Messages of the workers waiting for the coordinator; a full queue makes the workers wait.
+const EVENT_QUEUE: usize = 32;
+/// End of the run id of a piece whose host was busy. It matches no piece, so the piece stays due.
+const HOST_BUSY: &str = "host-sibuk";
 
 /// Operator-facing run message: counts plus the first concrete failure reason.
 fn build_run_message(outcome: &FetchOutcome, dedup: DedupSummary) -> String {
@@ -152,22 +159,30 @@ pub struct CrawlOrchestrator {
     writer: Zone1ParquetWriter,
     pool: Option<PgPool>,
     force: bool,
+    pub(crate) limits: CrawlLimits,
 }
 
-/// One piece of the plan of a run.
-struct PlannedChunk {
-    adapter: usize,
-    dataset: DatasetDefinition,
-    /// `None` for the only piece of a daily run, which keeps the plain run id.
-    chunk: Option<CrawlChunk>,
+/// Result of one run.
+#[derive(Debug, Default)]
+pub struct RunReport {
+    pub summaries: Vec<RunSummary>,
+    /// Hosts that were not (completely) crawled because another run had them; their pieces are still due.
+    pub postponed_hosts: Vec<String>,
+}
+
+/// History asked of a backfill.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RunRange {
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
 }
 
 /// What a run is, shared by all its pieces.
 #[derive(Clone, Copy)]
-struct RunContext {
+pub(crate) struct RunContext {
     started_at: DateTime<Utc>,
     crawl_day: NaiveDate,
-    trigger: TriggerType,
+    pub(crate) trigger: TriggerType,
 }
 
 impl RunContext {
@@ -175,21 +190,18 @@ impl RunContext {
         self.crawl_day.format("%Y-%m-%d").to_string()
     }
 
-    fn is_backfill(&self) -> bool {
+    pub(crate) fn is_backfill(&self) -> bool {
         matches!(self.trigger, TriggerType::Backfill)
     }
 
     fn run_id(&self, src: &str, dataset: &str, chunk: Option<&CrawlChunk>) -> String {
-        let base = format!(
-            "{}T{}:{src}:{dataset}:{}",
+        format!(
+            "{}T{}:{}",
             self.crawl_date(),
-            self.started_at.format("%H%M%S"),
-            self.trigger.as_str()
-        );
-        match chunk {
-            Some(c) => format!("{base}:{}", c.id_suffix()),
-            None => base,
-        }
+            // Milliseconds: a run may wait for a host, so two runs of one source can start within a second.
+            self.started_at.format("%H%M%S%3f"),
+            piece_key(src, dataset, self.trigger, chunk)
+        )
     }
 
     /// A run that stored nothing yet, to be filled in.
@@ -240,7 +252,20 @@ const FORCED_IDENTICAL: &str = "dipaksa ulang: data sumber identik dengan yang s
 
 impl CrawlOrchestrator {
     pub fn new(cfg: CrawlerConfig, writer: Zone1ParquetWriter, pool: Option<PgPool>) -> Self {
-        Self { cfg, writer, pool, force: false }
+        let limits = CrawlLimits::new(cfg.max_workers, cfg.db_max_connections);
+        Self { cfg, writer, pool, force: false, limits }
+    }
+
+    /// Longest wait for a host that another run is crawling.
+    #[must_use]
+    pub fn with_host_wait(mut self, wait: Duration) -> Self {
+        self.limits.host_wait = wait;
+        self
+    }
+
+    /// Wait for the workers of every clone of this orchestrator to end, at most `limit`; `false` when some still run.
+    pub async fn wait_idle(&self, limit: Duration) -> bool {
+        self.limits.wait_idle(limit).await
     }
 
     /// Store every dataset as a new `FRESH` run even when its source payload is unchanged.
@@ -260,10 +285,7 @@ impl CrawlOrchestrator {
         end_date: Option<NaiveDate>,
         cancel: CancellationToken,
         on_progress: Option<&ProgressFn<'_>>,
-    ) -> Result<Vec<RunSummary>, CrawlerError> {
-        let now_utc = Utc::now();
-        let ctx = RunContext { started_at: now_utc, crawl_day: wib_date(now_utc), trigger };
-
+    ) -> Result<RunReport, CrawlerError> {
         let selected: Vec<String> = if sources.is_empty() {
             DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect()
         } else {
@@ -274,25 +296,79 @@ impl CrawlOrchestrator {
                 .filter(|s| !s.is_empty() && seen.insert(s.clone()))
                 .collect()
         };
+        // One adapter per source for the whole run, so its datasets share what they have already read.
+        let adapters = selected
+            .iter()
+            .map(|src| create_adapter(src, &self.cfg, regions.clone()).map(Arc::from))
+            .collect::<Result<Vec<Arc<dyn SourceAdapter>>, _>>()?;
+        self.run_adapters(adapters, trigger, RunRange { from: start_date, to: end_date }, cancel, on_progress).await
+    }
 
-        // Optional PG advisory lock per run trigger (non-blocking).
-        let mut _lock_tx = if let Some(pool) = &self.pool {
-            let mut tx = pool
-                .begin()
-                .await
-                .map_err(|e| CrawlerError::HttpFetch(format!("begin lock tx gagal: {e}")))?;
-            let acquired = try_lock_crawler_job(&mut tx, trigger.as_str())
-                .await
-                .map_err(|e| CrawlerError::HttpFetch(format!("lock crawler gagal: {e}")))?;
-            if !acquired {
-                return Err(CrawlerError::HttpFetch(
-                    "kunci crawler sedang dipakai proses lain".into(),
-                ));
+    /// Pieces of `adapters`, in the order they are crawled within a host.
+    fn plan(&self, adapters: &[Arc<dyn SourceAdapter>], ctx: RunContext, range: RunRange) -> Vec<PlannedChunk> {
+        let mut plan = Vec::new();
+        for adapter in adapters {
+            let mut chunks = Vec::new();
+            for dataset in adapter.list_datasets() {
+                let pieces: Vec<Option<CrawlChunk>> = if ctx.is_backfill() {
+                    let start = range
+                        .from
+                        .or_else(|| first_published_day(adapter.source_code()))
+                        .unwrap_or_else(|| ctx.crawl_day - chrono::Duration::days(30));
+                    let end = range.to.unwrap_or(ctx.crawl_day).min(ctx.crawl_day);
+                    adapter.backfill_chunks(&dataset, start, end).into_iter().map(Some).collect()
+                } else {
+                    let daily = adapter.daily_chunks(&dataset, ctx.crawl_day);
+                    let single = daily.len() == 1;
+                    daily.into_iter().map(|c| (!single).then_some(c)).collect()
+                };
+                chunks.extend(pieces.into_iter().map(|chunk| PlannedChunk {
+                    index: 0,
+                    adapter: adapter.clone(),
+                    dataset: dataset.clone(),
+                    chunk,
+                }));
             }
-            Some(tx)
-        } else {
-            None
-        };
+            if chunks.iter().all(|c| c.chunk.as_ref().is_some_and(|c| c.part.is_empty())) {
+                // Newest months of every dataset first, so datasets that share answers follow each other.
+                chunks.sort_by_key(|c| std::cmp::Reverse(c.chunk.as_ref().map(|c| c.end)));
+            }
+            plan.extend(chunks);
+        }
+        plan
+    }
+
+    /// Crawl `adapters`: one worker per host, at most `CRAWLER_MAX_WORKERS` at once in this process.
+    pub async fn run_adapters(
+        &self,
+        adapters: Vec<Arc<dyn SourceAdapter>>,
+        trigger: TriggerType,
+        range: RunRange,
+        cancel: CancellationToken,
+        on_progress: Option<&ProgressFn<'_>>,
+    ) -> Result<RunReport, CrawlerError> {
+        let now_utc = Utc::now();
+        let ctx = RunContext { started_at: now_utc, crawl_day: wib_date(now_utc), trigger };
+
+        let mut plan: VecDeque<PlannedChunk> = self.plan(&adapters, ctx, range).into();
+        let done = self.finished_pieces(ctx, &plan).await?;
+        plan.retain(|p| !done.contains(&p.key(trigger)));
+        let total = plan.len();
+        let mut hosts: Vec<(String, Vec<PlannedChunk>)> = Vec::new();
+        for (index, mut piece) in plan.into_iter().enumerate() {
+            piece.index = index;
+            let host = host_of(&piece.adapter.target_url(&piece.dataset)).ok_or_else(|| {
+                let (src, ds) = (piece.adapter.source_code(), &piece.dataset.name);
+                CrawlerError::Config(format!("alamat sumber {src}/{ds} tidak punya host"))
+            })?;
+            match hosts.iter_mut().find(|(h, _)| *h == host) {
+                Some((_, pieces)) => pieces.push(piece),
+                None => hosts.push((host, vec![piece])),
+            }
+        }
+        if hosts.is_empty() {
+            return Ok(RunReport::default());
+        }
 
         let http_cfg = PoliteHttpConfig {
             bearer_tokens: self.cfg.bearer_tokens(),
@@ -304,92 +380,134 @@ impl CrawlOrchestrator {
             )
         };
         let client = PoliteHttpClient::new(http_cfg, cancel.clone())?;
+        let locks = match &self.pool {
+            // The host locks keep one connection for the whole run, so storing needs a second one.
+            Some(pool) if pool.options().get_max_connections() < 2 => {
+                return Err(CrawlerError::Config("CRAWLER_DB_MAX_CONNS minimal 2: satu untuk kunci host, satu untuk menyimpan".into()));
+            }
+            Some(pool) => Some(Arc::new(HostLocks::open(pool).await.map_err(|e| CrawlerError::Config(e.to_string()))?)),
+            None => None,
+        };
+        tracing::info!(pemicu = trigger.as_str(), host = hosts.len(), potongan = total, "crawl per host dimulai");
 
-        // One adapter per source for the whole run, so its datasets share what they have already read.
-        let mut adapters: Vec<Box<dyn SourceAdapter>> = Vec::with_capacity(selected.len());
-        let mut plan = Vec::new();
-        for src in &selected {
-            let adapter = create_adapter(src, &self.cfg, regions.clone())?;
-            let mut chunks = Vec::new();
-            for dataset in adapter.list_datasets() {
-                let index = adapters.len();
-                if ctx.is_backfill() {
-                    let start = start_date
-                        .or_else(|| first_published_day(src))
-                        .unwrap_or_else(|| ctx.crawl_day - chrono::Duration::days(30));
-                    let end = end_date.unwrap_or(ctx.crawl_day).min(ctx.crawl_day);
-                    let done = self.finished_chunks(src, &dataset.name).await?;
-                    chunks.extend(
-                        adapter
-                            .backfill_chunks(&dataset, start, end)
-                            .into_iter()
-                            .filter(|c| !done.contains(&c.id_suffix()))
-                            .map(|c| PlannedChunk { adapter: index, dataset: dataset.clone(), chunk: Some(c) }),
-                    );
-                } else {
-                    let daily = adapter.daily_chunks(&dataset, ctx.crawl_day);
-                    let single = daily.len() == 1;
-                    chunks.extend(daily.into_iter().map(|c| PlannedChunk {
-                        adapter: index,
-                        dataset: dataset.clone(),
-                        chunk: (!single).then_some(c),
-                    }));
-                }
-            }
-            if chunks.iter().all(|c| c.chunk.as_ref().is_some_and(|c| c.part.is_empty())) {
-                // Newest months of every dataset first, so datasets that share answers follow each other.
-                chunks.sort_by_key(|c| std::cmp::Reverse(c.chunk.as_ref().map(|c| c.end)));
-            }
-            plan.extend(chunks);
-            adapters.push(adapter);
+        let (events, mut inbox) = mpsc::channel(EVENT_QUEUE);
+        let run = HostRun { ctx, client, locks: locks.clone(), cancel, events };
+        let mut workers = JoinSet::new();
+        let mut host_of_task = HashMap::new();
+        for (host, pieces) in hosts {
+            let task = workers.spawn(self.clone().crawl_host(run.clone(), host.clone(), pieces));
+            host_of_task.insert(task.id(), host);
         }
+        drop(run);
 
-        let total = plan.len();
-        let mut summaries = Vec::with_capacity(total);
-        let mut failed_in_a_row: HashMap<usize, usize> = HashMap::new();
-        let mut blocked: BTreeSet<(usize, String)> = BTreeSet::new();
-        for (idx, planned) in plan.into_iter().enumerate() {
-            if cancel.is_cancelled() {
-                break;
-            }
-            let adapter = adapters[planned.adapter].as_ref();
-            let (src, ds) = (adapter.source_code(), &planned.dataset);
-            let given_up = failed_in_a_row.get(&planned.adapter).is_some_and(|n| *n >= MAX_FAILED_CHUNKS);
-            if planned.chunk.is_some() && (given_up || blocked.contains(&(planned.adapter, ds.name.clone()))) {
-                continue;
-            }
+        let mut done = 0;
+        let mut finished: Vec<(usize, RunSummary)> = Vec::with_capacity(total);
+        let mut current: HashMap<String, PlannedChunk> = HashMap::new();
+        let mut postponed_hosts = Vec::new();
+        let report = |done: usize, src: &str, ds: &str, summary: Option<&RunSummary>| {
             if let Some(cb) = on_progress {
-                cb(src, &ds.name, idx, total, None);
+                cb(src, ds, done, total, summary);
             }
-            let (summary, complete) = self.run_one_dataset(adapter, ds, &client, ctx, planned.chunk.as_ref()).await;
-            if cancel.is_cancelled() && summary.status == SourceStatus::Error {
-                break;
+        };
+        loop {
+            // The inbox goes first, so everything a worker said is known before its end is handled.
+            tokio::select! {
+                biased;
+                Some(event) = inbox.recv() => match event {
+                    HostEvent::Started { host, piece } => {
+                        report(done, piece.adapter.source_code(), &piece.dataset.name, None);
+                        current.insert(host, piece);
+                    }
+                    HostEvent::Finished { host, index, summary } => {
+                        done += 1;
+                        current.remove(&host);
+                        report(done, &summary.source_code, &summary.dataset_name, Some(&summary));
+                        finished.push((index, summary));
+                    }
+                    HostEvent::Dropped(n) => done += n,
+                },
+                Some(ended) = workers.join_next_with_id() => match ended {
+                    Ok((_, HostReport { postponed: None, .. })) => {}
+                    Ok((_, HostReport { host, postponed: Some((reason, pieces)) })) => {
+                        tracing::warn!(host, reason, sisa = pieces.len(), "host ditunda");
+                        for summary in self.record_postponed(ctx, &reason, &pieces).await {
+                            report(done, &summary.source_code, &summary.dataset_name, Some(&summary));
+                            finished.push((total, summary));
+                        }
+                        postponed_hosts.push(host);
+                    }
+                    Err(e) => {
+                        let host = host_of_task.get(&e.id()).cloned().unwrap_or_default();
+                        tracing::error!(host, error = %e, "worker host berhenti tak terduga; host lain tetap jalan");
+                        metrics::counter!("crawler_worker_panics_total", "host" => host.clone()).increment(1);
+                        if let Some(piece) = current.remove(&host) {
+                            let (src, ds) = (piece.adapter.source_code(), &piece.dataset.name);
+                            let run_id = ctx.run_id(src, ds, piece.chunk.as_ref());
+                            let message = format!("worker host {host} berhenti tak terduga saat memproses potongan ini");
+                            let summary = ctx.summary(&run_id, src, ds, SourceStatus::Error, message);
+                            self.record_pg(&summary, ctx, StoredObject::default(), "", CrawlDetails::default()).await;
+                            done += 1;
+                            report(done, src, ds, Some(&summary));
+                            finished.push((piece.index, summary));
+                        }
+                        if let Some(locks) = &locks
+                            && let Err(e) = locks.unlock(&host).await
+                        {
+                            tracing::warn!(host, error = %e, "kunci host tidak dilepas; dilepas saat run berakhir");
+                        }
+                    }
+                },
+                else => break,
             }
-            match summary.status {
-                SourceStatus::Error => *failed_in_a_row.entry(planned.adapter).or_default() += 1,
-                SourceStatus::Skipped => {
-                    blocked.insert((planned.adapter, ds.name.clone()));
-                }
-                _ => {
-                    failed_in_a_row.remove(&planned.adapter);
-                }
-            }
-            if let (true, true, Some(chunk)) = (ctx.is_backfill(), complete, &planned.chunk) {
-                self.remember_chunk(src, &ds.name, chunk, &summary.run_id).await;
-            }
-            if let Some(cb) = on_progress {
-                cb(src, &ds.name, idx + 1, total, Some(&summary));
-            }
-            summaries.push(summary);
         }
-
-        if let Some(tx) = _lock_tx.take()
-            && let Err(e) = tx.commit().await
-        {
-            tracing::warn!(error = %e, "gagal commit lock tx crawler");
+        if let Some(locks) = locks.and_then(Arc::into_inner) {
+            locks.close().await;
         }
+        finished.sort_by_key(|(index, _)| *index);
+        Ok(RunReport { summaries: finished.into_iter().map(|(_, s)| s).collect(), postponed_hosts })
+    }
 
-        Ok(summaries)
+    /// Record why the datasets of a busy host were not crawled, once per dataset and day.
+    async fn record_postponed(&self, ctx: RunContext, reason: &str, pieces: &[PlannedChunk]) -> Vec<RunSummary> {
+        let datasets: BTreeSet<(&str, &str)> =
+            pieces.iter().map(|p| (p.adapter.source_code(), p.dataset.name.as_str())).collect();
+        let mut out = Vec::with_capacity(datasets.len());
+        for (src, ds) in datasets {
+            let run_id = format!("{}:{}:{HOST_BUSY}", ctx.crawl_date(), piece_key(src, ds, ctx.trigger, None));
+            let message = format!("DILEWATI: {reason}; dicoba lagi pada run berikutnya");
+            let summary = ctx.summary(&run_id, src, ds, SourceStatus::Skipped, message);
+            self.record_pg(&summary, ctx, StoredObject::default(), "", CrawlDetails::default()).await;
+            out.push(summary);
+        }
+        out
+    }
+
+    /// Keys of those `pieces` that need no crawl: complete backfill pieces, or pieces with a scheduled run today.
+    pub(crate) async fn finished_pieces(
+        &self,
+        ctx: RunContext,
+        pieces: &VecDeque<PlannedChunk>,
+    ) -> Result<BTreeSet<String>, CrawlerError> {
+        let datasets: BTreeSet<(&str, &str)> =
+            pieces.iter().map(|p| (p.adapter.source_code(), p.dataset.name.as_str())).collect();
+        match (ctx.trigger, &self.pool) {
+            (TriggerType::Backfill, _) => {
+                let mut out = BTreeSet::new();
+                for (src, ds) in datasets {
+                    let base = piece_key(src, ds, ctx.trigger, None);
+                    out.extend(self.finished_chunks(src, ds).await?.into_iter().map(|c| format!("{base}:{c}")));
+                }
+                Ok(out)
+            }
+            (TriggerType::Scheduled, Some(pool)) => {
+                let sources: BTreeSet<String> = datasets.iter().map(|(src, _)| (*src).to_string()).collect();
+                scheduled_pieces(pool, &sources.into_iter().collect::<Vec<_>>(), ctx.crawl_day)
+                    .await
+                    .map(|keys| keys.into_iter().collect())
+                    .map_err(|e| CrawlerError::Config(e.to_string()))
+            }
+            _ => Ok(BTreeSet::new()),
+        }
     }
 
     /// Backfill pieces that are already complete; none when forced, so everything is fetched again.
@@ -404,7 +522,7 @@ impl CrawlOrchestrator {
             .map_err(|e| CrawlerError::Config(e.to_string()))
     }
 
-    async fn remember_chunk(&self, src: &str, dataset: &str, chunk: &CrawlChunk, run_id: &str) {
+    pub(crate) async fn remember_chunk(&self, src: &str, dataset: &str, chunk: &CrawlChunk, run_id: &str) {
         let Some(pool) = &self.pool else {
             return;
         };
@@ -415,32 +533,46 @@ impl CrawlOrchestrator {
         }
     }
 
-    /// Fetch, compare and store one dataset (or one piece of it). The flag tells whether nothing is missing.
-    async fn run_one_dataset(
-        &self,
+    pub(crate) async fn fetch_piece(
         adapter: &dyn SourceAdapter,
         ds: &DatasetDefinition,
         client: &dyn HttpTransport,
         ctx: RunContext,
         chunk: Option<&CrawlChunk>,
-    ) -> (RunSummary, bool) {
-        let src = adapter.source_code();
-        let run_id = ctx.run_id(src, &ds.name, chunk);
-        let fetched = match chunk {
+    ) -> Result<FetchOutcome, CrawlerError> {
+        let outcomes = match chunk {
             Some(chunk) if ctx.is_backfill() => adapter.fetch_backfill_chunk(ds, client, chunk).await,
             Some(chunk) => adapter.fetch_daily_chunk(ds, client, ctx.crawl_day, chunk).await,
             None => adapter.fetch_daily(ds, client, ctx.crawl_day).await,
-        };
+        }?;
         let mut merged = FetchOutcome::default();
-        match fetched {
-            Ok(outcomes) => outcomes.into_iter().for_each(|o| merged.merge(o)),
+        outcomes.into_iter().for_each(|o| merged.merge(o));
+        Ok(merged)
+    }
+
+    /// Compare and store what was read of one dataset (or one piece of it). The flag tells whether nothing is missing.
+    ///
+    /// Holds a storing permit throughout: it uses at most one connection at a time, so the permits bound the pool.
+    pub(crate) async fn persist_piece(
+        &self,
+        src: &str,
+        ds: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        ctx: RunContext,
+        chunk: Option<&CrawlChunk>,
+        fetched: Result<FetchOutcome, CrawlerError>,
+    ) -> (RunSummary, bool) {
+        let _permit = self.limits.persists.acquire().await.ok();
+        let run_id = ctx.run_id(src, &ds.name, chunk);
+        let mut merged = match fetched {
+            Ok(outcome) => outcome,
             Err(e) => {
                 let message = client.redact_secrets(&e.to_string());
                 let summary = ctx.summary(&run_id, src, &ds.name, SourceStatus::Error, message);
                 self.record_pg(&summary, ctx, StoredObject::default(), "", CrawlDetails::default()).await;
                 return (summary, false);
             }
-        }
+        };
         if let Some(reason) = merged.skipped_reason.clone() {
             let message = client.redact_secrets(&reason);
             let details = CrawlDetails {
@@ -807,6 +939,9 @@ mod tests {
         fn expected_series(&self, _: &DatasetDefinition) -> Vec<crawler_core::domain::TimeSeriesSpec> {
             Vec::new()
         }
+        fn target_url(&self, _: &DatasetDefinition) -> String {
+            "https://uji/".into()
+        }
         async fn fetch_daily(
             &self,
             ds: &DatasetDefinition,
@@ -853,6 +988,13 @@ mod tests {
         }
     }
 
+    impl CrawlOrchestrator {
+        async fn run_one_dataset(&self, source: &DailyPrices, ds: &DatasetDefinition, ctx: RunContext) -> (RunSummary, bool) {
+            let fetched = Self::fetch_piece(source, ds, &NoHttp, ctx, None).await;
+            self.persist_piece(source.source, ds, &NoHttp, ctx, None, fetched).await
+        }
+    }
+
     /// Overlapping daily runs, a revision, a forced run and two runs at once, against PostgreSQL and Parquet files.
     /// Skipped unless `TEST_DATABASE_URL` is set.
     #[tokio::test]
@@ -879,30 +1021,30 @@ mod tests {
         };
         let at = |day, second| ctx(day, second).ok_or("tanggal uji");
 
-        let (first, complete) = orch.run_one_dataset(&source, &ds, &NoHttp, at(21, 1)?, None).await;
+        let (first, complete) = orch.run_one_dataset(&source, &ds, at(21, 1)?).await;
         assert_eq!((first.status, first.new_count, first.duplicate_count), (SourceStatus::Fresh, 16, 0), "{}", first.message);
         assert!(complete && first.has_new_data());
 
-        let (second, _) = orch.run_one_dataset(&source, &ds, &NoHttp, at(22, 2)?, None).await;
+        let (second, _) = orch.run_one_dataset(&source, &ds, at(22, 2)?).await;
         assert_eq!((second.status, second.new_count, second.duplicate_count), (SourceStatus::Fresh, 2, 14));
 
-        let (third, _) = orch.run_one_dataset(&source, &ds, &NoHttp, at(22, 3)?, None).await;
+        let (third, _) = orch.run_one_dataset(&source, &ds, at(22, 3)?).await;
         assert_eq!((third.status, third.new_count, third.duplicate_count), (SourceStatus::SkippedDuplicate, 0, 16));
         assert_eq!(third.last_available_date, NaiveDate::from_ymd_opt(2026, 12, 22));
         assert_eq!(select_ml_trigger(std::slice::from_ref(&third)), None, "tanpa baris baru ML tidak dipicu");
 
         // The source corrects one day: only that day is written again, under the key it already has.
         source.price = |day| if NaiveDate::from_ymd_opt(2026, 12, 20) == Some(day) { 11_000.0 } else { 10_000.0 };
-        let (revised, _) = orch.run_one_dataset(&source, &ds, &NoHttp, at(22, 4)?, None).await;
+        let (revised, _) = orch.run_one_dataset(&source, &ds, at(22, 4)?).await;
         assert_eq!((revised.new_count, revised.duplicate_count), (2, 14));
 
-        let (rewritten, _) = forced.run_one_dataset(&source, &ds, &NoHttp, at(22, 5)?, None).await;
+        let (rewritten, _) = forced.run_one_dataset(&source, &ds, at(22, 5)?).await;
         assert_eq!((rewritten.new_count, rewritten.has_new_data()), (16, false), "paksa menulis semua, bukan data baru");
 
         // Two instances at the same moment: the rows of the new day are stored by exactly one of them.
         let (a, b) = tokio::join!(
-            orch.run_one_dataset(&source, &ds, &NoHttp, at(23, 6)?, None),
-            orch.run_one_dataset(&source, &ds, &NoHttp, at(23, 7)?, None),
+            orch.run_one_dataset(&source, &ds, at(23, 6)?),
+            orch.run_one_dataset(&source, &ds, at(23, 7)?),
         );
         assert_eq!(a.0.new_count + b.0.new_count, 2, "{} / {}", a.0.message, b.0.message);
 
@@ -925,11 +1067,9 @@ mod tests {
         assert!(orch.finished_chunks(SOURCE, &ds.name).await?.contains(&chunk.id_suffix()));
         assert!(forced.finished_chunks(SOURCE, &ds.name).await?.is_empty());
 
-        // The slot check sees the scheduled runs of the day.
-        let sources = [SOURCE.to_string(), "UJI_BELUM".to_string()];
-        let missing =
-            pg_shared::sources_without_scheduled_run(&pool, &sources, at(22, 0)?.crawl_day).await?;
-        assert_eq!(missing, ["UJI_BELUM"]);
+        // The slot check sees the scheduled runs of the day, piece by piece.
+        let done = scheduled_pieces(&pool, &[SOURCE.to_string()], at(22, 0)?.crawl_day).await?;
+        assert_eq!(done, [format!("{SOURCE}:uji_dedup:JADWAL")]);
 
         for table in ["crawl_runs", "crawl_data_keys", "crawl_backfill_checkpoint"] {
             sqlx::query(&format!("DELETE FROM public.{table} WHERE sumber = $1")).bind(SOURCE).execute(&pool).await?;

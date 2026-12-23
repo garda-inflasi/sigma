@@ -29,6 +29,7 @@ pub mod ops_ingestion_medallion;
 pub mod ops_secondary;
 pub mod ml_terbit_ops;
 pub mod pemerataan_ops;
+pub mod perkiraan_ops;
 pub mod prediksi_ops;
 mod rujukan;
 pub mod rute_ops;

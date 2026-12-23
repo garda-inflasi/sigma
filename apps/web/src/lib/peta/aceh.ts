@@ -88,11 +88,13 @@ export const TILE_PETA = {
 
 export const URL_GEOJSON_ACEH = "/geojson/aceh-kabupaten.geojson";
 
-/** Label, arti dalam bahasa sehari-hari, dan warna tiap status harga wilayah. */
-export const META_STATUS: Record<
+export type MetaStatus = Record<
   StatusWilayah,
   { label: string; arti: string; warna: string; urutan: number }
-> = {
+>;
+
+/** Label, arti dalam bahasa sehari-hari, dan warna tiap status harga wilayah. */
+export const META_STATUS: MetaStatus = {
   defisit: {
     label: "Defisit",
     arti: "Harga naik tajam karena pasokan kurang. Perlu tindakan segera.",
@@ -122,6 +124,38 @@ export const META_STATUS: Record<
     arti: "Neraca pasokan wilayah ini belum terisi, jadi statusnya belum diketahui.",
     warna: "#94a3b8",
     urutan: 4,
+  },
+};
+
+/**
+ * Lapisan prediksi model: kelas dan warna sama, tetapi labelnya hanya bicara harga. Prediksi harga tidak
+ * membuktikan pasokan berlebih atau kurang.
+ */
+export const META_PREDIKSI: MetaStatus = {
+  defisit: {
+    ...META_STATUS.defisit,
+    label: "Naik tajam",
+    arti: "Ada komoditas yang diprediksi naik lebih dari 10%.",
+  },
+  waspada: {
+    ...META_STATUS.waspada,
+    label: "Naik",
+    arti: "Ada komoditas yang diprediksi naik lebih dari 5%.",
+  },
+  normal: {
+    ...META_STATUS.normal,
+    label: "Stabil",
+    arti: "Perubahan terbesar yang diprediksi antara −6% dan +5%.",
+  },
+  surplus: {
+    ...META_STATUS.surplus,
+    label: "Turun",
+    arti: "Ada komoditas yang diprediksi turun lebih dari 6%.",
+  },
+  tanpa_data: {
+    ...META_STATUS.tanpa_data,
+    label: "Belum ada prediksi",
+    arti: "Model belum menerbitkan prediksi untuk wilayah ini.",
   },
 };
 

@@ -57,6 +57,7 @@ import { FoodBalance } from "./food-balance";
 import { InflationHero } from "./inflation-hero";
 import { TabMakro } from "./makro-eksekutif";
 import { PanelTekananMl } from "./tekanan-ml";
+import { ApbdPanel, PerkiraanBerasPanel } from "./perkiraan-neraca";
 import { PrioritasPerbaikan } from "./prioritas-perbaikan";
 import { RingkasanDewan } from "./ringkasan-dewan";
 import { formatPersenBertanda } from "@/lib/peta/pemerataan";
@@ -428,7 +429,14 @@ export function ExecutiveDashboard() {
 
       {tab === "daerah" && (
         <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <RingkasanDewan data={data} isLoading={isLoading} awal={kabAwal} />
+          <RingkasanDewan
+            data={data}
+            wilayahMl={
+              kWilayah.jenis === "tampil" ? kWilayah.blok.items : undefined
+            }
+            isLoading={isLoading || lampiran.isLoading}
+            awal={kabAwal}
+          />
         </div>
       )}
 
@@ -480,11 +488,16 @@ export function ExecutiveDashboard() {
                 sumber={data.neraca.sumber}
               />
             ) : (
-              <Kosong
-                judul="Neraca pangan"
-                pesan="Belum ada data neraca pangan."
-                impor="neraca-pangan"
-              />
+              <>
+                {data.perkiraan?.beras && (
+                  <PerkiraanBerasPanel data={data.perkiraan.beras} />
+                )}
+                <Kosong
+                  judul="Neraca pangan resmi"
+                  pesan="Belum ada data neraca pangan. Produksi, kebutuhan, dan stok per komoditas hanya ada di neraca resmi; model prediksi harga tidak menghasilkannya."
+                  impor="neraca-pangan"
+                />
+              </>
             )}
           </div>
           {lihatFiskal && (
@@ -494,11 +507,16 @@ export function ExecutiveDashboard() {
               ) : data.fiskal ? (
                 <FiscalSpace data={data.fiskal} />
               ) : (
-                <Kosong
-                  judul="Ruang fiskal"
-                  pesan="Belum ada data ruang fiskal. Angka resmi masuk lewat impor dari DJPb."
-                  impor="ruang-fiskal"
-                />
+                <>
+                  {data.perkiraan?.apbd && (
+                    <ApbdPanel data={data.perkiraan.apbd} />
+                  )}
+                  <Kosong
+                    judul="Anggaran pengendalian inflasi"
+                    pesan="Belum ada data ruang fiskal per instrumen. Angka resmi masuk lewat impor dari DJPb atau BPKA."
+                    impor="ruang-fiskal"
+                  />
+                </>
               )}
             </div>
           )}

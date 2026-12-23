@@ -98,6 +98,8 @@ export interface SkenarioResponse {
 export interface PemerataanResponse {
   periode: string;
   dibuat_pada: string;
+  /** false = tidak ada neraca pasokan; API lama tidak mengirimnya. */
+  neraca_tersedia?: boolean;
   metode?: Record<string, unknown> | null;
   asumsi?: string[];
   moran_global?: {
@@ -163,9 +165,15 @@ const pilih = <T extends string>(
   cadangan: T,
 ): T => ((daftar as readonly unknown[]).includes(v) ? (v as T) : cadangan);
 
-/** Status neraca tak dikenal dianggap seimbang: tidak pernah tampil sebagai surplus/defisit palsu. */
-export const toStatusNeraca = (v: unknown): StatusNeracaDaerah =>
-  pilih(STATUS_NERACA, v, "SEIMBANG");
+/**
+ * Status neraca tak dikenal dianggap seimbang: tidak pernah tampil sebagai surplus/defisit palsu. Tanpa neraca
+ * (`tersedia` false) API mengirim SEIMBANG untuk semua daerah; itu bukan hasil ukur, jadi menjadi TANPA_DATA.
+ */
+export const toStatusNeraca = (
+  v: unknown,
+  tersedia: boolean = true,
+): StatusNeracaDaerah =>
+  tersedia ? pilih(STATUS_NERACA, v, "SEIMBANG") : "TANPA_DATA";
 export const toKategoriSpasial = (v: unknown): KategoriSpasial =>
   pilih(KATEGORI, v, "NETRAL");
 
@@ -244,6 +252,7 @@ export function toAnalisisPemerataan(
   r: PemerataanResponse,
 ): AnalisisPemerataan {
   const moran = r.moran_global;
+  const adaNeraca = r.neraca_tersedia !== false;
   return {
     periode: teks(r.periode),
     dibuatPada: teks(r.dibuat_pada),
@@ -271,7 +280,7 @@ export function toAnalisisPemerataan(
       moranILokal: angka(w.moran_i_lokal),
       kategori: toKategoriSpasial(w.kategori),
       skorRambatan: angka(w.skor_rambatan),
-      statusNeraca: toStatusNeraca(w.status_neraca),
+      statusNeraca: toStatusNeraca(w.status_neraca, adaNeraca),
       surplusDefisitTon: angka(w.surplus_defisit_ton),
       komoditasPemicu: daftarTeks(w.komoditas_pemicu),
       penyebab: (w.penyebab ?? []).map((p) => ({
@@ -285,7 +294,7 @@ export function toAnalisisPemerataan(
         jenis: t.jenis === "LAUT" ? "LAUT" : "DARAT",
         jamTempuh: angka(t.jam_tempuh),
         bobot: angka(t.bobot),
-        statusNeraca: toStatusNeraca(t.status_neraca),
+        statusNeraca: toStatusNeraca(t.status_neraca, adaNeraca),
       })),
     })),
     aliran: (r.aliran ?? []).map(toAliranPemerataan),

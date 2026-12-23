@@ -4,7 +4,9 @@
  */
 
 import type {
+  ApbdRingkas,
   DaerahEksekutif,
+  PerkiraanBeras,
   PrioritasDaerah,
   RingkasanEksekutif,
   SumberAngka,
@@ -62,6 +64,34 @@ export interface PemerataanRingkasResponse {
   aliran_teratas?: AliranResponse[];
   total_volume_ton: number;
   total_biaya_rp: number;
+  /** false = tidak ada neraca pasokan; API lama tidak mengirimnya. */
+  neraca_tersedia?: boolean;
+}
+
+export interface PerkiraanEksekutifResponse {
+  beras?: {
+    tahun: number;
+    produksi_gkg_ton: number;
+    produksi_beras_ton: number;
+    konsumsi_kg_per_kapita_minggu: number;
+    penduduk: number;
+    tahun_penduduk: number;
+    konsumsi_rumah_tangga_ton: number;
+    rasio: number;
+    faktor_beras: number;
+  } | null;
+  apbd?: {
+    tahun: number;
+    ruang_fiskal_pct: number | null;
+    serapan_belanja_pct: number | null;
+    serapan_sejak: string | null;
+    per_kabupaten: {
+      kode: string;
+      nama: string;
+      ruang_fiskal_pct: number | null;
+      serapan_belanja_pct: number | null;
+    }[];
+  } | null;
 }
 
 /** Field ringkasan dewan pengarah; semuanya aditif dan boleh tidak dikirim. */
@@ -109,6 +139,7 @@ export interface RingkasanEksekutifResponse extends TambahanEksekutifResponse {
   ews: Record<string, number>;
   intervensi: Record<string, { aktif: number; selesai: number }>;
   siklus_dominan: string;
+  perkiraan?: PerkiraanEksekutifResponse | null;
 }
 
 const SUMBER = ["BPS", "BI", "DJPB", "BAPANAS", "DINAS", "BPKA", "DEMO"] as const;
@@ -153,7 +184,10 @@ const teks = (v: unknown): string => (typeof v === "string" ? v : "");
 const daftarTeks = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
-function toPrioritas(p: PrioritasResponse): PrioritasDaerah {
+function toPrioritas(
+  p: PrioritasResponse,
+  adaNeraca: boolean,
+): PrioritasDaerah {
   return {
     prioritas: angka(p.prioritas),
     kabupatenKode: teks(p.kabupaten_kode),
@@ -161,7 +195,7 @@ function toPrioritas(p: PrioritasResponse): PrioritasDaerah {
     komoditasKode: teks(p.komoditas_kode),
     komoditasNama: teks(p.komoditas_nama) || teks(p.komoditas_kode),
     tekananInflasiPct: angka(p.tekanan_inflasi_pct),
-    statusNeraca: toStatusNeraca(p.status_neraca),
+    statusNeraca: toStatusNeraca(p.status_neraca, adaNeraca),
     penyebabUtama: teks(p.penyebab_utama),
     aksiRekomendasi: teks(p.aksi_rekomendasi),
     targetPenurunanInflasiPct: angkaAtauNull(p.target_penurunan_inflasi_pct),
@@ -169,7 +203,7 @@ function toPrioritas(p: PrioritasResponse): PrioritasDaerah {
   };
 }
 
-function toDaerah(d: DaerahResponse): DaerahEksekutif {
+function toDaerah(d: DaerahResponse, adaNeraca: boolean): DaerahEksekutif {
   return {
     kode: teks(d.kabupaten_kode),
     nama: teks(d.kabupaten_nama) || teks(d.kabupaten_kode),
@@ -178,7 +212,7 @@ function toDaerah(d: DaerahResponse): DaerahEksekutif {
     inflasiMtmPct: angkaAtauNull(d.inflasi_mtm_pct),
     inflasiYoyPct: angkaAtauNull(d.inflasi_yoy_pct),
     andilProvinsiPct: angkaAtauNull(d.andil_provinsi_pct),
-    statusNeraca: toStatusNeraca(d.status_neraca),
+    statusNeraca: toStatusNeraca(d.status_neraca, adaNeraca),
     surplusDefisitTon: angka(d.surplus_defisit_ton),
     komoditasPemicu: daftarTeks(d.komoditas_pemicu),
     penyebabRingkas: daftarTeks(d.penyebab_ringkas),
@@ -203,11 +237,13 @@ export function toTambahanEksekutif(
     RingkasanEksekutif,
     "prioritas" | "daerah" | "dampakAgregat" | "pemerataanRingkas"
   > = {};
+  const adaNeraca = r.pemerataan_ringkas?.neraca_tersedia !== false;
   if (Array.isArray(r.prioritas))
     hasil.prioritas = r.prioritas
-      .map(toPrioritas)
+      .map((p) => toPrioritas(p, adaNeraca))
       .sort((a, b) => a.prioritas - b.prioritas);
-  if (Array.isArray(r.daerah)) hasil.daerah = r.daerah.map(toDaerah);
+  if (Array.isArray(r.daerah)) 
+    hasil.daerah = r.daerah.map((d) => toDaerah(d, adaNeraca));
   if (r.dampak_agregat !== undefined)
     hasil.dampakAgregat = r.dampak_agregat && {
       penurunanInflasiKabPp: (
@@ -229,6 +265,35 @@ export function toTambahanEksekutif(
     };
   return hasil;
 }
+
+const toBeras = (
+  b: NonNullable<PerkiraanEksekutifResponse["beras"]>,
+): PerkiraanBeras => ({
+  tahun: b.tahun,
+  produksiGkgTon: b.produksi_gkg_ton,
+  produksiBerasTon: b.produksi_beras_ton,
+  konsumsiKgPerKapitaMinggu: b.konsumsi_kg_per_kapita_minggu,
+  penduduk: b.penduduk,
+  tahunPenduduk: b.tahun_penduduk,
+  konsumsiRumahTanggaTon: b.konsumsi_rumah_tangga_ton,
+  rasio: b.rasio,
+  faktorBeras: b.faktor_beras,
+});
+
+const toApbd = (
+  a: NonNullable<PerkiraanEksekutifResponse["apbd"]>,
+): ApbdRingkas => ({
+  tahun: a.tahun,
+  ruangFiskalPct: a.ruang_fiskal_pct,
+  serapanBelanjaPct: a.serapan_belanja_pct,
+  serapanSejak: a.serapan_sejak && tanggalLokal(a.serapan_sejak),
+  perKabupaten: a.per_kabupaten.map((k) => ({
+    kode: k.kode,
+    nama: k.nama,
+    ruangFiskalPct: k.ruang_fiskal_pct,
+    serapanBelanjaPct: k.serapan_belanja_pct,
+  })),
+});
 
 export function toRingkasanEksekutif(
   r: RingkasanEksekutifResponse,
@@ -288,5 +353,11 @@ export function toRingkasanEksekutif(
     siklusDominan: (SIKLUS as readonly string[]).includes(r.siklus_dominan)
       ? (r.siklus_dominan as Siklus)
       : "normal",
+    ...(r.perkiraan && {
+      perkiraan: {
+        beras: r.perkiraan.beras ? toBeras(r.perkiraan.beras) : null,
+        apbd: r.perkiraan.apbd ? toApbd(r.perkiraan.apbd) : null,
+      },
+    }),
   };
 }

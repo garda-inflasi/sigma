@@ -1,0 +1,88 @@
+"use client";
+
+import type { LapisanPeta } from "@/lib/peta/prediksi";
+import { cn } from "@/lib/utils";
+
+const LABEL: Record<LapisanPeta, string> = {
+  prediksi: "Prediksi harga",
+  neraca: "Neraca pasokan",
+};
+
+/** Memilih data yang mewarnai peta, dan horizonnya bila yang dipilih adalah prediksi. */
+export function PilihLapisan({
+  lapisan,
+  onLapisan,
+  horizon,
+  daftarHorizon,
+  onHorizon,
+  keterangan,
+}: {
+  lapisan: LapisanPeta;
+  onLapisan: (l: LapisanPeta) => void;
+  horizon: number;
+  daftarHorizon: number[];
+  onHorizon: (h: number) => void;
+  keterangan: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <Grup label="Warna peta">
+        {(["prediksi", "neraca"] as const).map((l) => (
+          <Pilihan key={l} aktif={l === lapisan} onClick={() => onLapisan(l)}>
+            {LABEL[l]}
+          </Pilihan>
+        ))}
+      </Grup>
+      {lapisan === "prediksi" && daftarHorizon.length > 0 && (
+        <Grup label="Jangka prediksi">
+          {daftarHorizon.map((h) => (
+            <Pilihan key={h} aktif={h === horizon} onClick={() => onHorizon(h)}>
+              {h} hari
+            </Pilihan>
+          ))}
+        </Grup>
+      )}
+      <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
+        {keterangan}
+      </p>
+    </div>
+  );
+}
+
+function Grup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex shrink-0 rounded-md border border-border bg-secondary/60 p-0.5"
+    >
+      {children}
+    </div>
+  );
+}
+
+function Pilihan({
+  aktif,
+  onClick,
+  children,
+}: {
+  aktif: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={aktif}
+      onClick={onClick}
+      className={cn(
+        "h-7 rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+        aktif
+          ? "bg-card text-foreground shadow-ambient-xs"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}

@@ -16,6 +16,7 @@ import {
   URL_GEOJSON_ACEH,
   teksDeltaWilayah,
   type MarkerWilayah,
+  type MetaStatus,
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
@@ -40,6 +41,8 @@ export interface GangguanPeta {
 
 export interface PropsPetaLeaflet {
   markers: MarkerWilayah[];
+  /** Label dan arti status; bawaannya status neraca pasokan. */
+  metaStatus?: MetaStatus;
   geometri?: GeometriWilayah[];
   titikLain?: TitikPeta[];
   titikCari?: { lat: number; lng: number };
@@ -93,8 +96,8 @@ function elemen<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-function barisStatus(status: StatusWilayah) {
-  const meta = META_STATUS[status];
+function barisStatus(status: StatusWilayah, metaStatus: MetaStatus) {
+  const meta = metaStatus[status];
   const baris = elemen("span", "garda-peta-status");
   const titik = elemen("span", "garda-peta-titik");
   titik.style.backgroundColor = meta.warna;
@@ -103,7 +106,11 @@ function barisStatus(status: StatusWilayah) {
   return baris;
 }
 
-function isiRingkas(nama: string, m?: MarkerWilayah) {
+function isiRingkas(
+  nama: string,
+  m?: MarkerWilayah,
+  metaStatus: MetaStatus = META_STATUS,
+) {
   const kartu = elemen("div", "garda-peta-kartu");
   kartu.append(elemen("p", "garda-peta-judul", nama));
   if (!m) {
@@ -112,7 +119,7 @@ function isiRingkas(nama: string, m?: MarkerWilayah) {
   }
   const baris = elemen("div", "garda-peta-baris");
   baris.append(
-    barisStatus(statusAman(m.status)),
+    barisStatus(statusAman(m.status), metaStatus),
     elemen("span", "garda-peta-angka num", teksDeltaWilayah(m)),
   );
   kartu.append(baris);
@@ -224,6 +231,7 @@ const IKON_CARI = () =>
  */
 export default function PetaLeaflet({
   markers,
+  metaStatus = META_STATUS,
   geometri,
   titikLain,
   titikCari,
@@ -413,7 +421,7 @@ export default function PetaLeaflet({
   const bukaKartu = useCallback(
     (map: L.Map, kode: string, nama: string, latlng: L.LatLngExpression) => {
       const m = markerByKode.get(kode);
-      const kartu = isiRingkas(m?.nama ?? nama, m);
+      const kartu = isiRingkas(m?.nama ?? nama, m, metaStatus);
       const aksi = elemen("div", "garda-peta-aksi-baris");
       aksi.append(
         tombolKartu("Fokus wilayah", !terbaru.current.aksiPopup, () => {
@@ -451,7 +459,7 @@ export default function PetaLeaflet({
         .setContent(kartu)
         .openOn(map);
     },
-    [markerByKode],
+    [markerByKode, metaStatus],
   );
 
   // Poligon kabupaten/kota. `L.geoJSON` membaca [lng, lat] dan mengubahnya menjadi [lat, lng].
@@ -468,6 +476,7 @@ export default function PetaLeaflet({
             isiRingkas(
               markerByKode.get(kode)?.nama ?? nama,
               markerByKode.get(kode),
+              metaStatus,
             ),
           {
             sticky: true,
@@ -501,7 +510,7 @@ export default function PetaLeaflet({
       lapisanRef.current = null;
       lapisan.remove();
     };
-  }, [peta, fitur, gaya, bukaKartu, markerByKode]);
+  }, [peta, fitur, gaya, bukaKartu, markerByKode, metaStatus]);
 
   // Sorotan dan fokus wilayah terpilih dari luar peta (daftar wilayah, tautan ?wilayah=).
   useEffect(() => {
@@ -555,7 +564,7 @@ export default function PetaLeaflet({
               : 100,
       }).addTo(grup);
       pin.getElement()?.setAttribute("data-kode", m.kode);
-      pin.bindTooltip(() => isiRingkas(m.nama, m), {
+      pin.bindTooltip(() => isiRingkas(m.nama, m, metaStatus), {
         direction: "top",
         offset: [0, -8],
         className: "garda-peta-tooltip",
@@ -571,7 +580,7 @@ export default function PetaLeaflet({
     return () => {
       grup.remove();
     };
-  }, [peta, markers, selected, bukaKartu]);
+  }, [peta, markers, selected, bukaKartu, metaStatus]);
 
   // Pasar dan cold storage.
   useEffect(() => {

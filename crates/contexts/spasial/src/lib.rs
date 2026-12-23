@@ -7,6 +7,7 @@ pub mod feri;
 pub mod geometri;
 pub mod graf;
 pub mod moran;
+pub mod neraca_beras;
 pub mod optimasi;
 pub mod pemerataan;
 pub mod rute;
@@ -38,6 +39,17 @@ pub struct HasilJarak {
     pub durasi_menit: f64,
     /// `"valhalla"` when live routing succeeds, `"haversine_fallback"` when degraded.
     pub sumber: String,
+}
+
+/// Map colour class of a price change in percent. Unknown is its own class: it is not the same as stable.
+pub fn kelas_perubahan_harga(delta_pct: Option<f64>) -> &'static str {
+    match delta_pct {
+        None => "tanpa_data",
+        Some(d) if d > 10.0 => "defisit",
+        Some(d) if d > 5.0 => "waspada",
+        Some(d) if d < -6.0 => "surplus",
+        Some(_) => "normal",
+    }
 }
 
 /// Deterministic Haversine great-circle distance (km) used as graceful fallback when Valhalla is down.

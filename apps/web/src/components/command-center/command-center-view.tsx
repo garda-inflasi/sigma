@@ -14,7 +14,6 @@ import {
   useKpiOperasional,
   useKritisBaru,
   useLogistikOperasional,
-  useMarkerWilayah,
   useMasterPasar,
   useRingkasanEksekutif,
   useSiklusAktif,
@@ -30,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { CommandHeaderBar } from "./header-bar";
 import { KpiPulseStrip } from "./kpi-pulse-strip";
 import { LiveFeedPanel } from "./live-feed-panel";
+import { usePetaWilayah } from "@/lib/query/peta-wilayah";
 import { PetaSentralPanel } from "./peta-sentral-panel";
 import { RadarWilayahPanel } from "./radar-wilayah-panel";
 
@@ -97,10 +97,10 @@ export function CommandCenterView() {
     ...pollOpsi,
     enabled: bolehOperasional,
   });
-  const markers = useMarkerWilayah({
-    ...pollOpsi,
-    enabled: bolehOperasional || bolehSpasial,
+  const peta = usePetaWilayah({
+    opsiMarker: { ...pollOpsi, enabled: bolehOperasional || bolehSpasial },
   });
+  const markers = peta.kueri;
   const geometri = useGeometriWilayah(ZOOM_GEOMETRI);
   const tren = useTrenHarga(komoditasKode, selectedKab ?? "1171", {
     ...pollOpsi,
@@ -252,7 +252,9 @@ export function CommandCenterView() {
       {/* Panggung Utama: 3 Zona Bento (Kiri 30% / Tengah 42% / Kanan 28%) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,30fr)_minmax(0,42fr)_minmax(0,28fr)]">
         <RadarWilayahPanel
-          markers={markers.data}
+          markers={peta.markers}
+          metaStatus={peta.metaStatus}
+          horizonPrediksi={peta.prediksiTampil ? peta.horizon : undefined}
           heatmap={heatmap.data}
           cuaca={cuaca.data}
           selectedKab={selectedKab}
@@ -260,12 +262,13 @@ export function CommandCenterView() {
         />
 
         <PetaSentralPanel
-          markers={markers.data}
+          markers={peta.markers}
+          metaStatus={peta.metaStatus}
           geometri={geometri.data}
           pasar={pasar.data}
           coldFasilitas={cold.data?.fasilitas}
           titikDesa={titikDesa.data}
-          isLoadingMap={markers.isLoading}
+          isLoadingMap={peta.memuat}
           selectedKab={selectedKab}
           onSelectKab={setSelectedKab}
           komoditasKode={komoditasKode}

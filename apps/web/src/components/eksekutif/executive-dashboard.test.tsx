@@ -109,11 +109,55 @@ describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
   it("tab Neraca: tautan neraca pangan dan ruang fiskal", async () => {
     pasang();
     renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=neraca" });
-    await screen.findByText("Belum ada data neraca pangan.");
+    await screen.findByText(/^Belum ada data neraca pangan\./);
     assert.deepEqual(hrefImpor(), [
       "/data/impor?tab=neraca-pangan",
       "/data/impor?tab=ruang-fiskal",
     ]);
+  });
+
+  it("tab Neraca: angka terbit BPS dan DJPK tampil sebagai perkiraan, bukan neraca resmi", async () => {
+    pasang();
+    api.atur(
+      "GET /v1/dashboard/eksekutif",
+      amplop({
+        ...respons,
+        perkiraan: {
+          beras: {
+            tahun: 2026,
+            produksi_gkg_ton: 1_515_669,
+            produksi_beras_ton: 873_147,
+            konsumsi_kg_per_kapita_minggu: 1.572,
+            penduduk: 5_274_871,
+            tahun_penduduk: 2020,
+            konsumsi_rumah_tangga_ton: 432_373,
+            rasio: 2.02,
+            faktor_beras: 0.5761,
+          },
+          apbd: {
+            tahun: 2026,
+            ruang_fiskal_pct: 68.41,
+            serapan_belanja_pct: 36.98,
+            serapan_sejak: "2026-06-01",
+            per_kabupaten: [
+              { kode: "1107", nama: "Kab. Aceh Barat", ruang_fiskal_pct: 51, serapan_belanja_pct: 93.4 },
+              { kode: "1118", nama: "Kab. Pidie Jaya", ruang_fiskal_pct: 61.9, serapan_belanja_pct: 39.3 },
+            ],
+          },
+        },
+      }),
+    );
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=neraca" });
+    const beras = await screen.findByRole("region", { name: "Perkiraan beras" });
+    assert.match(beras.textContent ?? "", /2,0 kali konsumsi rumah tangga/);
+    assert.match(beras.textContent ?? "", /873\.147 ton/);
+    assert.match(beras.textContent ?? "", /bukan angka surplus/);
+    const apbd = screen.getByRole("region", { name: "APBD" });
+    assert.match(apbd.textContent ?? "", /belum berubah sejak Juni 2026/);
+    const baris = within(apbd).getAllByRole("row").slice(1);
+    assert.match(baris[0].textContent ?? "", /Pidie Jaya/, "serapan terendah di atas");
+    // Impor resmi tetap ditawarkan.
+    assert.equal(hrefImpor().length, 2);
   });
 
   it("peran tanpa sumber.kelola tidak melihat tautan impor", async () => {
@@ -123,7 +167,7 @@ describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
       sesi: penggunaSesi({ role: "STRATEGIS_BI" }),
     });
     await screen.findByText(
-      "Belum ada data ruang fiskal. Angka resmi masuk lewat impor dari DJPb.",
+      /^Belum ada data ruang fiskal per instrumen\./,
     );
     assert.deepEqual(hrefImpor(), []);
   });

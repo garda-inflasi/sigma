@@ -11,7 +11,9 @@ import {
   mockAnalisisPemerataan,
   mockTambahanEksekutif,
 } from "@/lib/api/pemerataan-mock";
+import type { WilayahMl } from "@/lib/api/ml";
 import type { RingkasanEksekutif } from "@/lib/data/types";
+import { META_PREDIKSI } from "@/lib/peta/aceh";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import {
   amplop,
@@ -297,6 +299,46 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     );
     assert.equal(within(await petaSvg()).getAllByRole("button").length, 23);
     assert.ok(screen.getByRole("list", { name: "Daftar prioritas perbaikan" }));
+  });
+
+  it("tanpa neraca: peta diwarnai prediksi model dan tidak pernah menyebut seimbang", async () => {
+    pasang();
+    const mock = mockTambahanEksekutif();
+    const tanpaNeraca: RingkasanEksekutif = {
+      ...data,
+      ...toTambahanEksekutif({
+        ...mock,
+        daerah: mock.daerah?.map((d) => ({ ...d, status_neraca: "SEIMBANG", surplus_defisit_ton: 0 })),
+        pemerataan_ringkas: { aliran_teratas: [], total_volume_ton: 0, total_biaya_rp: 0, neraca_tersedia: false },
+      }),
+    };
+    const p = (horizon: number, perubahanPct: number, status: "defisit" | "waspada") => ({
+      horizon, tanggal: null, perubahanPct, status, komoditas: "Cabai merah keriting", jumlahKomoditas: 10, dariModel: 2,
+    });
+    const wilayahMl = [
+      { wilayahKode: "1171", prediksi: [p(7, 5.5, "waspada"), p(30, 23.1, "defisit")] },
+    ] as unknown as WilayahMl[];
+    const { user, container } = renderHalaman(
+      <RingkasanDewan data={tanpaNeraca} wilayahMl={wilayahMl} />,
+      { url: "/eksekutif?tab=daerah" },
+    );
+    const peta = await petaSvg();
+    const bandaAceh = () => within(peta).getByRole("button", { name: /^Kota Banda Aceh:/ });
+    assert.match(
+      bandaAceh().getAttribute("aria-label") ?? "",
+      /prediksi \+23,1% cabai merah keriting.*neraca belum ada/,
+    );
+    assert.equal(bandaAceh().getAttribute("fill"), META_PREDIKSI.defisit.warna);
+    // Daerah tanpa prediksi abu-abu, bukan "stabil".
+    assert.equal(
+      within(peta).getByRole("button", { name: /^Kab\. Simeulue:/ }).getAttribute("fill"),
+      META_PREDIKSI.tanpa_data.warna,
+    );
+    assert.equal(container.querySelectorAll("[data-cincin]").length, 0);
+    assert.equal(screen.queryByRole("list", { name: "Legenda neraca" })?.textContent?.includes("Defisit") ?? false, false);
+
+    await user.click(screen.getByRole("tab", { name: "7 hari" }));
+    assert.equal(bandaAceh().getAttribute("fill"), META_PREDIKSI.waspada.warna);
   });
 
   it("API lama tanpa data daerah menampilkan keadaan kosong", () => {

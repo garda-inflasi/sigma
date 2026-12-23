@@ -9,6 +9,7 @@ import {
   META_STATUS,
   teksDeltaWilayah,
   type MarkerWilayah,
+  type MetaStatus,
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
@@ -34,6 +35,7 @@ const URUTAN_STATUS: StatusWilayah[] = [
  */
 export function RegionMap({
   markers,
+  metaStatus = META_STATUS,
   geometri,
   titikLain,
   titikCari,
@@ -50,6 +52,7 @@ export function RegionMap({
   className,
 }: {
   markers?: MarkerWilayah[];
+  metaStatus?: MetaStatus;
   geometri?: GeometriWilayah[];
   titikLain?: TitikPeta[];
   titikCari?: { lat: number; lng: number };
@@ -106,6 +109,7 @@ export function RegionMap({
         <div className="absolute inset-0 z-0">
           <PetaLeaflet
             markers={markers}
+            metaStatus={metaStatus}
             geometri={geometri}
             titikLain={titikTampil}
             titikCari={titikCari}
@@ -133,15 +137,15 @@ export function RegionMap({
           ).map((s) => (
             <li
               key={s}
-              title={META_STATUS[s].arti}
+              title={metaStatus[s].arti}
               className="inline-flex cursor-help items-center gap-1"
             >
               <span
                 aria-hidden
                 className="size-2 rounded-full"
-                style={{ backgroundColor: META_STATUS[s].warna }}
+                style={{ backgroundColor: metaStatus[s].warna }}
               />
-              {META_STATUS[s].label}
+              {metaStatus[s].label}
             </li>
           ))}
         </ul>
@@ -231,7 +235,7 @@ export function RegionMap({
                 onClick={() => onSelect?.(m.kode)}
                 className="sr-only focus:not-sr-only focus:absolute focus:bottom-8 focus:left-2 focus:z-20 focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-2.5 focus:py-1.5 focus:text-xs focus:font-medium focus:shadow-ambient"
               >
-                {m.nama} · {META_STATUS[m.status]?.label ?? m.status} ·{" "}
+                {m.nama} · {metaStatus[m.status]?.label ?? m.status} ·{" "}
                 {teksDeltaWilayah(m)}
               </button>
             </li>

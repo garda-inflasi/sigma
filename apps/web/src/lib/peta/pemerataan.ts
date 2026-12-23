@@ -16,8 +16,13 @@ import type {
   WilayahPemerataan,
 } from "@/lib/data/types";
 import { komoditasByKode } from "@/lib/data/reference";
+import type { PrediksiWilayahMl } from "@/lib/api/ml";
 import type { Tone } from "@/lib/design/tokens";
-import type { MarkerWilayah, StatusWilayah } from "./aceh";
+import {
+  META_PREDIKSI,
+  type MarkerWilayah,
+  type StatusWilayah,
+} from "./aceh";
 
 export const META_NERACA: Record<
   StatusNeracaDaerah,
@@ -40,6 +45,12 @@ export const META_NERACA: Record<
     tone: "defisit",
     warna: "#dc2626",
     arti: "Pasokan kurang dari kebutuhan; perlu kiriman dari luar.",
+  },
+  TANPA_DATA: {
+    label: "Neraca belum ada",
+    tone: "netral",
+    warna: "#cbd5e1",
+    arti: "Neraca pasokan belum diisi, jadi surplus atau defisitnya tidak diketahui.",
   },
 };
 
@@ -102,6 +113,8 @@ export function peranTetangga(status: StatusNeracaDaerah): {
     return { label: "Pemasok potensial", tone: "surplus" };
   if (status === "DEFISIT")
     return { label: "Sama-sama defisit", tone: "defisit" };
+  if (status === "TANPA_DATA")
+    return { label: "Neraca belum ada", tone: "netral" };
   return { label: "Seimbang", tone: "netral" };
 }
 
@@ -144,12 +157,21 @@ export function warnaSkala(
   return warna;
 }
 
-export type ModeWarna = "inflasi" | "risiko";
+export type ModeWarna = "prediksi" | "inflasi" | "risiko";
 
-export const warnaDaerah = (d: DaerahEksekutif, mode: ModeWarna) =>
-  mode === "inflasi"
-    ? warnaSkala(SKALA_INFLASI, d.inflasiMtmPct)
-    : warnaSkala(SKALA_RISIKO, d.skorRisiko);
+/** Prediksi model per kode kab/kota untuk satu horizon. */
+export type PrediksiDaerah = ReadonlyMap<string, PrediksiWilayahMl>;
+
+export const warnaDaerah = (
+  d: DaerahEksekutif,
+  mode: ModeWarna,
+  prediksi?: PrediksiDaerah,
+) =>
+  mode === "prediksi"
+    ? META_PREDIKSI[prediksi?.get(d.kode)?.status ?? "tanpa_data"].warna
+    : mode === "inflasi"
+      ? warnaSkala(SKALA_INFLASI, d.inflasiMtmPct)
+      : warnaSkala(SKALA_RISIKO, d.skorRisiko);
 
 /** Daerah yang diberi denyut: skor risiko sangat tinggi atau inflasi m-t-m ≥ 1%. */
 export const tekananTinggi = (
@@ -196,6 +218,14 @@ export function formatTonNeraca(ton: number): string {
   if (ton < 0) return `defisit ${nilai} ton`;
   return "seimbang";
 }
+
+/** Neraca satu daerah dalam kata; tanpa neraca tidak pernah disebut seimbang. */
+export const teksNeraca = (
+  d: Pick<DaerahEksekutif, "statusNeraca" | "surplusDefisitTon">,
+) =>
+  d.statusNeraca === "TANPA_DATA"
+    ? "neraca belum ada"
+    : formatTonNeraca(d.surplusDefisitTon);
 
 // ── Penggabungan data per daerah ─────────────────────────────────────
 

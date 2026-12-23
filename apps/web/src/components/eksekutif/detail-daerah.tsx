@@ -2,6 +2,7 @@
 
 import { ArrowDownLeft, ArrowUpRight, Ship, Truck } from "lucide-react";
 import { StatusBadge } from "@/components/garda/status-badge";
+import type { PrediksiWilayahMl } from "@/lib/api/ml";
 import type { AliranPemerataan } from "@/lib/data/types";
 import { formatAngka, formatRupiah } from "@/lib/format";
 import {
@@ -11,8 +12,8 @@ import {
   META_NERACA,
   formatPersenBertanda,
   formatPp,
-  formatTonNeraca,
   peranTetangga,
+  teksNeraca,
   type DetailDaerah,
 } from "@/lib/peta/pemerataan";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ const jam = (j: number) => `${formatAngka(j, 1)} jam`;
  */
 export function DetailDaerahPanel({
   detail,
+  prediksi,
   bolehSpasial,
   memuatSpasial,
   galatSpasial = false,
@@ -32,6 +34,7 @@ export function DetailDaerahPanel({
   className,
 }: {
   detail: DetailDaerah | null;
+  prediksi?: PrediksiWilayahMl;
   bolehSpasial: boolean;
   memuatSpasial: boolean;
   galatSpasial?: boolean;
@@ -104,6 +107,23 @@ export function DetailDaerahPanel({
         </div>
       </header>
 
+      {prediksi && (
+        <p className="rounded-md border border-border bg-card/60 px-2.5 py-1.5 text-[13px]">
+          Prediksi {prediksi.horizon} hari:{" "}
+          {prediksi.komoditas ? (
+            <>
+              {prediksi.komoditas.toLowerCase()}{" "}
+              <span className="num font-semibold">
+                {formatPersenBertanda(prediksi.perubahanPct, 1)}
+              </span>
+              , perubahan terbesar dari {prediksi.jumlahKomoditas} komoditas
+            </>
+          ) : (
+            "semua komoditas diperkirakan tetap"
+          )}
+        </p>
+      )}
+
       <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
         <Metrik
           label="Inflasi m-t-m"
@@ -125,7 +145,7 @@ export function DetailDaerahPanel({
           label="Skor risiko"
           nilai={`${formatAngka(d.skorRisiko)}/100`}
         />
-        <Metrik label="Neraca" nilai={formatTonNeraca(d.surplusDefisitTon)} />
+        <Metrik label="Neraca" nilai={teksNeraca(d)} />
         <Metrik
           label="Komoditas pemicu"
           nilai={d.komoditasPemicu.join(", ") || "–"}
@@ -272,7 +292,11 @@ export function DetailDaerahPanel({
       </Bagian>
 
       <Bagian judul="Estimasi dampak">
-        {detail.penurunanInflasiPp === null &&
+        {d.statusNeraca === "TANPA_DATA" ? (
+          <p className="text-xs text-muted-foreground">
+            Belum bisa dihitung karena neraca pasokan belum diisi.
+          </p>
+        ) : detail.penurunanInflasiPp === null &&
         detail.penurunanHargaPct === null ? (
           <p className="text-xs text-muted-foreground">
             Belum ada estimasi dampak untuk daerah ini.

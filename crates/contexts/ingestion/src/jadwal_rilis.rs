@@ -299,6 +299,21 @@ const DATASET: &[(&str, &str, InfoDataset)] = &[
         info("Peta harga provinsi & nasional (SP2KP Kemendag)", Frekuensi::Harian, 2, None),
     ),
     ("SP2KP", "sp2kp_het_ha_aceh", info("Harga vs HET/HA Aceh (SP2KP Kemendag)", Frekuensi::Harian, 2, None)),
+    (
+        "SP2KP",
+        "sp2kp_harga_pasar_aceh",
+        info("Harga per pasar Aceh (Statistik SP2KP Kemendag)", Frekuensi::Harian, 2, None),
+    ),
+    (
+        "SP2KP",
+        "sp2kp_harga_variant_aceh",
+        info("Harga semua varian per kab/kota Aceh (Statistik SP2KP Kemendag)", Frekuensi::Harian, 2, None),
+    ),
+    (
+        "SP2KP",
+        "sp2kp_tabulasi_harga_aceh",
+        info("Tabulasi harga & HET/HA Aceh (Statistik SP2KP Kemendag)", Frekuensi::Harian, 2, None),
+    ),
     ("BMKG", "prakiraan_cuaca_adm4", info("Prakiraan cuaca (BMKG)", Frekuensi::Harian, 1, None)),
     ("BMKG", "peringatan_dini_cuaca", info("Peringatan dini cuaca (BMKG)", Frekuensi::Harian, 1, None)),
     ("OPEN_METEO", "arsip_iklim_harian", info("Arsip iklim harian (Open-Meteo)", Frekuensi::Harian, 7, None)),

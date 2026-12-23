@@ -1,0 +1,46 @@
+{
+ "data": [
+  {
+   "id": 130,
+   "public_id": "psr_084bvqstfy0xk8d8cfq228jr41kwrdjwr8",
+   "created_at": "2024-01-17T05:44:57.271088Z",
+   "updated_at": "2024-01-17T05:44:57.271088Z",
+   "kode": 1113001,
+   "nama": "Pasar Terpadu Blangkejeren",
+   "kode_provinsi": "11",
+   "kode_kab_kota": "1113",
+   "kode_kecamatan": "",
+   "kode_kelurahan": "",
+   "tipe_pasar_id": 8,
+   "lat": 4.005024601239613,
+   "lon": 97.33658561896445,
+   "is_active": true,
+   "is_nasional": true,
+   "is_ihk2019": false,
+   "is_ihk2024": false,
+   "status": "",
+   "ods": 0
+  },
+  {
+   "id": 411,
+   "public_id": "psr_086hjp8f367xqwv84ts3kqcqq36gpakp0r",
+   "created_at": "2024-01-17T05:44:57.271088Z",
+   "updated_at": "2024-01-17T05:44:57.271088Z",
+   "kode": 1105001,
+   "nama": "Pasar Bina Usaha Meulaboh ",
+   "kode_provinsi": "11",
+   "kode_kab_kota": "1105",
+   "kode_kecamatan": "",
+   "kode_kelurahan": "",
+   "tipe_pasar_id": 8,
+   "lat": 4.143814302492774,
+   "lon": 96.12995750386744,
+   "is_active": true,
+   "is_nasional": true,
+   "is_ihk2019": true,
+   "is_ihk2024": true,
+   "status": "",
+   "ods": 0
+  }
+ ]
+}

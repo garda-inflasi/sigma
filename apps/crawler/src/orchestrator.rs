@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use crawler_core::config::source_specs::is_archive_only;
 use crawler_core::domain::{
-    BLOCKED_CAPTCHA, CrawlerError, DatasetDefinition, FetchOutcome, Frequency, HttpTransport, RunSummary, SourceAdapter,
+    BLOCKED_CAPTCHA, CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport, RunSummary, SourceAdapter,
     SourceStatus, TriggerType,
 };
 use crawler_core::incremental::{CrawlChunk, DedupSummary, RowKey, dedup_points, rolling_window};
@@ -60,7 +61,7 @@ pub fn select_ml_trigger(summaries: &[RunSummary]) -> Option<MlTrigger> {
             .position(|src| *src == s.source_code)
             .unwrap_or(ML_TRIGGER_PRIORITY.len())
     };
-    let best = summaries.iter().filter(|s| s.has_new_data()).min_by_key(|s| rank(s))?;
+    let best = summaries.iter().filter(|s| s.has_new_data() && !is_archive_only(&s.dataset_name)).min_by_key(|s| rank(s))?;
     Some(MlTrigger {
         raw_key: best.parquet_key.clone()?,
         sumber: best.source_code.clone(),
@@ -229,6 +230,11 @@ fn keep_window(outcome: &mut FetchOutcome, today: NaiveDate) {
     outcome.points.retain(|p| p.series.frequency != Frequency::Daily || (from..=to).contains(&p.period));
 }
 
+/// Newest day with a value: a row without one says that nobody reported, which is not data.
+fn newest_day(points: &[DataPoint]) -> Option<NaiveDate> {
+    points.iter().filter(|p| p.value.is_some()).map(|p| p.period).max()
+}
+
 /// What becomes of a crawl whose source payload an earlier run has already stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Duplicate {
@@ -313,6 +319,7 @@ impl CrawlOrchestrator {
                 let pieces: Vec<Option<CrawlChunk>> = if ctx.is_backfill() {
                     let start = range
                         .from
+                        .or_else(|| adapter.first_day(&dataset))
                         .or_else(|| first_published_day(adapter.source_code()))
                         .unwrap_or_else(|| ctx.crawl_day - chrono::Duration::days(30));
                     let end = range.to.unwrap_or(ctx.crawl_day).min(ctx.crawl_day);
@@ -589,9 +596,10 @@ impl CrawlOrchestrator {
         let complete = merged.failed_count == 0;
 
         // Also for a duplicate crawl: the upsert is idempotent, and a new database has to be filled from it.
+        let archive_only = is_archive_only(&ds.name);
         let details = CrawlDetails {
-            silver: self.publish(src, &run_id, &merged).await,
-            unmapped: unmapped_of(src, &merged.points),
+            silver: if archive_only { 0 } else { self.publish(src, &run_id, &merged).await },
+            unmapped: if archive_only { BTreeMap::new() } else { unmapped_of(src, &merged.points) },
             rejected: merged.rejected_counts.iter().map(|(k, v)| (k.clone(), *v as u64)).collect(),
             blocked: merged.warnings.iter().any(|w| w.contains(BLOCKED_CAPTCHA)).then(|| BLOCKED_CAPTCHA.to_string()),
             dedup: BTreeMap::new(),
@@ -623,7 +631,7 @@ impl CrawlOrchestrator {
                 "data sumber identik dengan yang sudah tersimpan".into(),
             );
             summary.duplicate_count = merged.points.len();
-            summary.last_available_date = merged.points.iter().map(|p| p.period).max();
+            summary.last_available_date = newest_day(&merged.points);
             self.record_pg(&summary, ctx, StoredObject::default(), &source_sha, details).await;
             return (summary, complete);
         }
@@ -662,7 +670,7 @@ impl CrawlOrchestrator {
         client: &dyn HttpTransport,
     ) -> Result<RunSummary, String> {
         let points = std::mem::take(&mut merged.points);
-        let newest = points.iter().map(|p| p.period).max();
+        let newest = newest_day(&points);
         let root = self.writer.storage_root();
         let scope = DatasetScope { source_code: src, dataset_name: &ds.name, storage_root: &root };
 
@@ -887,6 +895,10 @@ mod tests {
         forced.identical_to_stored = true;
         assert!(!forced.has_new_data());
         assert_eq!(select_ml_trigger(std::slice::from_ref(&forced)), None);
+        // The SP2KP statistics repeat prices training already has.
+        let mut archive = run("SP2KP", SourceStatus::Fresh, 500);
+        archive.dataset_name = "sp2kp_harga_pasar_aceh".into();
+        assert_eq!(select_ml_trigger(&[archive]), None);
         // Next to it, a source with changed data still triggers training.
         let changed = run("BMKG", SourceStatus::Fresh, 74);
         assert_eq!(select_ml_trigger(&[forced, changed]).map(|t| t.sumber), Some("BMKG".into()));

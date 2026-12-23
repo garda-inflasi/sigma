@@ -29,6 +29,10 @@ pub enum CrawlerError {
     #[error("circuit breaker terbuka untuk host {0}")]
     CircuitOpen(String),
 
+    /// The site wants a new login: the session is unknown to it, used up or expired.
+    #[error("sesi ditolak: {0}")]
+    SessionRejected(String),
+
     #[error("skema respons tidak valid: {0}")]
     SchemaValidation(String),
 

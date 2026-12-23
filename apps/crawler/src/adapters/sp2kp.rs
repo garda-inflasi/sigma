@@ -5,15 +5,21 @@
 //! an endpoint starts asking for a CAPTCHA the dataset stops with `BLOCKED_CAPTCHA`; the CAPTCHA is never solved.
 //! `SP2KP_API_BASE_URL` with `SP2KP_API_KEY` switches to an official address given by the ministry.
 
+pub mod statistik;
+pub mod tabulasi;
+
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{Datelike, NaiveDate, Weekday};
 use crawler_core::config::reference_catalog::{BPS_ACEH_PROVINCE_CODE, REGENCIES, sp2kp_commodity_code};
-use crawler_core::config::source_specs::{SP2KP_DATASET, SP2KP_HET_DATASET, SP2KP_PROVINCE_DATASET, to_dataset};
+use crawler_core::config::source_specs::{
+    SP2KP_DATASET, SP2KP_HET_DATASET, SP2KP_MARKET_DATASET, SP2KP_PROVINCE_DATASET, SP2KP_TABULATION_DATASET,
+    SP2KP_VARIANT_DATASET, is_archive_only, to_dataset,
+};
 use crawler_core::domain::{
-    BLOCKED_CAPTCHA, CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport, RawCapture,
+    BLOCKED_CAPTCHA, CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpSession, HttpTransport, RawCapture,
     SourceAdapter, TimeSeriesSpec,
 };
 use crawler_core::incremental::{CrawlChunk, month_chunks, rolling_window, year_chunks};
@@ -215,7 +221,7 @@ pub fn parse_reference(payload: &Value) -> Result<Option<ReferencePrice>, Crawle
     }))
 }
 
-fn series(dataset: &DatasetDefinition, indicator: &str, key: String, unit: &str, variant_id: i64, region: &str, url: &str) -> TimeSeriesSpec {
+fn series(dataset: &DatasetDefinition, indicator: &str, key: String, unit: &str, variant_id: i64, region: Option<&str>, url: &str) -> TimeSeriesSpec {
     TimeSeriesSpec {
         source_code: "SP2KP".into(),
         dataset_name: dataset.name.clone(),
@@ -225,7 +231,7 @@ fn series(dataset: &DatasetDefinition, indicator: &str, key: String, unit: &str,
         unit: unit.into(),
         frequency: Frequency::Daily,
         commodity_code: sp2kp_commodity_code(variant_id).map(str::to_string),
-        regency_code: Some(region.into()),
+        regency_code: region.map(str::to_string),
         source_url: url.into(),
         validation_status: "BELUM_DIVERIFIKASI".into(),
     }
@@ -249,7 +255,7 @@ fn price_point(dataset: &DatasetDefinition, o: &PriceObservation, url: &str) -> 
         format!("sp2kp{}:{}", o.variant_id, o.region),
         &o.unit,
         o.variant_id,
-        &o.region,
+        Some(&o.region),
         url,
     );
     let mut attrs = BTreeMap::from([
@@ -302,7 +308,7 @@ pub fn het_points(
             ("selisih_het_pct".to_string(), json!(pct)),
             ("status_het".to_string(), json!(status)),
         ]);
-        let spec = series(dataset, indicator, key, "persen", o.variant_id, &o.region, url);
+        let spec = series(dataset, indicator, key, "persen", o.variant_id, Some(&o.region), url);
         out.push(DataPoint::fresh(spec, o.date, pct, url, attrs));
     }
     for ((variant_id, date), (ok, total)) in compliance {
@@ -313,7 +319,7 @@ pub fn het_points(
             ("kabupaten_dinilai".to_string(), json!(total)),
         ]);
         let key = format!("kepatuhan_het_pct:sp2kp{variant_id}:{BPS_ACEH_PROVINCE_CODE}");
-        let spec = series(dataset, "kepatuhan_het_pct", key, "persen", variant_id, BPS_ACEH_PROVINCE_CODE, url);
+        let spec = series(dataset, "kepatuhan_het_pct", key, "persen", variant_id, Some(BPS_ACEH_PROVINCE_CODE), url);
         let share = (ok as f64 / total as f64 * 10_000.0).round() / 100.0;
         out.push(DataPoint::fresh(spec, date, share, url, attrs));
     }
@@ -325,7 +331,7 @@ pub fn het_points(
             ("zona_acuan".to_string(), json!(reference.zone)),
         ]);
         let key = format!("het_ha:sp2kp{}:{BPS_ACEH_PROVINCE_CODE}", o.variant_id);
-        let spec = series(dataset, "het_ha", key, &o.unit, o.variant_id, BPS_ACEH_PROVINCE_CODE, url);
+        let spec = series(dataset, "het_ha", key, &o.unit, o.variant_id, Some(BPS_ACEH_PROVINCE_CODE), url);
         out.push(DataPoint::fresh(spec, reference.since, reference.price, url, attrs));
     }
     out
@@ -356,11 +362,46 @@ struct Cache {
     latest: Option<NaiveDate>,
     staples: StaplesCache,
     references: HashMap<i64, Option<ReferencePrice>>,
+    master: Option<Arc<statistik::Master>>,
+    /// Backfill months and whether the province has any price in them.
+    months: HashMap<(NaiveDate, NaiveDate), bool>,
+    session: Option<HttpSession>,
 }
+
+/// Settings of the three statistics datasets.
+#[derive(Debug, Clone)]
+pub struct StatisticsSettings {
+    /// `tipe_komoditas_id` of the variants and markets that are read.
+    pub commodity_type: u32,
+    /// Earliest day a backfill asks for; SP2KP answers empty months before February 2024.
+    pub since: NaiveDate,
+    /// `<workbook>/<view>` of the tabulation.
+    pub tableau_view: String,
+}
+
+impl Default for StatisticsSettings {
+    fn default() -> Self {
+        Self {
+            commodity_type: 1,
+            since: first_of(2020),
+            tableau_view: crate::config::DEFAULT_SP2KP_TABLEAU_VIEW.into(),
+        }
+    }
+}
+
+fn first_of(year: i32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or_default()
+}
+
+/// First year of the tabulation; before it the view answers with its first day.
+const TABULATION_FIRST_YEAR: i32 = 2026;
 
 pub struct Sp2kpKemendagAdapter {
     base_url: String,
     regions: Vec<String>,
+    /// BPS codes the operator limited the run to; `None` = every regency, also one the catalogue does not know.
+    only: Option<Vec<String>>,
+    statistics: StatisticsSettings,
     cache: Mutex<Cache>,
 }
 
@@ -447,11 +488,28 @@ impl<'a> Collector<'a> {
 impl Sp2kpKemendagAdapter {
     /// `regions` limits the regencies of Aceh that are read; the province and the nation always come along.
     pub fn new(base_url: &str, regions: Option<Vec<String>>) -> Self {
+        let only = regions.clone();
         let mut all = regions.unwrap_or_else(|| REGENCIES.iter().map(|r| r.code.to_string()).collect());
         all.retain(|r| r.len() == 4 && r != NATIONAL_CODE);
         all.push(BPS_ACEH_PROVINCE_CODE.into());
         all.push(NATIONAL_CODE.into());
-        Self { base_url: base_url.trim_end_matches('/').to_string(), regions: all, cache: Mutex::default() }
+        Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            regions: all,
+            only,
+            statistics: StatisticsSettings::default(),
+            cache: Mutex::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_statistics(mut self, statistics: StatisticsSettings) -> Self {
+        self.statistics = statistics;
+        self
+    }
+
+    fn wants(&self, bps_code: Option<&str>) -> bool {
+        self.only.as_ref().is_none_or(|only| bps_code.is_some_and(|c| only.iter().any(|o| o == c)))
     }
 
     fn url(&self, path: &str) -> String {
@@ -647,6 +705,9 @@ impl Sp2kpKemendagAdapter {
                 };
                 self.fetch_provinces(ds, client, (start, end), &samples).await
             }
+            n if n == SP2KP_MARKET_DATASET.0 => self.fetch_statistics(ds, client, (start, end), daily, true).await,
+            n if n == SP2KP_VARIANT_DATASET.0 => self.fetch_statistics(ds, client, (start, end), daily, false).await,
+            n if n == SP2KP_TABULATION_DATASET.0 => self.fetch_tabulation(ds, client, start, end).await,
             other => Err(CrawlerError::Config(format!("dataset SP2KP tidak dikenal: {other}"))),
         }
     }
@@ -664,11 +725,32 @@ impl SourceAdapter for Sp2kpKemendagAdapter {
 
     fn list_datasets(&self) -> Vec<DatasetDefinition> {
         // The staple prices come before the HET dataset, which reuses them.
-        vec![to_dataset(SP2KP_DATASET), to_dataset(SP2KP_HET_DATASET), to_dataset(SP2KP_PROVINCE_DATASET)]
+        [
+            SP2KP_DATASET,
+            SP2KP_HET_DATASET,
+            SP2KP_PROVINCE_DATASET,
+            SP2KP_MARKET_DATASET,
+            SP2KP_VARIANT_DATASET,
+            SP2KP_TABULATION_DATASET,
+        ]
+        .map(to_dataset)
+        .to_vec()
     }
 
     fn target_url(&self, _dataset: &DatasetDefinition) -> String {
         self.base_url.clone()
+    }
+
+    /// Only the tabulation reads the Tableau server, so the lock on the SP2KP host covers both.
+    fn companion_hosts(&self, ds: &DatasetDefinition) -> Vec<String> {
+        if ds.name == SP2KP_TABULATION_DATASET.0 { vec![tabulasi::TABLEAU_HOST.into()] } else { Vec::new() }
+    }
+
+    fn first_day(&self, ds: &DatasetDefinition) -> Option<NaiveDate> {
+        if ds.name == SP2KP_TABULATION_DATASET.0 {
+            return Some(self.statistics.since.max(first_of(TABULATION_FIRST_YEAR)));
+        }
+        is_archive_only(&ds.name).then_some(self.statistics.since)
     }
 
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
@@ -680,7 +762,8 @@ impl SourceAdapter for Sp2kpKemendagAdapter {
         if ds.name == SP2KP_PROVINCE_DATASET.0 {
             return year_chunks(start, end);
         }
-        month_chunks(start, end)
+        // An earlier date from the operator does not reach back beyond what the statistics have.
+        month_chunks(self.first_day(ds).map_or(start, |first| first.max(start)), end)
     }
 
     async fn fetch_daily(&self, ds: &DatasetDefinition, client: &dyn HttpTransport, today: NaiveDate) -> Result<Vec<FetchOutcome>, CrawlerError> {

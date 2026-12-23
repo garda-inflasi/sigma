@@ -1,0 +1,98 @@
+{
+ "status": "success",
+ "message": "Successfully getting records",
+ "data": [
+  {
+   "kode_kab_kota": "1101",
+   "nama_kab_kota": "Kab. Aceh Selatan"
+  },
+  {
+   "kode_kab_kota": "1102",
+   "nama_kab_kota": "Kab. Aceh Tenggara"
+  },
+  {
+   "kode_kab_kota": "1103",
+   "nama_kab_kota": "Kab. Aceh Timur"
+  },
+  {
+   "kode_kab_kota": "1104",
+   "nama_kab_kota": "Kab. Aceh Tengah"
+  },
+  {
+   "kode_kab_kota": "1105",
+   "nama_kab_kota": "Kab. Aceh Barat"
+  },
+  {
+   "kode_kab_kota": "1106",
+   "nama_kab_kota": "Kab. Aceh Besar"
+  },
+  {
+   "kode_kab_kota": "1107",
+   "nama_kab_kota": "Kab. Pidie"
+  },
+  {
+   "kode_kab_kota": "1108",
+   "nama_kab_kota": "Kab. Aceh Utara"
+  },
+  {
+   "kode_kab_kota": "1109",
+   "nama_kab_kota": "Kab. Simeulue"
+  },
+  {
+   "kode_kab_kota": "1110",
+   "nama_kab_kota": "Kab. Aceh Singkil"
+  },
+  {
+   "kode_kab_kota": "1111",
+   "nama_kab_kota": "Kab. Bireuen"
+  },
+  {
+   "kode_kab_kota": "1112",
+   "nama_kab_kota": "Kab. Aceh Barat Daya"
+  },
+  {
+   "kode_kab_kota": "1113",
+   "nama_kab_kota": "Kab. Gayo Lues"
+  },
+  {
+   "kode_kab_kota": "1114",
+   "nama_kab_kota": "Kab. Aceh Jaya"
+  },
+  {
+   "kode_kab_kota": "1115",
+   "nama_kab_kota": "Kab. Nagan Raya"
+  },
+  {
+   "kode_kab_kota": "1116",
+   "nama_kab_kota": "Kab. Aceh Tamiang"
+  },
+  {
+   "kode_kab_kota": "1117",
+   "nama_kab_kota": "Kab. Bener Meriah"
+  },
+  {
+   "kode_kab_kota": "1118",
+   "nama_kab_kota": "Kab. Pidie Jaya"
+  },
+  {
+   "kode_kab_kota": "1171",
+   "nama_kab_kota": "Kota Banda Aceh"
+  },
+  {
+   "kode_kab_kota": "1172",
+   "nama_kab_kota": "Kota Sabang"
+  },
+  {
+   "kode_kab_kota": "1173",
+   "nama_kab_kota": "Kota Lhokseumawe"
+  },
+  {
+   "kode_kab_kota": "1174",
+   "nama_kab_kota": "Kota Langsa"
+  },
+  {
+   "kode_kab_kota": "1175",
+   "nama_kab_kota": "Kota Subulussalam"
+  }
+ ]
+}

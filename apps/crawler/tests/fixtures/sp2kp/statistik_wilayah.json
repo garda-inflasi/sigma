@@ -1,0 +1,104 @@
+{
+ "status": "success",
+ "message": "Success retrieving record",
+ "data": [
+  {
+   "daftarHarga": [
+    {
+     "date": "2026-11-01",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-02",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-03",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-04",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-05",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-06",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-07",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-08",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-09",
+     "harga": 15000
+    },
+    {
+     "date": "2026-11-10",
+     "harga": 15000
+    }
+   ],
+   "kuantitas": 1,
+   "order": 101,
+   "satuan": "kg",
+   "variant": "Beras Medium",
+   "variant_id": 52
+  },
+  {
+   "daftarHarga": [
+    {
+     "date": "2026-11-01",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-02",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-03",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-04",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-05",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-06",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-07",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-08",
+     "harga": 0
+    },
+    {
+     "date": "2026-11-09",
+     "harga": 4000
+    },
+    {
+     "date": "2026-11-10",
+     "harga": 4000
+    }
+   ],
+   "kuantitas": 1,
+   "order": 1400,
+   "satuan": "Bungkus",
+   "variant": "Mie Instan",
+   "variant_id": 42
+  }
+ ]
+}

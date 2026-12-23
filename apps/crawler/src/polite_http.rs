@@ -6,7 +6,8 @@
 //! - Exponential backoff retry + jitter for 429/5xx/transient transport errors
 //! - 3-state per-host circuit breaker (`Closed` / `Open` / `HalfOpen`)
 //! - `CancellationToken` graceful cancellation
-//! - Secret redaction (`key=`, `api_key=`, `token=`, `/key/<secret>`, plus registered secrets)
+//! - Anonymous sessions: cookies the caller holds and that go to one host only
+//! - Secret redaction (`key=`, `api_key=`, `token=`, `/key/<secret>`, `/trusted/<ticket>`, plus registered secrets)
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use crawler_core::domain::{BLOCKED_CAPTCHA, CrawlerError, HttpTransport};
+use crawler_core::domain::{BLOCKED_CAPTCHA, CrawlerError, HttpSession, HttpTransport};
 use kernel::SecretString;
 use rand::Rng;
 use reqwest::Client;
@@ -64,10 +65,13 @@ fn mask_param_values(input: &str) -> String {
         out.push_str(rest);
         s = out;
     }
-    // Mask BPS path segment `/key/<secret>`
-    let needle = "/key/";
+    // Path segments: `/key/<secret>` of BPS and `/trusted/<ticket>` of Tableau.
+    mask_segment_after(&mask_segment_after(&s, "/key/"), "/trusted/")
+}
+
+fn mask_segment_after(s: &str, needle: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut rest = s.as_str();
+    let mut rest = s;
     while let Some(pos) = rest.to_ascii_lowercase().find(needle) {
         let end_prefix = pos + needle.len();
         out.push_str(&rest[..end_prefix]);
@@ -245,6 +249,27 @@ impl CircuitState {
 enum RequestKind {
     JsonApi,
     Page,
+}
+
+/// How a request differs from an ordinary one.
+#[derive(Clone, Copy, Default)]
+struct SendOptions<'a> {
+    session: Option<&'a HttpSession>,
+    timeout: Option<Duration>,
+    /// Trade a single-use address for a session: one attempt, and the caller judges whatever the site answers.
+    exchange: bool,
+}
+
+/// `name=value` of every cookie an answer sets, as one `Cookie` header.
+fn cookies_of(resp: &reqwest::Response) -> String {
+    resp.headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok()?.split(';').next())
+        .map(str::trim)
+        .filter(|c| c.split_once('=').is_some_and(|(_, value)| !value.is_empty()))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn is_antibot_challenge(resp: &reqwest::Response) -> bool {
@@ -456,6 +481,7 @@ impl PoliteHttpClient {
         params: &[(&str, String)],
         form: Option<&[(&str, String)]>,
         kind: RequestKind,
+        options: SendOptions<'_>,
     ) -> Result<reqwest::Response, CrawlerError> {
         let mut url = validate_outbound_url(raw_url, self.cfg.allow_private_for_test)?;
         if !params.is_empty() {
@@ -465,6 +491,9 @@ impl PoliteHttpClient {
             }
         }
         let host = url.host_str().unwrap_or("").to_string();
+        if options.session.is_some_and(|s| s.host != host) {
+            return Err(CrawlerError::Config(format!("sesi milik host lain tidak dikirim ke {host}")));
+        }
 
         {
             let mut circuits = self.circuits.lock().await;
@@ -489,7 +518,7 @@ impl PoliteHttpClient {
             ));
         }
 
-        let attempts = self.cfg.max_attempts.max(1);
+        let attempts = if options.exchange { 1 } else { self.cfg.max_attempts.max(1) };
         for attempt in 1..=attempts {
             if self.cancel.is_cancelled() {
                 return Err(CrawlerError::Cancelled);
@@ -503,6 +532,15 @@ impl PoliteHttpClient {
             if let Some(token) = self.cfg.bearer_tokens.get(&host).filter(|_| url.scheme() == "https") {
                 request = request.bearer_auth(token.expose());
             }
+            if let Some(timeout) = options.timeout {
+                request = request.timeout(timeout);
+            }
+            if let Some(session) = options.session {
+                let mut value = reqwest::header::HeaderValue::from_str(&session.cookies)
+                    .map_err(|_| CrawlerError::SessionRejected("cookie sesi tidak sah".into()))?;
+                value.set_sensitive(true);
+                request = request.header(reqwest::header::COOKIE, value);
+            }
             match request.send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
@@ -514,6 +552,9 @@ impl PoliteHttpClient {
                             "HTTP {status} dari {}",
                             self.redact_secrets(url.as_str())
                         )));
+                    }
+                    if options.exchange {
+                        return Ok(resp);
                     }
                     if status == 429 || status >= 500 {
                         let retry_after = resp
@@ -553,6 +594,12 @@ impl PoliteHttpClient {
                         .or_insert_with(CircuitState::new)
                         .record_success();
                     if resp.status().is_redirection() || status >= 400 {
+                        if options.session.is_some() && (resp.status().is_redirection() || status == 401) {
+                            return Err(CrawlerError::SessionRejected(format!(
+                                "HTTP {status} dari {}",
+                                self.redact_secrets(url.as_str())
+                            )));
+                        }
                         // Redirects are not followed (SSRF guard), so name the new address instead.
                         let moved_to = resp
                             .headers()
@@ -638,20 +685,64 @@ impl PoliteHttpClient {
 #[async_trait]
 impl HttpTransport for PoliteHttpClient {
     async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError> {
-        let resp = self.send(url, params, None, RequestKind::JsonApi).await?;
+        let resp = self.send(url, params, None, RequestKind::JsonApi, SendOptions::default()).await?;
         self.read_json(url, resp).await
     }
 
     async fn post_form_json(&self, url: &str, form: &[(&str, String)]) -> Result<Value, CrawlerError> {
-        let resp = self.send(url, &[], Some(form), RequestKind::JsonApi).await?;
+        let resp = self.send(url, &[], Some(form), RequestKind::JsonApi, SendOptions::default()).await?;
         self.read_json(url, resp).await
     }
 
     async fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String, CrawlerError> {
-        let resp = self.send(url, params, None, RequestKind::Page).await?;
+        let resp = self.send(url, params, None, RequestKind::Page, SendOptions::default()).await?;
         resp.text()
             .await
             .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))
+    }
+
+    async fn open_session(&self, url: &str) -> Result<HttpSession, CrawlerError> {
+        let options = SendOptions { exchange: true, ..SendOptions::default() };
+        let resp = self.send(url, &[], None, RequestKind::Page, options).await?;
+        let status = resp.status();
+        let to_login = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|l| l.to_ascii_lowercase().contains("signin"));
+        let host = resp.url().host_str().unwrap_or_default().to_string();
+        let cookies = cookies_of(&resp);
+        if (status.is_success() || status.is_redirection()) && !to_login && !cookies.is_empty() {
+            return Ok(HttpSession { host, cookies });
+        }
+        if asks_for_captcha(&resp.text().await.unwrap_or_default()) {
+            return Err(CrawlerError::AntiBotChallenge(format!("{BLOCKED_CAPTCHA}: {host} meminta CAPTCHA")));
+        }
+        Err(CrawlerError::SessionRejected(format!("{host} tidak memberi sesi (HTTP {})", status.as_u16())))
+    }
+
+    async fn get_text_in_session(
+        &self,
+        session: &HttpSession,
+        url: &str,
+        params: &[(&str, String)],
+        timeout: Duration,
+    ) -> Result<String, CrawlerError> {
+        let options = SendOptions { session: Some(session), timeout: Some(timeout), exchange: false };
+        let resp = self.send(url, params, None, RequestKind::Page, options).await?;
+        let is_page = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.to_ascii_lowercase().contains("html"));
+        let text =
+            resp.text().await.map_err(|e| CrawlerError::TransientFetch(self.redact_secrets(&e.to_string())))?;
+        if is_page && asks_for_captcha(&text) {
+            return Err(CrawlerError::AntiBotChallenge(
+                self.redact_secrets(&format!("{BLOCKED_CAPTCHA}: {url} meminta CAPTCHA, bukan mengirim data")),
+            ));
+        }
+        Ok(text)
     }
 
     fn redact_secrets(&self, text: &str) -> String {

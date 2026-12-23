@@ -1,0 +1,127 @@
+{
+ "data": [
+  {
+   "id": 8,
+   "created_at": "2024-01-17T10:07:59.452189Z",
+   "updated_at": "2024-01-17T10:07:59.452189Z",
+   "tipe_komoditas_id": 1,
+   "tipe_komoditas": {
+    "id": 1
+   },
+   "kode": "133001",
+   "kode_old": "",
+   "komoditas_id": 23,
+   "komoditas": {
+    "id": 23
+   },
+   "nama": "Kentang Besar",
+   "kode_kbki": "",
+   "nama_kbki_bps": "",
+   "deskripsi": "",
+   "is_nasional": true,
+   "is_active": false,
+   "qty": 1,
+   "harga_min": 0,
+   "harga_max": 0,
+   "kenaikan_max": 0,
+   "penurunan_max": 0,
+   "satuan_id": 43,
+   "satuan": {
+    "id": 43,
+    "created_at": "2023-12-21T00:54:24.407453Z",
+    "updated_at": "2023-12-21T00:54:24.407453Z",
+    "display": "kg",
+    "deskripsi": "kg",
+    "is_active": true
+   },
+   "order": 0,
+   "produk": [],
+   "order_public": 0,
+   "is_public": true,
+   "coicop_7": "0117160",
+   "coicop_10": "0117160001"
+  },
+  {
+   "id": 42,
+   "created_at": "2024-01-17T10:07:59.452189Z",
+   "updated_at": "2026-08-26T03:59:17.376123Z",
+   "tipe_komoditas_id": 1,
+   "tipe_komoditas": {
+    "id": 1
+   },
+   "kode": "126001",
+   "kode_old": "2501",
+   "komoditas_id": 16,
+   "komoditas": {
+    "id": 16
+   },
+   "nama": "Mie Instan",
+   "kode_kbki": "",
+   "nama_kbki_bps": "",
+   "deskripsi": "",
+   "is_nasional": true,
+   "is_active": true,
+   "qty": 1,
+   "harga_min": 2500,
+   "harga_max": 10000,
+   "kenaikan_max": 500,
+   "penurunan_max": 25,
+   "satuan_id": 47,
+   "satuan": {
+    "id": 47,
+    "created_at": "2023-12-21T00:54:24.842055Z",
+    "updated_at": "2023-12-21T00:54:24.842055Z",
+    "display": "bks",
+    "deskripsi": "Bungkus",
+    "is_active": true
+   },
+   "order": 1400,
+   "produk": [],
+   "order_public": 0,
+   "is_public": true,
+   "coicop_7": "0111047",
+   "coicop_10": "0111047001"
+  },
+  {
+   "id": 52,
+   "created_at": "2024-01-17T10:07:59.452189Z",
+   "updated_at": "2026-09-24T03:05:01.526107Z",
+   "tipe_komoditas_id": 1,
+   "tipe_komoditas": {
+    "id": 1
+   },
+   "kode": "111005",
+   "kode_old": "",
+   "komoditas_id": 1,
+   "komoditas": {
+    "id": 1
+   },
+   "nama": "Beras Medium",
+   "kode_kbki": "null",
+   "nama_kbki_bps": "",
+   "deskripsi": "",
+   "is_nasional": true,
+   "is_active": true,
+   "qty": 1,
+   "harga_min": 9000,
+   "harga_max": 70000,
+   "kenaikan_max": 150,
+   "penurunan_max": 20,
+   "satuan_id": 43,
+   "satuan": {
+    "id": 43,
+    "created_at": "2023-12-21T00:54:24.407453Z",
+    "updated_at": "2023-12-21T00:54:24.407453Z",
+    "display": "kg",
+    "deskripsi": "kg",
+    "is_active": true
+   },
+   "order": 101,
+   "produk": [],
+   "order_public": 0,
+   "is_public": true,
+   "coicop_7": "0111001",
+   "coicop_10": "0111001002"
+  }
+ ]
+}

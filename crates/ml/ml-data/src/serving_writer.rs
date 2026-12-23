@@ -155,8 +155,8 @@ pub async fn commit_to_postgres_with_origin(
         INSERT INTO ml_training_cycles (
             cycle_id, cycle_timestamp, data_cutoff, duration_ms, status, pesan, versi_kode,
             target_inflasi, jumlah, model_metrics, s3_serving_prefix, manifest_uri,
-            is_synthetic, run_origin, updated_at
-        ) VALUES ($1, $2, $3, $4, 'BERJALAN', $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+            is_synthetic, run_origin, kalender_versi, kalender_hash, updated_at
+        ) VALUES ($1, $2, $3, $4, 'BERJALAN', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
         ON CONFLICT (cycle_id) DO UPDATE
         SET status = 'BERJALAN',
             duration_ms = EXCLUDED.duration_ms,
@@ -166,6 +166,8 @@ pub async fn commit_to_postgres_with_origin(
             manifest_uri = EXCLUDED.manifest_uri,
             is_synthetic = EXCLUDED.is_synthetic,
             run_origin = EXCLUDED.run_origin,
+            kalender_versi = EXCLUDED.kalender_versi,
+            kalender_hash = EXCLUDED.kalender_hash,
             updated_at = now()
         "#,
     )
@@ -182,6 +184,16 @@ pub async fn commit_to_postgres_with_origin(
     .bind(manifest_uri)
     .bind(is_synthetic)
     .bind(run_origin)
+    .bind(
+        s.model_metrics
+            .pointer("/kalender/versi")
+            .and_then(serde_json::Value::as_i64),
+    )
+    .bind(
+        s.model_metrics
+            .pointer("/kalender/hash")
+            .and_then(serde_json::Value::as_str),
+    )
     .execute(&mut *tx)
     .await
     .map_err(|e| DomainError::Storage(format!("gagal upsert ml_training_cycles: {e}")))?;

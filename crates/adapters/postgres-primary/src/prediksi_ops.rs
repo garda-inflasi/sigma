@@ -15,7 +15,7 @@ use prediksi::kesegaran::{
 };
 use prediksi::komoditas::nama_di_luar_master;
 use prediksi::pelatihan::{
-    MetrikModel, ModelBaru, ProyeksiBaru, SUMBER_ENTRI, SeriHarga, TitikHarga, hari_libur,
+    MetrikModel, ModelBaru, ProyeksiBaru, SUMBER_ENTRI, SeriHarga, TitikHarga,
 };
 use prediksi::proyeksi::{BahanProyeksi, HargaHarian, TitikProyeksi};
 use prediksi::{ProyeksiDasar, SimulasiHasil, SimulasiInput};
@@ -606,18 +606,43 @@ impl PgPrediksiOps {
         .await
         .map_err(|e| map_db("seri_harga", e))?;
 
+        // Public holidays only: the weekly pattern of the models already covers Sundays.
+        let libur: Vec<(Option<String>, NaiveDate)> = sqlx::query_as(
+            "SELECT DISTINCT w.kabupaten_kode::text, d::date
+               FROM kalender_peristiwa p
+               LEFT JOIN kalender_peristiwa_wilayah w ON w.peristiwa_id = p.id
+              CROSS JOIN LATERAL generate_series(p.tanggal_mulai, p.tanggal_selesai, INTERVAL '1 day') d
+              WHERE p.status = 'DISETUJUI' AND p.hari_libur AND p.tanggal_selesai >= $1::date
+              ORDER BY 2",
+        )
+        .bind(sejak)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("seri_harga_libur", e))?;
+        let berlaku = |kab: &str, wilayah: &Option<String>| wilayah.as_deref().is_none_or(|w| w == kab);
+        let hari_libur = |kab: &str, t: NaiveDate| libur.iter().any(|(w, d)| *d == t && berlaku(kab, w));
+
         let mut seri: BTreeMap<(String, String), Vec<TitikHarga>> = BTreeMap::new();
         for (kabupaten, sumber, tanggal, nilai, hujan_lebat) in rows {
+            let hari_libur = hari_libur(&kabupaten, tanggal);
             seri.entry((kabupaten, sumber)).or_default().push(TitikHarga {
                 tanggal,
                 nilai,
                 hujan_lebat,
-                hari_libur: hari_libur(tanggal),
+                hari_libur,
             });
         }
         Ok(seri
             .into_iter()
-            .map(|((kabupaten_kode, sumber), titik)| SeriHarga { kabupaten_kode, sumber, titik })
+            .map(|((kabupaten_kode, sumber), titik)| {
+                let akhir = titik.last().map(|t| t.tanggal);
+                let libur_mendatang = libur
+                    .iter()
+                    .filter(|(w, d)| akhir.is_some_and(|a| *d > a) && berlaku(&kabupaten_kode, w))
+                    .map(|(_, d)| *d)
+                    .collect();
+                SeriHarga { kabupaten_kode, sumber, titik, libur_mendatang }
+            })
             .collect())
     }
 

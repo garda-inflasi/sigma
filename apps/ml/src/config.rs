@@ -13,6 +13,8 @@ use ml_domain::constants::{
 };
 use serde::Serialize;
 
+use crate::backtest::{DisasterTreatment, ModelOptions};
+
 /// Wrapper preventing secret values from leaking via `Debug`, `Display`, or JSON logs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SecretString(String);
@@ -86,12 +88,48 @@ pub struct MlConfig {
     pub mlflow_experiment: String,
     pub n_jobs: usize,
     pub max_train_rows: usize,
+    /// How the pooled models are trained and which calendar components they use.
+    pub model_options: ModelOptions,
     /// Days of prices, weather and regional context a cycle reads.
     pub history_days: u32,
     pub selection_interval_hours: u32,
     pub lease_seconds: u64,
     pub schedule_offset_minutes: u32,
     pub force_hgb_fallback: bool,
+}
+
+/// Training options. A component that did not improve the evaluation stays off here, not in the code.
+fn parse_model_options(env: &HashMap<String, String>) -> Result<ModelOptions, String> {
+    let bawaan = ModelOptions::terpilih();
+    let get = |k: &str| env.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
+    let angka = |k: &str, bawaan: f64, sah: std::ops::RangeInclusive<f64>| match get(k) {
+        None => Ok(bawaan),
+        Some(v) => v
+            .parse::<f64>()
+            .ok()
+            .filter(|x| sah.contains(x))
+            .ok_or_else(|| format!("{k} harus angka {} sampai {}", sah.start(), sah.end())),
+    };
+    let half_life = angka("ML_PARUH_UMUR_HARI", bawaan.half_life_days.unwrap_or(0.0), 0.0..=3_650.0)?;
+    let target_calendar = match get("ML_KALENDER_TARGET").map(str::to_ascii_lowercase).as_deref() {
+        None => bawaan.target_calendar,
+        Some("1" | "true" | "yes") => true,
+        Some("0" | "false" | "no") => false,
+        Some(_) => return Err("ML_KALENDER_TARGET harus true atau false".into()),
+    };
+    let disaster = match get("ML_BENCANA_PERLAKUAN") {
+        None => bawaan.disaster,
+        Some(v) => DisasterTreatment::parse(v)
+            .ok_or("ML_BENCANA_PERLAKUAN harus ABAIKAN, FITUR, atau BOBOT_RENDAH")?,
+    };
+    Ok(ModelOptions {
+        window_days: parse_usize(env, "ML_JENDELA_LATIH_HARI", bawaan.window_days, 60)?,
+        max_rows: parse_usize(env, "ML_BARIS_LATIH_MAKS", bawaan.max_rows, 500)?,
+        half_life_days: (half_life > 0.0).then_some(half_life),
+        event_weight: angka("ML_BOBOT_PERISTIWA", bawaan.event_weight, 1.0..=20.0)?,
+        target_calendar,
+        disaster,
+    })
 }
 
 impl MlConfig {
@@ -153,7 +191,7 @@ impl MlConfig {
 
         let n_jobs = parse_usize(env, "ML_N_JOBS", 4, 1)?;
         let max_train_rows = parse_usize(env, "ML_MAX_TRAIN_ROWS", 150_000, 100)?;
-        let history_days = parse_u32(env, "ML_HISTORY_DAYS", 400, 30)?;
+        let history_days = parse_u32(env, "ML_HISTORY_DAYS", 1_100, 30)?;
         let selection_interval_hours = parse_u32(env, "ML_INTERVAL_SELEKSI_JAM", 24, 1)?;
         let lease_seconds = parse_u64(env, "ML_LEASE_SECONDS", 300, 30)?;
         let schedule_offset_minutes = parse_u32(env, "ML_SCHEDULE_OFFSET_MINUTES", 5, 0)?;
@@ -198,6 +236,7 @@ impl MlConfig {
             mlflow_experiment,
             n_jobs,
             max_train_rows,
+            model_options: parse_model_options(env)?,
             history_days,
             selection_interval_hours,
             lease_seconds,

@@ -158,8 +158,8 @@ services:
     restart: unless-stopped
     command: ["worker", "--mode", "${ML_WORKER_MODE:-live}"]
     stop_grace_period: 30s
-    # Riwayat harga 400 hari penuh (±110 ribu baris) pernah menyentuh 256m dan dihentikan kernel.
-    mem_limit: 512m
+    # Riwayat harga 1.100 hari (ML_HISTORY_DAYS, ±146 ribu baris); 400 hari pernah menyentuh 256m dan dihentikan kernel.
+    mem_limit: 768m
     read_only: true
     security_opt:
       - no-new-privileges:true

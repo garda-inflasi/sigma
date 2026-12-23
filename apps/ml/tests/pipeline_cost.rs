@@ -114,6 +114,7 @@ fn forecasting_step_cost_on_a_realistic_cycle() {
         context: &context,
         weather: &weather,
         macro_points: &macro_points,
+        calendar: &ml_features::calendar_index::CalendarIndex::default(),
         cycle_date: cycle,
         cycle_id: "C20261222T10Z",
         trained_at: Utc::now(),

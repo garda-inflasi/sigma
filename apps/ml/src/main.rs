@@ -57,6 +57,9 @@ enum Command {
         /// Titik asal pertama yang dinilai.
         #[arg(long, default_value = "2024-12-01")]
         mulai: chrono::NaiveDate,
+        /// Awalan nama varian yang dijalankan (dipisah koma); kosong berarti semua.
+        #[arg(long, value_delimiter = ',')]
+        varian: Vec<String>,
     },
     /// Periksa `/readyz` pada ops port lokal (untuk Docker/K8s HEALTHCHECK).
     Healthcheck {
@@ -87,8 +90,8 @@ async fn main() {
         return;
     }
 
-    if let Command::Evaluasi { riwayat_hari, mulai } = cmd {
-        match evaluasi::run(&cfg, evaluasi::EvalArgs { history_days: riwayat_hari, mulai }).await {
+    if let Command::Evaluasi { riwayat_hari, mulai, varian } = cmd {
+        match evaluasi::run(&cfg, evaluasi::EvalArgs { history_days: riwayat_hari, mulai, varian }).await {
             Ok(hasil) => println!("{}", serde_json::to_string_pretty(&hasil).unwrap_or_default()),
             Err(err) => {
                 eprintln!("evaluasi gagal: {err}");

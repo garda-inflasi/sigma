@@ -16,13 +16,14 @@ use std::time::Instant;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use ml_data::artifact_store::S3ObjectStore;
+use ml_data::calendar::{CalendarScope, load_calendar};
 use ml_data::indikator_makro::load_bps_indicators;
 use ml_data::raw_discovery::RawLocation;
 use ml_data::raw_reader::filter_and_dedup_raw_prices;
 use ml_data::region_context::load_region_context;
 use ml_data::time_utils::to_wib_date;
 use ml_domain::constants::INFERENCE_Z_80;
-use ml_features::calendar_features::{AWAL_RAMADAN, IDULADHA, IDULFITRI};
+use ml_features::calendar_index::CalendarIndex;
 use ml_features::macro_features::bps_macro_points;
 use ml_features::panel::{CommodityPanel, WeatherIndex};
 use ml_features::region_graph::RegionGraph;
@@ -30,8 +31,8 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 
 use crate::backtest::{
-    Candidate, EvalPoint, HORIZONS, LocalPaths, ModelOptions, ORIGINS_PER_FOLD, PooledFit, fit_pooled,
-    local_paths_at, select,
+    Candidate, DisasterTreatment, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, ModelOptions,
+    ORIGINS_PER_FOLD, PooledFit, fit_pooled, local_paths_at, select,
 };
 use crate::config::MlConfig;
 use crate::fusion::build_fused_series;
@@ -41,8 +42,6 @@ use crate::publish::{error_sigma, sigma_path};
 use crate::series::build_weather_history;
 use crate::worker::{load_live_inputs, load_macro_records};
 
-/// Days either side of a big holiday that count as its event window.
-pub const EVENT_WINDOW_DAYS: i64 = 7;
 /// Origins a selection looks back on, as in a cycle: four folds of seven days.
 const SELECTION_ORIGINS: usize = 28;
 const THREADS: usize = 4;
@@ -52,6 +51,8 @@ pub struct EvalArgs {
     pub history_days: i64,
     /// First origin that is scored.
     pub mulai: NaiveDate,
+    /// Prefixes of the variants to run; empty runs all of them.
+    pub varian: Vec<String>,
 }
 
 /// One way of training the models.
@@ -61,11 +62,63 @@ pub struct Variant {
     pub opts: ModelOptions,
 }
 
+/// (a) today's training; (b) a long history with recency weights; (c) with the calendar of the target day; (d) with
+/// each disaster treatment on top of (c), and on top of (a) alone.
 pub fn variants() -> Vec<Variant> {
-    vec![Variant {
-        nama: "a_sekarang",
-        opts: ModelOptions::default(),
-    }]
+    let a = ModelOptions::default();
+    let b = ModelOptions::terpilih();
+    let c = ModelOptions {
+        target_calendar: true,
+        ..b
+    };
+    let v = |nama, opts| Variant { nama, opts };
+    vec![
+        v("a_sekarang", a),
+        v("b_riwayat_panjang", b),
+        v(
+            "b0_tanpa_bobot_peristiwa",
+            ModelOptions {
+                event_weight: 1.0,
+                ..b
+            },
+        ),
+        v(
+            "b2_bencana_bobot",
+            ModelOptions {
+                disaster: DisasterTreatment::BobotRendah,
+                ..b
+            },
+        ),
+        v(
+            "b3_bencana_fitur",
+            ModelOptions {
+                disaster: DisasterTreatment::Fitur,
+                ..b
+            },
+        ),
+        v("c_kalender_target", c),
+        v(
+            "d_bencana_fitur",
+            ModelOptions {
+                disaster: DisasterTreatment::Fitur,
+                ..c
+            },
+        ),
+        v(
+            "d_bencana_bobot",
+            ModelOptions {
+                disaster: DisasterTreatment::BobotRendah,
+                ..c
+            },
+        ),
+        v(
+            "e_kalender_saja",
+            ModelOptions {
+                target_calendar: true,
+                ..a
+            },
+        ),
+    ]
 }
 
 /// Sum of absolute percentage errors, interval hits and points.
@@ -150,6 +203,8 @@ struct VariantScore {
     /// Series × (system MAPE, baseline MAPE) on all targets and on event targets.
     series: Vec<(f64, f64, f64, f64)>,
     fit_ms: u128,
+    /// System and baseline per commodity.
+    per_commodity: BTreeMap<String, (Split, Split)>,
 }
 
 impl VariantScore {
@@ -164,10 +219,12 @@ impl VariantScore {
         }
         self.series.extend(o.series);
         self.fit_ms += o.fit_ms;
+        self.per_commodity.extend(o.per_commodity);
     }
 
     fn json(&self) -> Value {
-        let menang = |f: fn(&(f64, f64, f64, f64)) -> (f64, f64)| {
+        type Pick = fn(&(f64, f64, f64, f64)) -> (f64, f64);
+        let menang = |f: Pick| {
             self.series
                 .iter()
                 .filter(|s| {
@@ -194,44 +251,24 @@ impl VariantScore {
             "kandidat": self.per_candidate.iter().map(|(c, s)| (c.family().as_str().to_string(), json!({
                 "semua": round(Split::balanced(&s.all)), "peristiwa": round(Split::balanced(&s.event)),
             }))).collect::<serde_json::Map<_, _>>(),
+            "komoditas": self.per_commodity.iter().map(|(k, (s, b))| (k.clone(), json!({
+                "sistem": [round(Split::balanced(&s.all)), round(Split::balanced(&s.event))],
+                "baseline": [round(Split::balanced(&b.all)), round(Split::balanced(&b.event))],
+            }))).collect::<serde_json::Map<_, _>>(),
             "waktu_latih_ms": u64::try_from(self.fit_ms).unwrap_or(u64::MAX),
         })
     }
 }
 
-/// Days within [`EVENT_WINDOW_DAYS`] of a big holiday.
-#[derive(Debug, Clone)]
-pub struct EventWindow {
-    days: Vec<NaiveDate>,
-}
-
-impl EventWindow {
-    pub fn from_tables() -> Self {
-        let days = IDULFITRI
-            .iter()
-            .chain(&IDULADHA)
-            .chain(&AWAL_RAMADAN)
-            .filter_map(|&(y, m, d)| NaiveDate::from_ymd_opt(y, m, d))
-            .collect();
-        Self { days }
-    }
-
-    pub fn contains(&self, day: NaiveDate) -> bool {
-        self.days
-            .iter()
-            .any(|d| (day - *d).num_days().abs() <= EVENT_WINDOW_DAYS)
-    }
-}
-
 type Key = (usize, usize, usize);
 
-/// Local paths per (series, origin); the same for every variant.
-fn local_table(panel: &CommodityPanel, from: usize) -> BTreeMap<(usize, usize), LocalPaths> {
+/// Local paths per (series, origin); the same for every variant with the same calendar option.
+fn local_table(panel: &CommodityPanel, from: usize, calendar: bool) -> BTreeMap<(usize, usize), LocalPaths> {
     let mut out = BTreeMap::new();
     for s in 0..panel.regencies.len() {
         for o in from..panel.n_days {
             if panel.log_price[s][o].is_some() && HORIZONS.iter().any(|&h| panel.target(s, o, h).is_some()) {
-                out.insert((s, o), local_paths_at(panel, s, o));
+                out.insert((s, o), local_paths_at(panel, s, o, calendar));
             }
         }
     }
@@ -243,7 +280,6 @@ fn evaluate_commodity(
     local: &BTreeMap<(usize, usize), LocalPaths>,
     warmup: usize,
     first: usize,
-    window: &EventWindow,
     opts: &ModelOptions,
 ) -> VariantScore {
     let mut out = VariantScore::default();
@@ -325,8 +361,13 @@ fn evaluate_commodity(
 
     for (c, points) in &preds {
         let split = out.per_candidate.entry(*c).or_default();
-        for (&(_, h, o), p) in points.range(..).filter(|(k, _)| k.2 >= first) {
-            split.add(h, window.contains(panel.date(o + h)), ape(p), false);
+        for (&(s, h, o), p) in points.range(..).filter(|(k, _)| k.2 >= first) {
+            split.add(
+                h,
+                panel.calendar[s].near_big_day(panel.date(o + h), EVENT_WINDOW_DAYS),
+                ape(p),
+                false,
+            );
         }
     }
 
@@ -385,7 +426,7 @@ fn evaluate_commodity(
                         continue;
                     };
                     let sys = get(sel.champion).unwrap_or(base);
-                    let event = window.contains(panel.date(o + h));
+                    let event = panel.calendar[s].near_big_day(panel.date(o + h), EVENT_WINDOW_DAYS);
                     let hit = |p: &EvalPoint, sg: &[f64]| {
                         (p.pred_log - p.actual_log).abs()
                             <= INFERENCE_Z_80 * sg.get(h - 1).copied().unwrap_or(0.0)
@@ -424,12 +465,7 @@ fn ape(p: &EvalPoint) -> f64 {
 }
 
 /// Evaluate every variant on the same series and origins.
-pub fn evaluate(
-    input: &PipelineInput<'_>,
-    args: &EvalArgs,
-    variants: &[Variant],
-    window: &EventWindow,
-) -> Value {
+pub fn evaluate(input: &PipelineInput<'_>, args: &EvalArgs, variants: &[Variant]) -> Value {
     let graph = RegionGraph::new(&input.context.edges, &input.context.disruptions);
     let mut by_commodity: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, f) in input.fused.iter().enumerate() {
@@ -450,13 +486,31 @@ pub fn evaluate(
                         continue;
                     };
                     let warmup = first.saturating_sub(SELECTION_ORIGINS + 35).max(1);
-                    let local = local_table(&panel, warmup);
+                    let needed = |c: bool| variants.iter().any(|v| v.opts.target_calendar == c);
+                    let table = |c: bool| {
+                        if needed(c) {
+                            local_table(&panel, warmup, c)
+                        } else {
+                            BTreeMap::new()
+                        }
+                    };
+                    let local = [table(false), table(true)];
                     let scores: Vec<VariantScore> = variants
                         .iter()
-                        .map(|v| evaluate_commodity(&panel, &local, warmup, first, window, &v.opts))
+                        .map(|v| {
+                            evaluate_commodity(
+                                &panel,
+                                &local[usize::from(v.opts.target_calendar)],
+                                warmup,
+                                first,
+                                &v.opts,
+                            )
+                        })
                         .collect();
                     if let Ok(mut t) = total.lock() {
-                        for (a, b) in t.iter_mut().zip(scores) {
+                        for (a, mut b) in t.iter_mut().zip(scores) {
+                            b.per_commodity
+                                .insert((*kode).to_string(), (b.system.clone(), b.baseline.clone()));
                             a.merge(b);
                         }
                     }
@@ -503,6 +557,17 @@ pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
     let (macro_records, _) = load_macro_records(&store, &pool, loc, today, days).await;
     let bps = load_bps_indicators(&pool, today).await;
     let context = load_region_context(&pool, today, days).await;
+    let snapshot = load_calendar(&pool, CalendarScope::WithDraftDisasters).await;
+    if snapshot.events.is_empty() {
+        return Err(snapshot
+            .peringatan
+            .unwrap_or_else(|| "Kalender Aceh kosong".into()));
+    }
+    let calendar = CalendarIndex::new(&snapshot);
+    let variants: Vec<Variant> = variants()
+        .into_iter()
+        .filter(|v| args.varian.is_empty() || args.varian.iter().any(|n| v.nama.starts_with(n.as_str())))
+        .collect();
     let mut macro_points = macro_points_from_records(&macro_records);
     for (region, points) in bps_macro_points(&bps.observations) {
         macro_points.entry(region).or_default().extend(points);
@@ -535,19 +600,21 @@ pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
         context: &context,
         weather: &weather,
         macro_points: &macro_points,
+        calendar: &calendar,
         cycle_date: today,
         cycle_id: "EVALUASI",
         trained_at: now,
         options: ModelOptions::default(),
     };
-    let hasil =
-        tokio::task::block_in_place(|| evaluate(&input, &args, &variants(), &EventWindow::from_tables()));
+    let hasil = tokio::task::block_in_place(|| evaluate(&input, &args, &variants));
     Ok(json!({
         "dari": args.mulai,
         "sampai": today - TimeDelta::days(1),
         "riwayat_hari": days,
         "seri": fused.series.len(),
         "hari_harga_per_seri": { "min": at(0.0), "median": at(0.5), "maks": at(1.0) },
+        "kalender": { "versi": snapshot.versi, "hash": snapshot.hash, "peristiwa": snapshot.events.len(),
+                      "fase_bencana": snapshot.phases.len() },
         "varian": hasil,
         "durasi_ms": started.elapsed().as_millis() as u64,
     }))
@@ -556,14 +623,6 @@ pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn event_window_covers_seven_days_either_side() {
-        let w = EventWindow::from_tables();
-        let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
-        assert!(w.contains(d(3, 14)) && w.contains(d(3, 28)));
-        assert!(!w.contains(d(3, 29)) && !w.contains(d(8, 1)));
-    }
 
     #[test]
     fn splits_are_balanced_over_horizons() {

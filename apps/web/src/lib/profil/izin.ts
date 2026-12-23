@@ -99,6 +99,18 @@ export const INFO_IZIN: Record<Permission, InfoIzin> = {
     kelompok: "Policy brief",
   },
   "kpi.lihat": { label: "Melihat indikator kinerja (KPI)", kelompok: "KPI" },
+  "kalender.lihat": {
+    label: "Melihat Kalender Aceh",
+    kelompok: "Kalender Aceh",
+  },
+  "kalender.kelola": {
+    label: "Menyusun dan mengajukan perubahan Kalender Aceh",
+    kelompok: "Kalender Aceh",
+  },
+  "kalender.setujui": {
+    label: "Menyetujui perubahan Kalender Aceh",
+    kelompok: "Kalender Aceh",
+  },
   "master.lihat": { label: "Melihat master data", kelompok: "Master data" },
   "master.ajukan": {
     label: "Mengajukan perubahan master data",

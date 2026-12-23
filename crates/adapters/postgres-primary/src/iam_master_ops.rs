@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
 
-/// Verify `backoffice::ALL_PERMISSIONS` (36) matches PostgreSQL `permissions` table.
+/// Verify `backoffice::ALL_PERMISSIONS` (39) matches PostgreSQL `permissions` table.
 pub async fn verify_catalog_against_db(pool: &PgPool) -> Result<(), KernelError> {
     let codes: Vec<String> = sqlx::query_scalar("SELECT nama FROM permissions ORDER BY nama")
         .fetch_all(pool)

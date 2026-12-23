@@ -14,7 +14,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
-use crate::ops_11_16::PgOps1116;
+use crate::ops_11_16::{PgOps1116, map_gangguan};
 
 fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
     tracing::error!(context = ctx, error = %e, "postgres query failed");
@@ -37,7 +37,9 @@ pub struct GangguanUbah {
     pub radius_m: Option<i32>,
     pub keterangan: Option<String>,
     pub aktif: Option<bool>,
+    pub mulai: Option<DateTime<Utc>>,
     pub perkiraan_selesai: Option<DateTime<Utc>>,
+    pub bencana_id: Option<Uuid>,
 }
 
 /// Supply balance of one commodity in one period.
@@ -94,7 +96,7 @@ impl PgOps1116 {
             "SELECT to_jsonb(t) FROM (
                 SELECT g.id::text AS id, g.kode, g.judul, g.jenis, g.tingkat, g.kabupaten_kode,
                        k.nama AS kabupaten_nama, g.ruas_jalan, g.lat, g.lng, g.radius_m, g.keterangan,
-                       g.aktif, g.mulai, g.perkiraan_selesai
+                       g.aktif, g.mulai, g.perkiraan_selesai, g.bencana_id
                   FROM gangguan_jalan g
                   LEFT JOIN kabupaten k ON k.kode = g.kabupaten_kode
                  WHERE $1::boolean IS NULL OR g.aktif = $1
@@ -153,7 +155,7 @@ impl PgOps1116 {
     ) -> Result<bool, KernelError> {
         let mut tx = self.pool.begin().await.map_err(|e| map_db("ubah_gangguan_begin", e))?;
         let foto = "SELECT to_jsonb(t) FROM (SELECT kode, judul, jenis, tingkat, ruas_jalan, lat, lng, radius_m,
-                           keterangan, aktif, perkiraan_selesai
+                           keterangan, aktif, mulai, perkiraan_selesai, bencana_id
                       FROM gangguan_jalan WHERE id = $1 FOR UPDATE) t";
         let baca = |ctx: &'static str| move |e| map_db(ctx, e);
         let Some(sebelum) = sqlx::query_scalar::<_, Value>(foto)
@@ -170,6 +172,7 @@ impl PgOps1116 {
                     ruas_jalan = COALESCE($5, ruas_jalan), lat = COALESCE($6, lat), lng = COALESCE($7, lng),
                     radius_m = COALESCE($8, radius_m), keterangan = COALESCE($9, keterangan),
                     aktif = COALESCE($10, aktif), perkiraan_selesai = COALESCE($11, perkiraan_selesai),
+                    mulai = COALESCE($12, mulai), bencana_id = COALESCE($13, bencana_id),
                     diperbarui_pada = now()
               WHERE id = $1",
         )
@@ -184,9 +187,20 @@ impl PgOps1116 {
         .bind(u.keterangan.as_deref())
         .bind(u.aktif)
         .bind(u.perkiraan_selesai)
+        .bind(u.mulai)
+        .bind(u.bencana_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| map_db("ubah_gangguan", e))?;
+        .map_err(|e| map_gangguan("ubah_gangguan", e))?;
+        let terbalik: Option<bool> =
+            sqlx::query_scalar("SELECT perkiraan_selesai < mulai FROM gangguan_jalan WHERE id = $1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(baca("ubah_gangguan_rentang"))?;
+        if (u.mulai.is_some() || u.perkiraan_selesai.is_some()) && terbalik == Some(true) {
+            return Err(KernelError::Validation("perkiraan_selesai tidak boleh sebelum mulai".into()));
+        }
         let sesudah: Value = sqlx::query_scalar(foto)
             .bind(id)
             .fetch_one(&mut *tx)

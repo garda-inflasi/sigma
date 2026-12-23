@@ -1,4 +1,4 @@
--- GARDA INFLASI - Auth & RBAC Reference Seed Data (14 Peran & 36 Izin)
+-- GARDA INFLASI - Auth & RBAC Reference Seed Data (14 Peran & 39 Izin)
 
 -- =====================================================================
 -- Tabel: roles (14 baris)
@@ -21,7 +21,7 @@ INSERT INTO roles (kunci, label, lapis, urutan) VALUES
 ON CONFLICT (kunci) DO NOTHING;
 
 -- =====================================================================
--- Tabel: permissions (36 baris)
+-- Tabel: permissions (39 baris)
 -- =====================================================================
 INSERT INTO permissions (nama, deskripsi, kelompok) VALUES
   ('audit.lihat', 'Melihat jejak audit', 'Pengguna dan audit'),
@@ -47,6 +47,9 @@ INSERT INTO permissions (nama, deskripsi, kelompok) VALUES
   ('intervensi.lihat', 'Melihat daftar intervensi', 'Intervensi'),
   ('intervensi.setujui', 'Menyetujui intervensi', 'Intervensi'),
   ('intervensi.setujui_fiskal', 'Menyetujui dukungan fiskal intervensi', 'Intervensi'),
+  ('kalender.kelola', 'Menyusun dan mengajukan perubahan Kalender Aceh', 'Kalender Aceh'),
+  ('kalender.lihat', 'Melihat Kalender Aceh', 'Kalender Aceh'),
+  ('kalender.setujui', 'Menyetujui perubahan Kalender Aceh', 'Kalender Aceh'),
   ('kpi.lihat', 'Melihat indikator kinerja (KPI)', 'KPI'),
   ('logistik.kelola', 'Merencanakan dan menyimpan rute distribusi', 'Spasial dan logistik'),
   ('master.ajukan', 'Mengajukan perubahan master data', 'Master data'),
@@ -63,9 +66,28 @@ INSERT INTO permissions (nama, deskripsi, kelompok) VALUES
 ON CONFLICT (nama) DO NOTHING;
 
 -- =====================================================================
--- Tabel: role_permissions (183 baris)
+-- Tabel: role_permissions (231 baris)
 -- =====================================================================
 INSERT INTO role_permissions (role_kunci, permission_nama) VALUES
+  ('STRATEGIS_FMIPA', 'kalender.lihat'),
+  ('STRATEGIS_FMIPA', 'kalender.setujui'),
+  ('STRATEGIS_BI', 'kalender.lihat'),
+  ('STRATEGIS_BPS', 'kalender.lihat'),
+  ('STRATEGIS_BPS', 'kalender.setujui'),
+  ('STRATEGIS_DJPB', 'kalender.lihat'),
+  ('MANAJER_PROGRAM', 'kalender.kelola'),
+  ('MANAJER_PROGRAM', 'kalender.lihat'),
+  ('MANAJER_DATA', 'kalender.kelola'),
+  ('MANAJER_DATA', 'kalender.lihat'),
+  ('MANAJER_KEBIJAKAN', 'kalender.lihat'),
+  ('MANAJER_PEMBIAYAAN', 'kalender.lihat'),
+  ('MANAJER_RISIKO', 'kalender.lihat'),
+  ('MANAJER_MUTU', 'kalender.lihat'),
+  ('OPS_KOORDINATOR', 'kalender.lihat'),
+  ('OPS_AGREGATOR', 'kalender.lihat'),
+  ('ADMIN_SISTEM', 'kalender.kelola'),
+  ('ADMIN_SISTEM', 'kalender.lihat'),
+  ('ADMIN_SISTEM', 'kalender.setujui'),
   ('STRATEGIS_FMIPA', 'audit.lihat'),
   ('STRATEGIS_FMIPA', 'brief.lihat'),
   ('STRATEGIS_FMIPA', 'brief.setujui'),

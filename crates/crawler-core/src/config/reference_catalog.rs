@@ -261,6 +261,40 @@ pub fn sp2kp_commodity_code(variant_id: i64) -> Option<&'static str> {
     SP2KP_VARIANTS.iter().find(|(id, _)| *id == variant_id).map(|(_, code)| *code)
 }
 
+/// SP2KP `kode_kab_kota` and the BPS code of the same regency, from `/master/api/wilayah/kab-kota/11` by name.
+///
+/// They look like BPS codes but 15 of the 23 mean another regency: `1105` is Aceh Barat for SP2KP and Aceh Timur for
+/// BPS. Never send or store one as the other.
+pub const SP2KP_TO_BPS_REGIONS: &[(&str, &str)] = &[
+    ("1101", "1103"), // Kab. Aceh Selatan
+    ("1102", "1104"), // Kab. Aceh Tenggara
+    ("1103", "1105"), // Kab. Aceh Timur
+    ("1104", "1106"), // Kab. Aceh Tengah
+    ("1105", "1107"), // Kab. Aceh Barat
+    ("1106", "1108"), // Kab. Aceh Besar
+    ("1107", "1109"), // Kab. Pidie
+    ("1108", "1111"), // Kab. Aceh Utara
+    ("1109", "1101"), // Kab. Simeulue
+    ("1110", "1102"), // Kab. Aceh Singkil
+    ("1111", "1110"), // Kab. Bireuen
+    ("1112", "1112"), // Kab. Aceh Barat Daya
+    ("1113", "1113"), // Kab. Gayo Lues
+    ("1114", "1116"), // Kab. Aceh Jaya
+    ("1115", "1115"), // Kab. Nagan Raya
+    ("1116", "1114"), // Kab. Aceh Tamiang
+    ("1117", "1117"), // Kab. Bener Meriah
+    ("1118", "1118"), // Kab. Pidie Jaya
+    ("1171", "1171"), // Kota Banda Aceh
+    ("1172", "1172"), // Kota Sabang
+    ("1173", "1174"), // Kota Lhokseumawe
+    ("1174", "1173"), // Kota Langsa
+    ("1175", "1175"), // Kota Subulussalam
+];
+
+pub fn sp2kp_to_bps(sp2kp_code: &str) -> Option<&'static str> {
+    SP2KP_TO_BPS_REGIONS.iter().find(|(code, _)| *code == sp2kp_code).map(|(_, bps)| *bps)
+}
+
 /// DJPK `(provinsi, pemda)` codes, in the order of the region list on the APBD portal.
 ///
 /// DJPK numbers regions in its own order, unrelated to BPS: `09` is Bireuen and `12` is Kota Banda Aceh.

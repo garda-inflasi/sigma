@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate, Weekday};
-use crawler_core::config::reference_catalog::{BPS_ACEH_PROVINCE_CODE, REGENCIES, normalize_alias};
+use crawler_core::config::reference_catalog::{
+    BPS_ACEH_PROVINCE_CODE, REGENCIES, normalize_alias, sp2kp_to_bps,
+};
 use crawler_core::domain::{
     CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, HttpTransport, RawCapture, TimeSeriesSpec,
 };
@@ -355,11 +357,15 @@ impl Sp2kpKemendagAdapter {
             | CrawlerError::RobotsDisallowed(_) => e,
             e => CrawlerError::HttpFetch(format!("master SP2KP tidak terbaca, dataset dihentikan: {e}")),
         })?);
-        for r in master.regencies.iter().filter(|r| r.bps_code.is_none()) {
-            tracing::warn!(
+        for r in master
+            .regencies
+            .iter()
+            .filter(|r| r.bps_code.as_deref() != sp2kp_to_bps(&r.code))
+        {
+            tracing::error!(
                 kode = r.code,
                 nama = r.name,
-                "kab/kota SP2KP tidak ada di katalog BPS"
+                "kode kab/kota SP2KP berubah: periksa SP2KP_TO_BPS_REGIONS"
             );
         }
         self.cached(|c| c.master = Some(master.clone()))?;

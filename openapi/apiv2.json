@@ -1816,6 +1816,684 @@
         "x-timeout-secs": 15
       }
     },
+    "/v1/kalender": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar peristiwa Kalender Aceh",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Buat draf peristiwa",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/bencana": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Bencana beserta fase per kabupaten",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/dampak": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Dampak peristiwa ke harga dan model",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 20
+      }
+    },
+    "/v1/kalender/ekspor": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ekspor peristiwa (CSV)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 30
+      }
+    },
+    "/v1/kalender/fase/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus fase bencana yang belum disetujui",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tutup atau lengkapi fase bencana",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/fase/{id}/perpanjang": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Perpanjang fase sebagai baris baru",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/impor": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Impor peristiwa dari berkas sebagai draf",
+        "x-body-limit-bytes": 2097152,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 60
+      }
+    },
+    "/v1/kalender/kelengkapan": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Kelengkapan kalender satu tahun",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/regulasi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar dasar hukum",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tambah dasar hukum",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/regulasi/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus dasar hukum yang tidak dirujuk",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah dasar hukum",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/salin-tahun": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Salin kalender ke tahun berikutnya sebagai draf",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 30
+      }
+    },
+    "/v1/kalender/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus draf atau arsipkan peristiwa",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Detail peristiwa",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ubah draf atau buat revisi peristiwa yang disetujui",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/{id}/ajukan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Ajukan peristiwa untuk disetujui",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/{id}/fase": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tambah fase bencana per kabupaten",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.kelola",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/{id}/riwayat": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat perubahan peristiwa",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.lihat",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/{id}/setujui": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Setujui peristiwa (bukan pengajunya)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.setujui",
+        "x-timeout-secs": 10
+      }
+    },
+    "/v1/kalender/{id}/tolak": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Tolak peristiwa (bukan pengajunya)",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "kalender.setujui",
+        "x-timeout-secs": 10
+      }
+    },
     "/v1/kpi": {
       "get": {
         "responses": {

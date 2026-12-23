@@ -15258,6 +15258,20 @@ components:
                   komoditas_forecast:
                     type: array
                     items: {type: string}
+                  prediksi:
+                    type: array
+                    description: Perubahan harga terbesar yang diprediksi, satu baris per horizon.
+                    items:
+                      type: object
+                      properties:
+                        horizon: {type: integer}
+                        tanggal: {type: string, format: date}
+                        perubahan_pct: {type: number}
+                        status: {type: string, enum: [defisit, waspada, normal, surplus]}
+                        komoditas_kode: {type: string, nullable: true}
+                        komoditas_nama: {type: string, nullable: true}
+                        jumlah_komoditas: {type: integer}
+                        dari_model: {type: integer, description: Deret yang tidak sekadar mempertahankan harga terakhir}
                   inflasi:
                     type: object
                     nullable: true

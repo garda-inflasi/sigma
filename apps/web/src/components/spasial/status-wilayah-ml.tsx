@@ -38,7 +38,7 @@ const TINGKAT: { s: Severity; k: "kritis" | "siaga" | "waspada" | "info" }[] = [
 /**
  * Status hasil training per wilayah (blok `wilayah` dari `/v1/spasial/wilayah`) untuk siklus di URL: sinyal EWS
  * aktif, komoditas ber-forecast, dan sinyal indeks pangan (jujur soal kelayakan). Wilayah tanpa hasil tidak diberi
- * angka. Status peta (surplus/defisit) tetap dari data PostgreSQL dan tidak diubah.
+ * angka. Warna peta dipilih terpisah (`PilihLapisan`): prediksi harga atau neraca pasokan.
  */
 export function PanelStatusWilayahMl({
   pilih,
@@ -62,10 +62,11 @@ export function PanelStatusWilayahMl({
   return (
     <PanelPas
       judul="Sinyal pipeline per wilayah"
-      deskripsi="Hasil training, terpisah dari status peta"
+      deskripsi="Sinyal dan cakupan hasil training"
       aksi={<BadgeSiklusMl siklus={lampiran.data?.siklus} />}
       tanpaPadding
-      className="lg:shrink-0"
+      // Dibatasi agar daftar wilayah di atasnya tidak tergencet saat semua wilayah punya hasil.
+      className="lg:max-h-[42%] lg:shrink-0"
     >
       {k.jenis === "memuat" && <Shimmer className="m-3.5 h-24" />}
       {k.jenis === "siklus" && (

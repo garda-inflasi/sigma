@@ -94,13 +94,7 @@ impl PgOps1116 {
             .map(|r| {
                 // Without a balance for the period the state is unknown, which is not the same as stable.
                 let delta = r.get::<Option<f64>, _>("delta");
-                let status = match delta {
-                    None => "tanpa_data",
-                    Some(d) if d > 10.0 => "defisit",
-                    Some(d) if d > 5.0 => "waspada",
-                    Some(d) if d < -6.0 => "surplus",
-                    Some(_) => "normal",
-                };
+                let status = spasial::kelas_perubahan_harga(delta);
                 json!({
                     "kode": r.get::<String, _>("kode"),
                     "nama": r.get::<String, _>("nama"),

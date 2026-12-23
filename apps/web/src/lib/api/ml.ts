@@ -6,6 +6,7 @@
  * (tanpa backend) tidak mengarang hasil training: semua blok dilaporkan tidak tersedia.
  */
 import { apiFetch, apiFetchEnvelope, MODE_MOCK } from "./client";
+import type { MarkerWilayah } from "@/lib/peta/aceh";
 import {
   adaKonteks,
   toKonteksProyeksi,
@@ -251,6 +252,17 @@ export interface LampiranMlMentah {
           wilayah_kode: string;
           tingkat?: string;
           komoditas_forecast?: string[] | null;
+          prediksi?:
+            | {
+                horizon: number;
+                tanggal?: string | null;
+                perubahan_pct: number;
+                status: MarkerWilayah["status"];
+                komoditas_nama?: string | null;
+                jumlah_komoditas: number;
+                dari_model: number;
+              }[]
+            | null;
           inflasi?: {
             kelas?: string | null;
             kelayakan?: string | null;
@@ -534,6 +546,8 @@ export interface WilayahMl {
   wilayahKode: string;
   tingkat: string;
   komoditasForecast: string[];
+  /** Perubahan harga terbesar yang diprediksi, satu baris per horizon. */
+  prediksi: PrediksiWilayahMl[];
   inflasi: {
     kelas: string | null;
     kelayakan: KelayakanMl;
@@ -545,6 +559,18 @@ export interface WilayahMl {
   } | null;
   klaster: KlasterWilayahMl | null;
   sinyalAktif: RingkasanEwsMl;
+}
+
+export interface PrediksiWilayahMl {
+  horizon: number;
+  tanggal: string | null;
+  perubahanPct: number;
+  status: MarkerWilayah["status"];
+  /** Kosong bila semua komoditas diprediksi tetap. */
+  komoditas: string | null;
+  jumlahKomoditas: number;
+  /** Komoditas yang prediksinya bukan sekadar harga terakhir yang dipertahankan. */
+  dariModel: number;
 }
 
 export interface KlasterWilayahMl {
@@ -994,6 +1020,15 @@ export function toLampiranMl(
         tingkat:
           w.tingkat ?? (w.wilayah_kode.length <= 2 ? "PROVINSI" : "KABUPATEN"),
         komoditasForecast: [...(w.komoditas_forecast ?? [])],
+        prediksi: (w.prediksi ?? []).map((p) => ({
+          horizon: p.horizon,
+          tanggal: str(p.tanggal),
+          perubahanPct: p.perubahan_pct,
+          status: p.status,
+          komoditas: str(p.komoditas_nama),
+          jumlahKomoditas: p.jumlah_komoditas,
+          dariModel: p.dari_model,
+        })),
         inflasi: w.inflasi
           ? {
               kelas: str(w.inflasi.kelas),

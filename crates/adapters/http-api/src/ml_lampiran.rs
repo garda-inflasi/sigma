@@ -347,6 +347,36 @@ fn forecast_ringkas_json(f: &ForecastTerbit, s: &SiklusMl, hari_ini: NaiveDate) 
     v
 }
 
+/// Map layer of one region: per horizon the commodity with the largest predicted price change. `dari_model` counts
+/// the series whose forecast is not simply the last price carried forward.
+fn prediksi_wilayah(milik: &[&ForecastTerbit]) -> Vec<Value> {
+    let mut per: BTreeMap<i64, Vec<(f64, Value, &ForecastTerbit)>> = BTreeMap::new();
+    for f in milik {
+        for t in kurva_aman(f).0 {
+            if let (Some(h), Some(d)) = (t["horizon"].as_i64(), t["perubahan_p50_pct"].as_f64()) {
+                per.entry(h).or_default().push((d, t["tanggal"].clone(), f));
+            }
+        }
+    }
+    per.into_iter()
+        .filter_map(|(horizon, mut isi)| {
+            isi.sort_by(|a, b| {
+                b.0.abs().total_cmp(&a.0.abs()).then_with(|| a.2.komoditas_kode.cmp(&b.2.komoditas_kode))
+            });
+            let (delta, tanggal, f) = isi.first()?;
+            let bergerak = *delta != 0.0;
+            Some(json!({
+                "horizon": horizon, "tanggal": tanggal, "perubahan_pct": delta,
+                "status": spasial::kelas_perubahan_harga(Some(*delta)),
+                "komoditas_kode": bergerak.then_some(&f.komoditas_kode),
+                "komoditas_nama": bergerak.then_some(&f.komoditas_nama),
+                "jumlah_komoditas": isi.len(),
+                "dari_model": isi.iter().filter(|x| !x.2.is_baseline() && !x.2.is_fallback).count(),
+            }))
+        })
+        .collect()
+}
+
 fn forecast_json(f: &ForecastTerbit, kurva: Vec<Value>) -> Value {
     let horizon: Vec<i64> = kurva.iter().filter_map(|t| t["horizon"].as_i64()).collect();
     json!({
@@ -657,16 +687,17 @@ impl Perakit<'_> {
             if self.boleh_wilayah(kode) {
                 per.entry(kode.to_string()).or_insert_with(|| {
                     json!({
-                        "wilayah_kode": kode, "tingkat": tingkat(kode), "komoditas_forecast": [], "inflasi": null,
+                        "wilayah_kode": kode, "tingkat": tingkat(kode), "komoditas_forecast": [], "prediksi": [], "inflasi": null,
                         "klaster": null, "sinyal_aktif": ringkasan_sinyal(std::iter::empty()),
                     })
                 })[kunci] = isi;
             }
         };
         for kode in self.wilayah_tersedia(&forecast) {
-            let mut komoditas: Vec<&str> =
-                forecast.iter().filter(|f| f.kabupaten_kode == kode).map(|f| f.komoditas_kode.as_str()).collect();
+            let milik: Vec<&ForecastTerbit> = forecast.iter().filter(|f| f.kabupaten_kode == kode).collect();
+            let mut komoditas: Vec<&str> = milik.iter().map(|f| f.komoditas_kode.as_str()).collect();
             komoditas.sort_unstable();
+            ambil(&kode, "prediksi", json!(prediksi_wilayah(&milik)));
             ambil(&kode, "komoditas_forecast", json!(komoditas));
         }
         for i in &inflasi {
@@ -846,6 +877,30 @@ mod tests {
             "jumlah": {}, "source_freshness": [], "model_metrics": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_region_shows_its_largest_predicted_change_per_horizon() {
+        let titik = |h: i32, tgl: &str, p50: f64| json!({ "horizon": h, "tanggal": tgl, "p10": null, "p50": p50, "p90": null });
+        let naik = forecast_uji(
+            "2026-12-22",
+            json!([titik(7, "2026-12-29", 60_000.0), titik(30, "2027-01-21", 72_000.0)]),
+        );
+        let mut tetap = forecast_uji(
+            "2026-12-22",
+            json!([titik(7, "2026-12-29", 60_000.0), titik(30, "2027-01-21", 60_000.0)]),
+        );
+        tetap.komoditas_kode = "BRS-MED".into();
+        tetap.model_nama = "naive".into();
+        tetap.is_fallback = true;
+        let p = prediksi_wilayah(&[&tetap, &naik]);
+        assert_eq!(p.len(), 2);
+        // Nothing moves in 7 days: no commodity is named as the driver.
+        assert_eq!((&p[0]["status"], &p[0]["komoditas_kode"]), (&json!("normal"), &Value::Null));
+        assert_eq!((&p[1]["status"], &p[1]["komoditas_kode"]), (&json!("defisit"), &json!("CBM-KRT")));
+        assert_eq!((&p[1]["perubahan_pct"], &p[1]["horizon"]), (&json!(20.0), &json!(30)));
+        assert_eq!((&p[1]["jumlah_komoditas"], &p[1]["dari_model"]), (&json!(2), &json!(1)));
+        assert!(prediksi_wilayah(&[]).is_empty());
     }
 
     fn forecast_uji(cutoff: &str, kurva: Value) -> ForecastTerbit {

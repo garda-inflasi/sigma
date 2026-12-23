@@ -37,6 +37,7 @@ import type { GangguanPeta } from "@/components/map/region-map-leaflet";
 import { NeracaPanel } from "./neraca-panel";
 import { OptimasiPanel } from "./optimasi-panel";
 import { PemerataanPanel } from "./pemerataan-panel";
+import { PilihLapisan } from "./pilih-lapisan";
 import { PanelStatusWilayahMl } from "./status-wilayah-ml";
 import { ZOOM_GEOMETRI, type Rute } from "@/lib/api/spasial";
 import { useCan } from "@/lib/auth/session-context";
@@ -44,11 +45,19 @@ import { exportCsv } from "@/lib/csv";
 import { formatAngka, formatPersen, formatRupiah } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import {
+  META_PREDIKSI,
   META_STATUS,
   type StatusWilayah,
   type TitikPeta,
 } from "@/lib/peta/aceh";
 import type { GarisUkurPeta } from "@/lib/peta/garis-rute";
+import {
+  asalPrediksi,
+  horizonPrediksi,
+  lapisanBawaan,
+  markerPrediksi,
+  type LapisanPeta,
+} from "@/lib/peta/prediksi";
 import {
   useCariLokasi,
   useColdStorage,
@@ -60,6 +69,11 @@ import {
   useRuteDistribusi,
   useTitikDesa,
 } from "@/lib/query/hooks";
+import {
+  useLampiranMl,
+  useMlAktif,
+  useSiklusMlTerpilih,
+} from "@/lib/query/ml-hooks";
 import { cn } from "@/lib/utils";
 
 const TAB = [
@@ -79,6 +93,14 @@ const KETERANGAN_STATUS: Record<StatusWilayah, string> = {
   surplus: "Bisa jadi sumber pasokan",
   tanpa_data: "Neraca belum terisi",
 };
+const KETERANGAN_PREDIKSI: Record<StatusWilayah, string> = {
+  defisit: "Naik lebih dari 10%",
+  waspada: "Naik lebih dari 5%",
+  normal: "Tidak banyak berubah",
+  surplus: "Turun lebih dari 6%",
+  tanpa_data: "Model belum menerbitkan",
+};
+const HORIZON_BAWAAN = 7;
 const TONE_STATUS = {
   defisit: "defisit",
   waspada: "waspada",
@@ -92,7 +114,39 @@ export function PetaPage() {
   const [tab, setTab] = useTabHalaman(TAB, "peta");
   const [pilih, setPilih] = useState(params.get("wilayah") ?? undefined);
   const [saringStatus, setSaringStatus] = useState<StatusWilayah>();
-  const { data: markers, isLoading, error: galatMarker, refetch: muatMarker } = useMarkerWilayah();
+  const { data: markerNeraca, isLoading, error: galatMarker, refetch: muatMarker } = useMarkerWilayah();
+  const [cycleId] = useSiklusMlTerpilih();
+  const lampiran = useLampiranMl("/v1/spasial/wilayah", {
+    cycleId,
+    enabled: useMlAktif(),
+  });
+  const wilayahMl = useMemo(
+    () => (lampiran.data?.wilayah?.tersedia ? lampiran.data.wilayah.items : []),
+    [lampiran.data],
+  );
+  const daftarHorizon = useMemo(() => horizonPrediksi(wilayahMl), [wilayahMl]);
+  const [pilihanLapisan, setPilihanLapisan] = useState<LapisanPeta>();
+  const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
+  const horizon = daftarHorizon.includes(pilihanHorizon)
+    ? pilihanHorizon
+    : (daftarHorizon[0] ?? HORIZON_BAWAAN);
+  const lapisan =
+    pilihanLapisan ?? lapisanBawaan(markerNeraca, daftarHorizon.length > 0);
+  const prediksiTampil = lapisan === "prediksi";
+  const metaStatus = prediksiTampil ? META_PREDIKSI : META_STATUS;
+  const markers = useMemo(
+    () =>
+      prediksiTampil && markerNeraca
+        ? markerPrediksi(markerNeraca, wilayahMl, horizon)
+        : markerNeraca,
+    [prediksiTampil, markerNeraca, wilayahMl, horizon],
+  );
+  const asal = useMemo(
+    () => asalPrediksi(wilayahMl, horizon),
+    [wilayahMl, horizon],
+  );
+  // Peta menunggu lampiran ML supaya tidak berkedip dari "belum ada data" ke prediksi.
+  const petaMemuat = isLoading || (lampiran.isLoading && !pilihanLapisan);
   const { data: geometri } = useGeometriWilayah(ZOOM_GEOMETRI);
   const { data: rute, isLoading: ruteMemuat, error: galatRute, refetch: muatRute } = useRuteDistribusi();
   const { data: kandidat } = useKandidatColdStorage();
@@ -173,14 +227,16 @@ export function PetaPage() {
     () =>
       [...(markers ?? [])]
         .filter(
-          (m) => m.punyaPasar && (!saringStatus || m.status === saringStatus),
+          (m) =>
+            (prediksiTampil || m.punyaPasar) &&
+            (!saringStatus || m.status === saringStatus),
         )
         .sort(
           (a, b) =>
             META_STATUS[a.status].urutan - META_STATUS[b.status].urutan ||
             b.delta - a.delta,
         ),
-    [markers, saringStatus],
+    [markers, saringStatus, prediksiTampil],
   );
 
   // Lokasi dari geolokasi atau klik peta; wilayah hasilnya langsung dipilih di peta.
@@ -200,14 +256,22 @@ export function PetaPage() {
   const statusTampil: StatusWilayah[] = ["defisit", "waspada", "normal", "surplus"];
   if (jumlahStatus.tanpa_data > 0) statusTampil.push("tanpa_data");
   const ringkasan: ItemRingkas[] = statusTampil.map((s) => ({
-    label: META_STATUS[s].label,
+    label: metaStatus[s].label,
     nilai: markers ? `${jumlahStatus[s]} wilayah` : "–",
-    keterangan: KETERANGAN_STATUS[s],
+    keterangan: (prediksiTampil ? KETERANGAN_PREDIKSI : KETERANGAN_STATUS)[s],
     tone: TONE_STATUS[s],
-    arti: META_STATUS[s].arti,
+    arti: metaStatus[s].arti,
     aktif: saringStatus === s,
     onClick: () => setSaringStatus((v) => (v === s ? undefined : s)),
   }));
+
+  const keteranganLapisan = prediksiTampil
+    ? asal.total > 0
+      ? `Warna mengikuti perubahan harga terbesar di tiap wilayah. ${asal.model} dari ${asal.total} deret harga memakai model; sisanya diperkirakan tetap di harga terakhir karena model belum lebih akurat.`
+      : "Belum ada prediksi yang diterbitkan untuk siklus ini."
+    : jumlahStatus.tanpa_data === (markers?.length ?? 0)
+      ? "Neraca pasokan belum diisi. Impor datanya untuk melihat surplus dan defisit."
+      : "Status dari neraca pasokan periode terbaru.";
 
   const kolom = useMemo<ColumnDef<Rute>[]>(
     () => [
@@ -307,7 +371,18 @@ export function PetaPage() {
           />
           <IsiPas kolom="lg:grid-cols-[minmax(0,1fr)_19rem]">
             <section className="glass flex min-w-0 flex-col overflow-hidden rounded-lg lg:h-full lg:min-h-0">
-              <div className="shrink-0 border-b border-border px-3 py-2">
+              <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
+                <PilihLapisan
+                  lapisan={lapisan}
+                  onLapisan={(l) => {
+                    setPilihanLapisan(l);
+                    setSaringStatus(undefined);
+                  }}
+                  horizon={horizon}
+                  daftarHorizon={daftarHorizon}
+                  onHorizon={setPilihanHorizon}
+                  keterangan={keteranganLapisan}
+                />
                 <LokasiPanel
                   titik={titik}
                   hasil={cariLokasi.data}
@@ -322,13 +397,14 @@ export function PetaPage() {
               </div>
               <RegionMap
                 markers={markers}
+                metaStatus={metaStatus}
                 geometri={geometri}
                 titikLain={titikLain}
                 titikCari={titik}
                 garisUkur={garisUkur}
                 gangguanJalan={gangguanPeta}
                 onSelectRute={setRuteTerpilihIdx}
-                isLoading={isLoading}
+                isLoading={petaMemuat}
                 selected={pilih}
                 onSelect={setPilih}
                 onKlikPeta={(lat, lng) => cariTitik({ lat, lng }, true)}
@@ -343,13 +419,16 @@ export function PetaPage() {
                 onSelectRute={setRuteTerpilihIdx}
               />
             </section>
-            <div className={KOLOM_PAS}>
+            <div className={cn(KOLOM_PAS, "lg:h-full")}>
               <PanelPas
                 judul="Wilayah"
+                className="lg:min-h-48 lg:flex-1 lg:basis-0"
                 deskripsi={
                   saringStatus
-                    ? `Hanya status ${META_STATUS[saringStatus].label}`
-                    : "Urut dari yang paling tertekan"
+                    ? `Hanya status ${metaStatus[saringStatus].label}`
+                    : prediksiTampil
+                      ? `Perubahan harga terbesar, ${horizon} hari ke depan`
+                      : "Urut dari yang paling tertekan"
                 }
                 aksi={
                   saringStatus && (
@@ -395,7 +474,7 @@ export function PetaPage() {
                             aria-hidden
                             className="size-2 shrink-0 rounded-full"
                             style={{
-                              backgroundColor: META_STATUS[m.status].warna,
+                              backgroundColor: metaStatus[m.status].warna,
                             }}
                           />
                           <span className="min-w-0 flex-1">
@@ -403,7 +482,7 @@ export function PetaPage() {
                               {m.nama}
                             </span>
                             <span className="block truncate text-xs text-muted-foreground">
-                              {[META_STATUS[m.status].label, m.komoditas]
+                              {[metaStatus[m.status].label, m.komoditas]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </span>
@@ -433,12 +512,12 @@ export function PetaPage() {
 
       {tab === "optimasi" && (
         <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          <OptimasiPanel markers={markers ?? []} geometri={geometri} />
+          <OptimasiPanel markers={markerNeraca ?? []} geometri={geometri} />
         </div>
       )}
 
       {tab === "pemerataan" && (
-        <PemerataanPanel geometri={geometri} markersCadangan={markers} />
+        <PemerataanPanel geometri={geometri} markersCadangan={markerNeraca} />
       )}
 
       {tab === "rute" && (

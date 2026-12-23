@@ -40,6 +40,17 @@ pub struct HasilJarak {
     pub sumber: String,
 }
 
+/// Map colour class of a price change in percent. Unknown is its own class: it is not the same as stable.
+pub fn kelas_perubahan_harga(delta_pct: Option<f64>) -> &'static str {
+    match delta_pct {
+        None => "tanpa_data",
+        Some(d) if d > 10.0 => "defisit",
+        Some(d) if d > 5.0 => "waspada",
+        Some(d) if d < -6.0 => "surplus",
+        Some(_) => "normal",
+    }
+}
+
 /// Deterministic Haversine great-circle distance (km) used as graceful fallback when Valhalla is down.
 pub fn haversine_km(a: Koordinat, b: Koordinat) -> f64 {
     const EARTH_RADIUS_KM: f64 = 6371.0;

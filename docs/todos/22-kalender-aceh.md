@@ -31,11 +31,11 @@ Hari besar pada jendela peristiwa: 1 Ramadan, Idulfitri, Iduladha.
 | Fase | Isi                                                                                  | Status |
 | ---- | ------------------------------------------------------------------------------------ | :----: |
 | 0    | `ml evaluasi`, baseline, rencana ini                                                 |   ✅   |
-| 1    | Migrasi `000152`, seed referensi kalender, `gangguan_jalan` ↔ bencana               |   ⬜   |
-| 2    | `crates/contexts/kalender`, API `/v1/kalender*`, izin `kalender.*`                   |   ⬜   |
-| 3    | Halaman `/data/kalender`, penanda di `/prediksi`                                     |   ⬜   |
-| 4    | Kalender dari PostgreSQL ke fitur model, riwayat panjang, perbandingan (a)–(d), EWS  |   ⬜   |
-| 5    | `docs/arch/kritik-dan-prioritas.md`                                                  |   ⬜   |
+| 1    | Migrasi `000152`, seed referensi kalender, `gangguan_jalan` ↔ bencana               |   ✅   |
+| 2    | `crates/contexts/kalender`, API `/v1/kalender*`, izin `kalender.*`                   |   ✅   |
+| 3    | Halaman `/data/kalender`, penanda di `/prediksi`                                     |   ✅   |
+| 4    | Kalender dari PostgreSQL ke fitur model, riwayat panjang, perbandingan (a)–(d), EWS  |   ✅   |
+| 5    | `docs/arch/kritik-dan-prioritas.md`                                                  |   ✅   |
 
 Aturan menerima perubahan model: jendela peristiwa membaik **dan** MAPE keseluruhan tidak memburuk lebih dari 0,1 poin. Yang tidak lolos tetap nonaktif di balik konfigurasi.
 
@@ -48,3 +48,25 @@ target/release/ml evaluasi --riwayat-hari 1100 --mulai 2024-12-01
 ```
 
 Sekitar 50 detik di laptop pengembang.
+
+## Hasil
+
+- **Yang masuk pelatihan:** fitur hari besar titik asal dan bobot baris di sekitar hari besar, dari Kalender Aceh di PostgreSQL. Tabel perbandingan, keputusan, dan variabelnya di [PIPELINE-DATA-ML.md](../arch/PIPELINE-DATA-ML.md#41-kalender-aceh-dan-data-latih).
+- **Menyala:** riwayat 1.100 hari dengan bobot kebaruan dan bobot hari besar. MAPE hari besar 5,409% → 5,108%, semua hari 5,651% → 5,537%.
+- **Mati:** kalender hari target dan perlakuan bencana, karena tidak memperbaiki MAPE hari besar.
+- **EWS:** alert lonjakan harga menyebut "menjelang …" bila ada peristiwa dalam 7 hari; tingkat keparahannya tetap.
+- **`/train`, `/predict`, `/refresh`:** `hari_libur_mendatang` (opsional, per seri) menentukan tanggal yang mendapat efek libur. Tanpa isian itu tidak ada efek libur; dulu efeknya rata di tujuh hari pertama.
+- **Siklus dev `C20261223T13Z`:** 242 deret terbit dalam 20 detik, memori puncak 441 MiB, versi kalender 1.
+
+## Perlu diperiksa manusia
+
+- **Bencana November 2025** (berstatus DRAF): tanggal mulai, fase empat kabupaten, nomor SK perpanjangan, dan rehabilitasi. Sampai disetujui, model tidak membacanya.
+- **Libur Tasyrik 2024** (berstatus DRAF): dasar hukumnya belum ditemukan.
+- **Bertanda perkiraan:** tanggal Hijriah 2018–2023 dan 2028–2030, Ramadan/Idulfitri/Iduladha 2027, semua meugang, Nuzulul Quran, dan musim kenduri Maulid.
+- **Belum diisi karena tidak ada sumber:** tahun ajaran baru dan musim panen.
+
+## Belum dikerjakan
+
+- Pelatihan langsung setelah persetujuan. Siklus berikutnya sudah memakai kalender baru.
+- Penghapusan `crates/ml-core`, yang tidak dipakai crate lain; diusulkan sebagai PR terpisah.
+- Temuan lain: [kritik-dan-prioritas.md](../arch/kritik-dan-prioritas.md).

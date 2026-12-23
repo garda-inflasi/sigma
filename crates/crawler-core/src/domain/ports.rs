@@ -29,6 +29,9 @@ pub trait SourceAdapter: Send + Sync {
     }
     fn list_datasets(&self) -> Vec<DatasetDefinition>;
     fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec>;
+    /// Address this dataset is read from. Its host decides which worker runs the dataset, and requests to any other
+    /// host are refused; a source spread over several hosts gives each of them its own dataset.
+    fn target_url(&self, dataset: &DatasetDefinition) -> String;
 
     /// Pieces of a backfill of `[start, end]`, each stored and checkpointed on its own.
     fn backfill_chunks(&self, _dataset: &DatasetDefinition, start: NaiveDate, end: NaiveDate) -> Vec<CrawlChunk> {

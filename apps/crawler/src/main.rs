@@ -2,6 +2,7 @@
 //! `backfill`, `healthcheck`).
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
@@ -89,13 +90,23 @@ async fn init_pool(cfg: &CrawlerConfig) -> Option<sqlx::PgPool> {
     }
 }
 
-fn cancel_on_signal(cancel: &CancellationToken) {
+/// Longest wait for the pieces being stored when the process has to stop; below `stop_grace_period` in compose.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(25);
+
+/// Cancel on Ctrl+C and on SIGTERM, which is what `docker stop` sends.
+fn cancel_on_signal(cancel: &CancellationToken) -> Result<(), String> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|e| format!("gagal memasang penangan SIGTERM: {e}"))?;
     let cancel = cancel.clone();
     tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
         tracing::info!("sinyal shutdown diterima");
         cancel.cancel();
     });
+    Ok(())
 }
 
 /// One log line per finished piece of a backfill.
@@ -117,30 +128,31 @@ async fn run() -> Result<(), String> {
     let cancel = CancellationToken::new();
     let writer = Zone1ParquetWriter::from_config(&cfg).map_err(|e| e.to_string())?;
     let pool = init_pool(&cfg).await;
+    cancel_on_signal(&cancel)?;
 
     match cli.command.unwrap_or(Commands::Serve) {
         Commands::Healthcheck => run_healthcheck(cfg.ops_addr).await,
         Commands::Run { source, force } => {
             let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
-            let summaries = orch
+            let report = orch
                 .run_sources(&[source], TriggerType::Manual, None, None, None, cancel, None)
                 .await
                 .map_err(|e| e.to_string())?;
-            let json = serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())?;
+            let json = serde_json::to_string_pretty(&report.summaries).map_err(|e| e.to_string())?;
             println!("{json}");
             Ok(())
         }
         Commands::RunAll { no_notify_ml, force } => {
             let sources: Vec<String> = DEFAULT_ACTIVE_SOURCES.iter().map(|s| (*s).to_string()).collect();
             let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(force);
-            let summaries = orch
+            let report = orch
                 .run_sources(&sources, TriggerType::Manual, None, None, None, cancel, None)
                 .await
                 .map_err(|e| e.to_string())?;
             if !no_notify_ml {
-                notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await;
+                notify_ml_pipeline(&cfg.ml_pipeline_url, &report.summaries).await;
             }
-            let json = serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())?;
+            let json = serde_json::to_string_pretty(&report.summaries).map_err(|e| e.to_string())?;
             println!("{json}");
             Ok(())
         }
@@ -148,9 +160,8 @@ async fn run() -> Result<(), String> {
             if !supports_backfill(&source) {
                 return Err(format!("sumber {source} tidak mendukung backfill"));
             }
-            cancel_on_signal(&cancel);
             let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
-            let summaries = orch
+            let report = orch
                 .run_sources(
                     &[source],
                     TriggerType::Backfill,
@@ -162,7 +173,7 @@ async fn run() -> Result<(), String> {
                 )
                 .await
                 .map_err(|e| e.to_string())?;
-            let json = serde_json::to_string_pretty(&summaries).map_err(|e| e.to_string())?;
+            let json = serde_json::to_string_pretty(&report.summaries).map_err(|e| e.to_string())?;
             println!("{json}");
             Ok(())
         }
@@ -179,19 +190,19 @@ async fn run() -> Result<(), String> {
                 .store(writer.has_backend(), std::sync::atomic::Ordering::Release);
             let control = CrawlerControlState::new();
 
+            let orchestrator = CrawlOrchestrator::new(cfg.clone(), writer.clone(), pool.clone());
             let state = CrawlerState {
                 config: cfg.clone(),
                 pool: pool.clone(),
-                writer: writer.clone(),
+                writer,
+                orchestrator: orchestrator.clone(),
                 control: control.clone(),
                 readiness: readiness.clone(),
                 cancel: cancel.clone(),
             };
 
-            let executor = default_control_executor(cfg.clone(), writer, pool.clone(), cancel.clone());
+            let executor = default_control_executor(orchestrator.clone(), cfg.ml_pipeline_url.clone(), cancel.clone());
             let control_router = build_control_router(control, pool, executor);
-
-            cancel_on_signal(&cancel);
 
             let ops_task = tokio::spawn(serve_ops(cfg.ops_addr, readiness, metrics, cancel.clone()));
             let ctrl_task = tokio::spawn(serve_control(cfg.control_addr, control_router, cancel.clone()));
@@ -200,6 +211,9 @@ async fn run() -> Result<(), String> {
             let (ops_res, ctrl_res, _) = tokio::join!(ops_task, ctrl_task, sched_task);
             ops_res.map_err(|e| e.to_string())??;
             ctrl_res.map_err(|e| e.to_string())??;
+            if !orchestrator.wait_idle(SHUTDOWN_LIMIT).await {
+                tracing::warn!("masih ada worker aktif saat batas waktu berhenti habis");
+            }
             Ok(())
         }
     }

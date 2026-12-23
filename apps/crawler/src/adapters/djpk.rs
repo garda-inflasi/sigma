@@ -395,6 +395,10 @@ impl SourceAdapter for DjpkKemenkeuAdapter {
         vec![to_dataset(DJPK_APBD_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        self.export_url.clone()
+    }
+
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         self.aceh_regions()
             .iter()

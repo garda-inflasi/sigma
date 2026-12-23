@@ -172,6 +172,10 @@ impl SourceAdapter for BmkgForecastAdapter {
         vec![to_dataset(BMKG_FORECAST_DATASET), to_dataset(BMKG_WARNINGS_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        BMKG_FORECAST_URL.into()
+    }
+
     fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         if dataset.name != BMKG_FORECAST_DATASET.0 {
             return Vec::new();

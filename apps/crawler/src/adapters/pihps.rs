@@ -213,6 +213,10 @@ impl SourceAdapter for PihpsBiAdapter {
         vec![to_dataset(PIHPS_DAILY_DATASET)]
     }
 
+    fn target_url(&self, _dataset: &DatasetDefinition) -> String {
+        PIHPS_GRID_URL.into()
+    }
+
     fn expected_series(&self, _dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         let mut out = Vec::new();
         for regency_code in &self.regions {

@@ -197,6 +197,10 @@ impl SourceAdapter for BpsStatTablesAdapter {
             .collect()
     }
 
+    fn target_url(&self, dataset: &DatasetDefinition) -> String {
+        self.find_spec(&dataset.name).map(|s| s.url.to_string()).unwrap_or_default()
+    }
+
     fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec> {
         let Some(spec) = self.find_spec(&dataset.name) else {
             return Vec::new();

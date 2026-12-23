@@ -1,0 +1,26 @@
+{
+ "status": "success",
+ "message": "Success retrieving HNT history",
+ "data": [
+  {
+   "tanggal_data": "2024-02-01",
+   "harga": 13809
+  },
+  {
+   "tanggal_data": "2024-02-02",
+   "harga": 13892
+  },
+  {
+   "tanggal_data": "2024-02-03",
+   "harga": 13655
+  },
+  {
+   "tanggal_data": "2024-02-04",
+   "harga": 13167
+  },
+  {
+   "tanggal_data": "2024-02-05",
+   "harga": 13953
+  }
+ ]
+}

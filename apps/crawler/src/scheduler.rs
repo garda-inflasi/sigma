@@ -1,11 +1,13 @@
-//! Daily (06:00 WIB) & hourly (`LAPANGAN` via `ml.v_raw_harga`) background scheduler.
+//! Background scheduler: every source at 06:00 WIB except the official ones, those (`DJPK`, `SP2KP`) at 08:00 WIB
+//! from Monday to Saturday, and the hourly field entries (`LAPANGAN` via `ml.v_raw_harga`).
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use chrono::{FixedOffset, Timelike, Utc};
-use crawler_core::domain::TriggerType;
-use pg_shared::latest_successful_crawl_date;
+use chrono::{DateTime, NaiveDate, Timelike, Utc};
+use crawler_core::domain::{CrawlerError, TriggerType};
+use crawler_core::incremental::{OFFICIAL_SLOT_SOURCES, official_slot_due, to_wib};
+use pg_shared::{sources_without_scheduled_run, try_lock_crawler_job};
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::active_sources;
@@ -16,17 +18,78 @@ use crate::state::CrawlerState;
 pub const DAILY_RUN_HOUR_WIB: u32 = 6;
 pub const SCHEDULER_TICK_SECONDS: u64 = 30;
 
-pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) {
-    let mut last_daily_slot: Option<String> = None;
-    let mut last_hourly_slot: Option<String> = None;
+/// A daily slot of the scheduler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// 06:00 WIB, every day: all sources but the official ones.
+    Harian,
+    /// 08:00 WIB, Monday to Saturday: [`OFFICIAL_SLOT_SOURCES`].
+    Resmi,
+}
 
-    if let Some(pool) = &state.pool
-        && let Ok(Some(dt)) = latest_successful_crawl_date(pool, "BPS_TABLES").await
-    {
-        let slot = dt.format("%Y-%m-%d").to_string();
-        state.control.set_slot("harian", slot.clone());
-        last_daily_slot = Some(slot);
+impl Slot {
+    pub const ALL: [Self; 2] = [Self::Harian, Self::Resmi];
+
+    /// Name in `/status` and in the slot lock.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Harian => "harian",
+            Self::Resmi => "resmi",
+        }
     }
+
+    /// Day (WIB) of the slot that is due at `now`.
+    pub fn due(self, now: DateTime<Utc>) -> Option<NaiveDate> {
+        match self {
+            Self::Harian => {
+                let local = to_wib(now);
+                (local.hour() >= DAILY_RUN_HOUR_WIB).then(|| local.date_naive())
+            }
+            Self::Resmi => official_slot_due(now),
+        }
+    }
+
+    pub fn runs(self, source: &str) -> bool {
+        OFFICIAL_SLOT_SOURCES.contains(&source) == (self == Self::Resmi)
+    }
+}
+
+/// Run the sources of `slot` that have no scheduled run on `day` yet; returns whether the slot is finished.
+///
+/// The slot lock is held for the whole run and `crawl_runs` is read under it, so neither a second instance nor a
+/// restart can run a slot twice.
+async fn run_slot(state: &CrawlerState, slot: Slot, day: NaiveDate, cancel: &CancellationToken) -> Result<bool, CrawlerError> {
+    let failed = |e: String| CrawlerError::Config(e);
+    let mut sources = active_sources(state.pool.as_ref()).await;
+    sources.retain(|s| slot.runs(s));
+
+    let mut lock = None;
+    if let Some(pool) = &state.pool {
+        let mut tx = pool.begin().await.map_err(|e| failed(format!("mulai kunci slot gagal: {e}")))?;
+        if !try_lock_crawler_job(&mut tx, &format!("slot.{}", slot.name())).await.map_err(|e| failed(e.to_string()))? {
+            return Ok(false);
+        }
+        sources = sources_without_scheduled_run(pool, &sources, day).await.map_err(|e| failed(e.to_string()))?;
+        lock = Some(tx);
+    }
+    if !sources.is_empty() {
+        tracing::info!(slot = slot.name(), ?sources, "crawl terjadwal dimulai");
+        let orch = CrawlOrchestrator::new(state.config.clone(), state.writer.clone(), state.pool.clone());
+        let summaries =
+            orch.run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None).await?;
+        notify_ml_pipeline(&state.config.ml_pipeline_url, &summaries).await;
+    }
+    if let Some(tx) = lock
+        && let Err(e) = tx.commit().await
+    {
+        tracing::warn!(error = %e, slot = slot.name(), "kunci slot tidak dilepas dengan rapi");
+    }
+    Ok(true)
+}
+
+pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) {
+    let mut finished: [Option<NaiveDate>; Slot::ALL.len()] = [None; Slot::ALL.len()];
+    let mut last_hourly_slot: Option<String> = None;
 
     let mut interval = tokio::time::interval(Duration::from_secs(SCHEDULER_TICK_SECONDS));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -39,14 +102,7 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                 break;
             }
             _ = interval.tick() => {
-                let now = Utc::now();
-                let local_wib = match FixedOffset::east_opt(7 * 3600) {
-                    Some(tz) => now.with_timezone(&tz),
-                    None => now.fixed_offset(),
-                };
-                let daily_slot = local_wib.date_naive().format("%Y-%m-%d").to_string();
-                let hourly_slot = local_wib.format("%Y-%m-%dT%H").to_string();
-
+                let hourly_slot = to_wib(Utc::now()).format("%Y-%m-%dT%H").to_string();
                 if let Some(pool) = &state.pool
                     && last_hourly_slot.as_deref() != Some(hourly_slot.as_str())
                 {
@@ -69,35 +125,45 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                     }
                 }
 
-                if local_wib.hour() >= DAILY_RUN_HOUR_WIB
-                    && last_daily_slot.as_deref() != Some(daily_slot.as_str())
-                {
-                    let sources = active_sources(state.pool.as_ref()).await;
-                    if sources.is_empty() {
-                        tracing::info!("semua sumber dijeda; crawl harian dilewati");
-                        last_daily_slot = Some(daily_slot);
+                for (slot, done) in Slot::ALL.into_iter().zip(finished.iter_mut()) {
+                    let Some(day) = slot.due(Utc::now()).filter(|day| *done != Some(*day)) else {
                         continue;
-                    }
-                    let orch = CrawlOrchestrator::new(
-                        state.config.clone(),
-                        state.writer.clone(),
-                        state.pool.clone(),
-                    );
-                    match orch
-                        .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None)
-                        .await
-                    {
-                        Ok(summaries) => {
-                            state.control.set_slot("harian", daily_slot.clone());
-                            last_daily_slot = Some(daily_slot);
-                            notify_ml_pipeline(&state.config.ml_pipeline_url, &summaries).await;
+                    };
+                    match run_slot(&state, slot, day, &cancel).await {
+                        Ok(true) => {
+                            state.control.set_slot(slot.name(), day.to_string());
+                            *done = Some(day);
                         }
-                        Err(e) => {
-                            tracing::warn!(error = %e, "crawl harian terjadwal gagal");
-                        }
+                        Ok(false) => tracing::info!(slot = slot.name(), "slot sedang dijalankan instans lain"),
+                        Err(e) => tracing::warn!(error = %e, slot = slot.name(), "crawl terjadwal gagal"),
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crawler_core::domain::DAILY_SOURCE_ORDER;
+
+    #[test]
+    fn every_source_belongs_to_exactly_one_slot() {
+        for source in DAILY_SOURCE_ORDER {
+            assert_eq!(Slot::ALL.iter().filter(|s| s.runs(source)).count(), 1, "{source}");
+        }
+        assert!(Slot::Resmi.runs("DJPK") && Slot::Resmi.runs("SP2KP") && Slot::Harian.runs("PIHPS"));
+    }
+
+    #[test]
+    fn official_slot_skips_sunday_and_the_daily_slot_does_not() {
+        let at = |text: &str| text.parse::<DateTime<Utc>>().unwrap_or_default();
+        // 2026-12-27 is a Sunday; 02:00 UTC is 09:00 WIB.
+        assert_eq!(Slot::Resmi.due(at("2026-12-27T02:00:00Z")), None);
+        assert_eq!(Slot::Harian.due(at("2026-12-27T02:00:00Z")), NaiveDate::from_ymd_opt(2026, 12, 27));
+        // Saturday 07:30 WIB: only the 06:00 slot. Half an hour later both.
+        assert_eq!(Slot::Resmi.due(at("2026-12-26T00:30:00Z")), None);
+        assert_eq!(Slot::Resmi.due(at("2026-12-26T01:00:00Z")), NaiveDate::from_ymd_opt(2026, 12, 26));
     }
 }

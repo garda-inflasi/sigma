@@ -23,7 +23,10 @@ pub const WEATHER_SOURCES: &[&str] = &["OPEN_METEO"];
 const SNAPSHOT_SOURCES: &[&str] = &["LAPANGAN"];
 
 const HISTORY_DAYS: i64 = 400;
-const MAX_RUNS_PER_SOURCE: usize = 200;
+/// A run holds only the rows that were new to it, so a year of daily runs is needed to rebuild a year of prices.
+const MAX_RUNS_PER_DATASET: usize = 600;
+/// Averages of provinces and distances to a ceiling price: official figures, but no regency prices to train on.
+const NON_PRICE_DATASETS: &[&str] = &["sp2kp_peta_provinsi", "sp2kp_het_ha_aceh"];
 /// Isolated prefix of synthetic `--seed-shadow` data; never valid input for a live cycle.
 const SHADOW_MARKER: &str = "_shadow/";
 const SHADOW_CRAWLER: &str = "mlv2-shadow-seed";
@@ -55,7 +58,10 @@ pub struct RawBatch {
     pub rejected: Vec<String>,
 }
 
-/// List recent `FRESH` runs with new rows, newest first, excluding synthetic shadow data.
+/// List `FRESH` runs with new rows about the last [`HISTORY_DAYS`] days, newest first, without synthetic shadow data.
+///
+/// What counts is the newest day a run has data for, not when it ran: a backfill of recent months is history the
+/// cycle needs, one of years ago is not. The limit is per dataset, so a large backfill never hides another dataset.
 pub async fn list_fresh_runs(
     pool: &PgPool,
     sources: &[&str],
@@ -67,13 +73,14 @@ pub async fn list_fresh_runs(
         SELECT run_id, sumber, dataset, crawl_date, s3_prefix, trim(payload_sha256) AS sha256
         FROM (
             SELECT *, row_number() OVER (
-                PARTITION BY sumber ORDER BY selesai DESC NULLS LAST, created_at DESC
+                PARTITION BY sumber, dataset ORDER BY selesai DESC NULLS LAST, created_at DESC
             ) AS urutan
             FROM public.crawl_runs
             WHERE status = 'FRESH'
               AND jumlah_baru > 0
               AND sumber = ANY($1)
-              AND crawl_date >= $2
+              AND COALESCE(last_available_date, crawl_date) >= $2
+              AND dataset <> ALL($6)
               AND crawler <> $3
               AND position($4 IN s3_prefix) = 0
         ) terbaru
@@ -85,7 +92,8 @@ pub async fn list_fresh_runs(
     .bind(today - TimeDelta::days(HISTORY_DAYS))
     .bind(SHADOW_CRAWLER)
     .bind(SHADOW_MARKER)
-    .bind(MAX_RUNS_PER_SOURCE as i64)
+    .bind(MAX_RUNS_PER_DATASET as i64)
+    .bind(NON_PRICE_DATASETS)
     .fetch_all(pool)
     .await
     .map_err(|e| DomainError::Storage(format!("gagal membaca crawl_runs: {e}")))?;

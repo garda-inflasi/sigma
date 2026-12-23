@@ -1,5 +1,7 @@
 //! Canonical source plugin registry mapping source codes to adapter instances.
 
+use chrono::NaiveDate;
+use crawler_core::config::source_specs::{DJPK_FIRST_YEAR, SP2KP_FIRST_YEAR};
 use crawler_core::domain::{CrawlerError, DAILY_SOURCE_ORDER, SourceAdapter};
 use pg_shared::paused_sources;
 use sqlx::PgPool;
@@ -31,8 +33,18 @@ pub async fn active_sources(pool: Option<&PgPool>) -> Vec<String> {
 pub fn supports_backfill(source_code: &str) -> bool {
     matches!(
         source_code.trim().to_ascii_uppercase().as_str(),
-        "PIHPS" | "OPEN_METEO" | "BPS" | "DJPK"
+        "PIHPS" | "OPEN_METEO" | "BPS" | "DJPK" | "SP2KP"
     )
+}
+
+/// First day a full backfill of `source_code` asks for when the operator names none; `None` = 30 days back.
+pub fn first_published_day(source_code: &str) -> Option<NaiveDate> {
+    let year = match source_code {
+        "DJPK" => DJPK_FIRST_YEAR,
+        "SP2KP" => SP2KP_FIRST_YEAR,
+        _ => return None,
+    };
+    NaiveDate::from_ymd_opt(year, 1, 1)
 }
 
 pub fn create_adapter(
@@ -54,9 +66,10 @@ pub fn create_adapter(
             cfg.bapanas_api_key.clone(),
             cfg.bapanas_base_url.clone(),
         ))),
-        "SP2KP" => Ok(Box::new(Sp2kpKemendagAdapter::new(cfg.sp2kp_api_key.clone()))),
+        "SP2KP" => Ok(Box::new(Sp2kpKemendagAdapter::new(&cfg.sp2kp_base_url, regions))),
         "DJPK" => Ok(Box::new(DjpkKemenkeuAdapter::new(
-            cfg.djpk_base_url.clone(),
+            &cfg.djpk_base_url,
+            cfg.djpk_nationwide,
             regions,
         ))),
         other => Err(CrawlerError::Config(format!(

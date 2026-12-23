@@ -1152,13 +1152,20 @@ export function useTriggerCrawler() {
       gagal_saja?: boolean;
       lanjut_ml?: boolean;
       force?: boolean;
+      mode?: "harian" | "full_backfill";
+      from?: string;
+      to?: string;
     }) => triggerCrawlerJob(input),
     onSuccess: (snap, vars) => {
       qc.setQueryData(qk.crawler.jobs(), snap);
       qc.invalidateQueries({ queryKey: qk.crawler.freshness() });
       qc.invalidateQueries({ queryKey: qk.sumber.list() });
       toast.success(
-        vars.lanjut_ml ? "Crawler -> ML Pipeline dimulai" : "Crawler manual dimulai",
+        vars.mode === "full_backfill"
+          ? "Backfill riwayat dimulai"
+          : vars.lanjut_ml
+            ? "Crawler -> ML Pipeline dimulai"
+            : "Crawler manual dimulai",
         { description: "Pantau progres dan log eksekusi secara langsung di panel status." },
       );
     },

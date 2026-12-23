@@ -1,0 +1,11 @@
+{
+ "status": "success",
+ "message": "Data perbandingan harga provinsi untuk variant 52",
+ "data": {
+  "tanggal": "2026-12-20",
+  "tanggal_sebelumnya": "2026-11-20",
+  "variant_id": 52,
+  "variant_nama": "Beras Medium",
+  "items": null
+ }
+}

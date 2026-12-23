@@ -295,20 +295,22 @@ async fn load_macro_records(
             return (Vec::new(), "crawl_runs BPS_TABLES tidak terbaca".into());
         }
     };
-    let Some(run) = runs.into_iter().find(|r| r.dataset.contains(DATASET_MARKER)) else {
+    // Each run holds only what was new to it, so all of them are read; oldest first, because a later run revises.
+    let runs: Vec<_> = runs.into_iter().filter(|r| r.dataset.contains(DATASET_MARKER)).rev().collect();
+    if runs.is_empty() {
         return (
             Vec::new(),
             "belum ada run BPS_TABLES IHK makanan yang segar dalam 400 hari".into(),
         );
-    };
-    let batch = load_runs(store, loc, std::slice::from_ref(&run)).await;
+    }
+    let batch = load_runs(store, loc, &runs).await;
     if let Some(reason) = batch.rejected.first() {
         tracing::warn!(%reason, "Parquet IHK makanan BPS tidak dipakai");
     }
     let status = if batch.records.is_empty() {
-        format!("run {} tidak menghasilkan baris IHK makanan", run.run_id)
+        format!("{} run tidak menghasilkan baris IHK makanan", runs.len())
     } else {
-        format!("dimuat dari run {} ({} baris)", run.run_id, batch.records.len())
+        format!("dimuat dari {} run ({} baris)", runs.len(), batch.records.len())
     };
     (batch.records, status)
 }
@@ -489,7 +491,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             Ok(obj) => TrainedLedger::decode_parquet(obj.bytes).unwrap_or_default(),
             Err(_) => TrainedLedger::default(),
         };
-        let silver_rows = filter_and_dedup_raw_prices(&raw_records, None);
+        let silver_rows = filter_and_dedup_raw_prices(raw_records, None);
         let fused = build_fused_series(&silver_rows, cutoff);
         if fused.series.is_empty() {
             return Ok(CycleRun::Skipped {

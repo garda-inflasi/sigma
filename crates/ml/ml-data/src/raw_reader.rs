@@ -10,6 +10,9 @@ use ml_domain::entities::CrawlRunMetadata;
 
 use crate::schemas::{RawPriceRecord, SilverPriceRow};
 
+/// `indikator` of a consumer price in one regency.
+const PRICE_INDICATOR: &str = "harga";
+
 /// Filter raw crawler price records into clean, deduplicated, leakage-free Silver rows.
 ///
 /// Rules enforced:
@@ -18,9 +21,13 @@ use crate::schemas::{RawPriceRecord, SilverPriceRow};
 /// 3. Excludes demo seed entries (`HRG-D*`), rejected field entries, and producer (non-consumer) prices.
 /// 4. Applies incremental watermark (`periode > watermark`) when provided.
 /// 5. Keeps latest `crawled_at` vintage per `(kunci_seri, periode)` (revisions replace older snapshots).
-/// 6. Prefers official sources in order `PIHPS -> SP2KP -> BAPANAS`.
+/// 6. Official rows must be the price itself (`harga`): averages of a province and distances to a ceiling price
+///    share the files' layout but not their meaning.
+/// 7. Prefers official sources in order `PIHPS -> SP2KP -> BAPANAS`.
+///
+/// Takes the records by value: a year of daily prices is over 100,000 of them, too many to hold twice in the worker.
 pub fn filter_and_dedup_raw_prices(
-    records: &[RawPriceRecord],
+    records: Vec<RawPriceRecord>,
     watermark: Option<NaiveDate>,
 ) -> Vec<SilverPriceRow> {
     let mut best_by_key: BTreeMap<(String, NaiveDate), RawPriceRecord> = BTreeMap::new();
@@ -46,6 +53,9 @@ pub fn filter_and_dedup_raw_prices(
         {
             continue;
         }
+        if rec.sumber != "LAPANGAN" && rec.indikator != PRICE_INDICATOR {
+            continue;
+        }
         if rec.sumber == "LAPANGAN" {
             // Series keys read `<komoditas>:<kabupaten>:<tipe>:E<id>`; producer prices sit at another level.
             if rec.kunci_seri.split(':').nth(2).is_some_and(|tipe| tipe != FIELD_CONSUMER_TYPE) {
@@ -60,7 +70,7 @@ pub fn filter_and_dedup_raw_prices(
         let key = (rec.kunci_seri.clone(), rec.periode);
         match best_by_key.get(&key) {
             None => {
-                best_by_key.insert(key, rec.clone());
+                best_by_key.insert(key, rec);
             }
             Some(existing) => {
                 let rec_newer = rec.crawled_at > existing.crawled_at;
@@ -68,7 +78,7 @@ pub fn filter_and_dedup_raw_prices(
                 let rec_better_source =
                     source_priority(&rec.sumber) < source_priority(&existing.sumber);
                 if rec_newer || (rec_same_time && rec_better_source) {
-                    best_by_key.insert(key, rec.clone());
+                    best_by_key.insert(key, rec);
                 }
             }
         }
@@ -183,7 +193,7 @@ mod tests {
         ];
 
         let wm = Some(NaiveDate::from_ymd_opt(2026, 6, 8).unwrap());
-        let out = filter_and_dedup_raw_prices(&records, wm);
+        let out = filter_and_dedup_raw_prices(records, wm);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].periode, NaiveDate::from_ymd_opt(2026, 6, 10).unwrap());
         assert!((out[0].nilai - 41_500.0).abs() < 1e-6);

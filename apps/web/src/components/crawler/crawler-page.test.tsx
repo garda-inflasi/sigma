@@ -218,6 +218,45 @@ describe("CrawlerPage: kolom data dari crawl_runs", () => {
   });
 });
 
+describe("CrawlerPage: backfill riwayat", () => {
+  const pasang = () => {
+    api = pasangFetchPalsu({
+      "GET /v1/ml/freshness": amplop({
+        tersedia: true,
+        dihitung_pada: new Date().toISOString(),
+        ringkasan: { segar: 0, basi: 0, gagal: 0, dilewati: 0, belum_ada_run_terjadwal: 0 },
+        sumber: [],
+        sinyal_sumber: [],
+      }),
+      "GET /v1/ml/cycles": amplop({ tersedia: true, page: 1, limit: 24, total: 0, items: [] }),
+      "GET /v1/ml/jobs": amplop(SNAPSHOT),
+      "POST /v1/ml/crawler/run": amplop(SNAPSHOT),
+    });
+  };
+
+  it("mengirim sumber terpilih dengan mode full_backfill", async () => {
+    pasang();
+    renderHalaman(<CrawlerPage />, { url: "/crawler" });
+    await userEvent.click(await screen.findByRole("button", { name: "Backfill riwayat" }));
+    const mulai = await screen.findByRole("button", { name: "Mulai backfill" });
+    assert.equal((mulai as HTMLButtonElement).disabled, true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /SP2KP/ }));
+    await userEvent.click(mulai);
+    await waitFor(() => assert.equal(api.ke("POST", "/v1/ml/crawler/run").length, 1));
+    assert.deepEqual(api.ke("POST", "/v1/ml/crawler/run")[0]?.body, { sumber: ["SP2KP"], mode: "full_backfill" });
+  });
+
+  it("tidak menampilkan tombolnya kepada peran lain", async () => {
+    pasang();
+    renderHalaman(<CrawlerPage />, {
+      url: "/crawler",
+      sesi: penggunaSesi({ role: "MANAJER_DATA", permissions: ["sumber.lihat", "sumber.kelola"] }),
+    });
+    await screen.findByRole("button", { name: /Latih Ulang ML/ });
+    assert.equal(screen.queryByRole("button", { name: "Backfill riwayat" }), null);
+  });
+});
+
 describe("CrawlerPage: dataset viewer", () => {
   const pathPratinjau = (runId: string) =>
     `/v1/crawler/datasets/${encodeURIComponent(runId)}/preview`;

@@ -1098,6 +1098,36 @@
         "x-timeout-secs": 15
       }
     },
+    "/v1/harga/hnt": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Perkembangan Harga Nasional Tertimbang sebulan terakhir: HNT, provinsi, survei, lapangan, proyeksi, inflasi, fiskal",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "harga.lihat",
+        "x-timeout-secs": 15
+      }
+    },
     "/v1/harga/ringkasan": {
       "get": {
         "responses": {

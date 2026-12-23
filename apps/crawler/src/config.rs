@@ -11,6 +11,8 @@ use kernel::{S3Env, SecretString};
 pub const DEFAULT_USER_AGENT: &str = "garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)";
 pub const DEFAULT_BAPANAS_URL: &str = "https://panelharga.badanpangan.go.id/api/front";
 pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/csv_apbd";
+/// Read-only report API behind the public pages of sp2kp.kemendag.go.id.
+pub const DEFAULT_SP2KP_URL: &str = "https://api-sp2kp.kemendag.go.id";
 pub const DEFAULT_ML_PIPELINE_URL: &str = "http://ml-worker:8092";
 /// REST API hosts whose `robots.txt` (`Disallow: /`) keeps search engines out, not API clients.
 pub const DEFAULT_API_SKIP_ROBOTS_HOSTS: &str = "archive-api.open-meteo.com";
@@ -28,7 +30,11 @@ pub struct CrawlerConfig {
     pub bapanas_api_key: Option<SecretString>,
     pub bapanas_base_url: String,
     pub sp2kp_api_key: Option<SecretString>,
+    /// Public report API, or the address Kemendag gives with `SP2KP_API_KEY`.
+    pub sp2kp_base_url: String,
     pub djpk_base_url: String,
+    /// `false` limits DJPK to Aceh (`DJPK_CAKUPAN=aceh`).
+    pub djpk_nationwide: bool,
     pub database_url: Option<SecretString>,
     pub db_max_connections: u32,
     /// `dev` | `staging` | `prod`, for logs.
@@ -191,6 +197,15 @@ pub fn parse_api_skip_robots_hosts(raw: &str) -> Result<BTreeSet<String>, Crawle
         .collect()
 }
 
+/// `DJPK_CAKUPAN`: `nasional` (default) or `aceh`.
+fn parse_djpk_scope(raw: Option<&str>) -> Result<bool, CrawlerError> {
+    match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("nasional") => Ok(true),
+        Some("aceh") => Ok(false),
+        Some(other) => Err(CrawlerError::Config(format!("DJPK_CAKUPAN harus 'nasional' atau 'aceh', bukan '{other}'"))),
+    }
+}
+
 fn parse_addr(val: Option<String>, default: &str, name: &str) -> Result<SocketAddr, CrawlerError> {
     let raw = val.unwrap_or_else(|| default.to_string());
     raw.parse::<SocketAddr>()
@@ -249,8 +264,11 @@ impl CrawlerConfig {
             bapanas_base_url: env_nonempty(&["BAPANAS_BASE_URL"])
                 .unwrap_or_else(|| DEFAULT_BAPANAS_URL.into()),
             sp2kp_api_key: env_nonempty(&["SP2KP_API_KEY"]).map(SecretString::new),
+            sp2kp_base_url: env_nonempty(&["SP2KP_API_BASE_URL"])
+                .unwrap_or_else(|| DEFAULT_SP2KP_URL.into()),
             djpk_base_url: env_nonempty(&["DJPK_BASE_URL"])
                 .unwrap_or_else(|| DEFAULT_DJPK_URL.into()),
+            djpk_nationwide: parse_djpk_scope(env_nonempty(&["DJPK_CAKUPAN"]).as_deref())?,
             database_url,
             db_max_connections,
             deploy_env,
@@ -289,6 +307,17 @@ impl CrawlerConfig {
             }
         }
         out
+    }
+
+    /// The SP2KP key goes only to an address the operator set together with it, never to the public default.
+    pub fn bearer_tokens(&self) -> BTreeMap<String, SecretString> {
+        let host = url::Url::parse(&self.sp2kp_base_url).ok().and_then(|u| u.host_str().map(str::to_string));
+        match (&self.sp2kp_api_key, host) {
+            (Some(key), Some(host)) if self.sp2kp_base_url != DEFAULT_SP2KP_URL => {
+                BTreeMap::from([(host, key.clone())])
+            }
+            _ => BTreeMap::new(),
+        }
     }
 
     pub fn has_s3(&self) -> bool {

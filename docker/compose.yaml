@@ -158,7 +158,8 @@ services:
     restart: unless-stopped
     command: ["worker", "--mode", "${ML_WORKER_MODE:-live}"]
     stop_grace_period: 30s
-    mem_limit: 256m
+    # Riwayat harga 400 hari penuh (±110 ribu baris) pernah menyentuh 256m dan dihentikan kernel.
+    mem_limit: 512m
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -208,6 +209,8 @@ services:
       BPS_VARIABEL_JSON: "${BPS_VARIABEL_JSON:-}"
       BAPANAS_API_KEY: "${BAPANAS_API_KEY:-}"
       SP2KP_API_KEY: "${SP2KP_API_KEY:-}"
+      SP2KP_API_BASE_URL: "${SP2KP_API_BASE_URL:-}"
+      DJPK_CAKUPAN: "${DJPK_CAKUPAN:-nasional}"
       INGEST_USER_AGENT: "${INGEST_USER_AGENT:-garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)}"
       INGEST_JEDA_MS: "${INGEST_JEDA_MS:-2000}"
       # Host REST API publik resmi yang robots.txt-nya hanya untuk mesin pencari. "none" = matikan.

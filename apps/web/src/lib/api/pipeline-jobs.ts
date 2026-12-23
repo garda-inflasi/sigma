@@ -36,6 +36,8 @@ export interface WorkerJobStatus {
   configured: boolean;
   reachable: boolean;
   berjalan: boolean;
+  /** Backfill riwayat berjalan terpisah dari crawl harian. */
+  backfill?: Pick<WorkerJobStatus, "berjalan" | "sumber" | "progress_pct" | "dataset_aktif" | "error">;
   job_id?: string;
   cycle_id?: string;
   sumber?: string[];
@@ -297,6 +299,11 @@ export async function triggerCrawlerJob(input: {
   lanjut_ml?: boolean;
   /** Tarik ulang dan simpan sebagai FRESH walau data sumber identik dengan yang sudah tersimpan. */
   force?: boolean;
+  /** `full_backfill` menarik seluruh riwayat sumber; hanya superadmin, dan `sumber` wajib diisi. */
+  mode?: "harian" | "full_backfill";
+  /** Rentang backfill (YYYY-MM-DD). */
+  from?: string;
+  to?: string;
 }): Promise<PipelineJobsSnapshot> {
   if (MODE_MOCK) {
     mockSnapshot = {

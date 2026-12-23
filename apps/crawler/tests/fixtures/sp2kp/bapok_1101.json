@@ -1,0 +1,62 @@
+{
+ "status": "success",
+ "message": "Success retrieving record",
+ "data": [
+  {
+   "variant_id": 52,
+   "variant_nama": "Beras Medium",
+   "satuan_display": "kg",
+   "tanggal": "2026-12-18",
+   "harga": 14500,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 14500,
+   "delta_harga": 0,
+   "persen_perubahan": 0,
+   "status_perubahan": "Tidak Berubah",
+   "is_regional": true,
+   "region": []
+  },
+  {
+   "variant_id": 1,
+   "variant_nama": "Beras SPHP Bulog",
+   "satuan_display": "kg",
+   "tanggal": "2026-12-18",
+   "harga": 13000,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 13000,
+   "delta_harga": 0,
+   "persen_perubahan": 0,
+   "status_perubahan": "Tidak Berubah",
+   "is_regional": true,
+   "region": []
+  },
+  {
+   "variant_id": 17,
+   "variant_nama": "Minyak Goreng Sawit Kemasan Premium",
+   "satuan_display": "lt",
+   "tanggal": "2026-12-18",
+   "harga": 24000,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 24000,
+   "delta_harga": 0,
+   "persen_perubahan": 0,
+   "status_perubahan": "Tidak Berubah",
+   "is_regional": false,
+   "region": []
+  },
+  {
+   "variant_id": 9,
+   "variant_nama": "Cabai Merah Besar",
+   "satuan_display": "kg",
+   "tanggal": "2026-12-18",
+   "harga": 0,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 0,
+   "delta_harga": 0,
+   "persen_perubahan": 0,
+   "status_perubahan": "Tidak Berubah",
+   "is_regional": false,
+   "region": []
+  }
+ ]
+}

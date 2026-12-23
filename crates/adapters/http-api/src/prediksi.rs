@@ -538,7 +538,7 @@ async fn mulai_siklus(client: &MlServiceClient) -> Result<Response, Response> {
         Err(WorkerRunError::Busy) => {
             (false, "Siklus ML sedang berjalan. Proyeksi baru terbit otomatis setelah siklus selesai.")
         }
-        Err(WorkerRunError::Unavailable(e)) => {
+        Err(WorkerRunError::Rejected(e) | WorkerRunError::Unavailable(e)) => {
             tracing::warn!(error = %e, "ml-worker gagal dihubungi");
             return Err(tolak(ProblemCode::ServiceUnavailable, "Pipeline ML tidak terjangkau. Coba lagi beberapa saat."));
         }

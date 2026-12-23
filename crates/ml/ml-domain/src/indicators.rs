@@ -91,6 +91,8 @@ pub fn bps_release_date(kunci: &str, frekuensi: &str, periode: NaiveDate) -> Opt
         return calendar;
     }
     let lag = match frekuensi {
+        // Regional budget realisation (DJPK) reaches the portal well after the month has closed.
+        "BULANAN" if kunci.starts_with("apbd_") => 60,
         "HARIAN" => 2,
         "BULANAN" => 35,
         "TRIWULANAN" => 45,
@@ -144,6 +146,7 @@ mod tests {
         );
         assert_eq!(rilis("lain", "TRIWULANAN", d(2026, 5, 1)), Some(d(2026, 8, 14)));
         assert_eq!(rilis("lain", "HARIAN", d(2026, 5, 1)), Some(d(2026, 5, 3)));
+        assert_eq!(rilis("apbd_serapan_belanja", "BULANAN", d(2026, 1, 1)), Some(d(2026, 4, 1)));
         assert_eq!(rilis("lain", "MINGGUAN", d(2026, 5, 1)), None);
     }
 

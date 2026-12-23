@@ -1,0 +1,30 @@
+{
+ "status": "success",
+ "message": "Data HET/HA untuk variant 52",
+ "data": {
+  "tipe": "HET",
+  "tipe_referensi_harga_id": 1,
+  "tanggal_het_ha": "2025-07-01",
+  "tanggal_harga": "2026-12-18",
+  "variant_id": 52,
+  "variant_nama": "Beras Medium",
+  "items": [
+   {
+    "kode_provinsi": "16",
+    "nama_provinsi": "Sumatera Selatan",
+    "group_wilayah": "Region A",
+    "harga": 13500,
+    "harga_harian": 13622.548823529412,
+    "disparitas_pct": 0.91
+   },
+   {
+    "kode_provinsi": "11",
+    "nama_provinsi": "Aceh",
+    "group_wilayah": "Region B",
+    "harga": 14000,
+    "harga_harian": 14909.833333333334,
+    "disparitas_pct": 6.5
+   }
+  ]
+ }
+}

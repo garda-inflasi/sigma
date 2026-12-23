@@ -17,6 +17,8 @@ use sqlx::{PgPool, Row};
 
 /// `indikator_makro.sumber` of the BPS WebAPI crawler.
 pub const SUMBER_BPS: &str = "BPS";
+/// `indikator_makro.sumber` of the budget ratios derived from the DJPK crawler.
+pub const SUMBER_DJPK: &str = "DJPK";
 /// Years of history read: enough for annual features over a year of prices and six annual periods in the block.
 const HISTORY_YEARS: i32 = 8;
 /// Rows the block reader shows per domain and in all.
@@ -60,11 +62,11 @@ async fn read(pool: &PgPool, today: NaiveDate) -> Result<Vec<MacroObservation>, 
         r#"
         SELECT dataset, kunci, indikator, wilayah_kode, periode, frekuensi, nilai, satuan
         FROM public.indikator_makro
-        WHERE sumber = $1 AND periode >= $2 AND periode <= $3
+        WHERE sumber = ANY($1) AND periode >= $2 AND periode <= $3
         ORDER BY kunci, wilayah_kode, periode
         "#,
     )
-    .bind(SUMBER_BPS)
+    .bind([SUMBER_BPS, SUMBER_DJPK].as_slice())
     .bind(from)
     .bind(today)
     .fetch_all(pool)
@@ -115,7 +117,7 @@ pub async fn load_bps_indicators(pool: &PgPool, today: NaiveDate) -> MacroLoad {
         Ok(observations) => {
             let keys: BTreeSet<&str> = observations.iter().map(|o| o.kunci.as_str()).collect();
             let status = format!(
-                "{} titik dari {} indikator BPS (indikator_makro)",
+                "{} titik dari {} indikator BPS/DJPK (indikator_makro)",
                 observations.len(),
                 keys.len()
             );
@@ -128,12 +130,20 @@ pub async fn load_bps_indicators(pool: &PgPool, today: NaiveDate) -> MacroLoad {
     }
 }
 
+/// Dataset of the DJPK crawler.
+const DATASET_APBD: &str = "apbd_pemda";
+
+/// Source of a dataset in the cycle's macro block.
+fn cycle_source(dataset: &str) -> &'static str {
+    if dataset == DATASET_APBD { SUMBER_DJPK } else { SUMBER_BPS }
+}
+
 /// Domain of a BPS dataset in the cycle's macro block.
 pub fn cycle_domain(dataset: &str) -> &'static str {
     match dataset {
         "bps_inflasi" | "ihk_150_kabkota" => "INFLASI",
         "bps_tenaga_kerja" => "TENAGA_KERJA",
-        "bps_neraca" => "NERACA_EKONOMI",
+        "bps_neraca" | DATASET_APBD => "NERACA_EKONOMI",
         "bps_konsumsi_pendapatan" => "KONSUMSI_PENDAPATAN",
         "bps_pertanian" => "PERTANIAN",
         "bps_kehutanan" => "KEHUTANAN",
@@ -216,7 +226,7 @@ pub fn cycle_macro_rows(observations: &[MacroObservation]) -> Vec<MacroIndicator
                     nilai: o.nilai,
                     satuan: truncate(&o.satuan, MAX_SATUAN_CHARS),
                     perubahan: prev.and_then(|p| change(&o.satuan, p, o.nilai)),
-                    sumber: SUMBER_BPS.into(),
+                    sumber: cycle_source(&o.dataset).into(),
                     is_carried_forward: false,
                     last_available_date: Some(last.periode),
                 },

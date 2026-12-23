@@ -288,6 +288,7 @@ async fn jobs_snapshot(live: &G1LiveDeps) -> Result<Value, Response> {
             "logs": [],
             "jadwal": {
                 "harian": "Setiap hari 06:00 WIB",
+                "resmi": "Senin–Sabtu 08:00 WIB (DJPK, SP2KP)",
                 "lapangan": "Tiap 1 jam (xx:00 WIB)"
             },
             "slot_terakhir": {}
@@ -371,6 +372,7 @@ async fn trigger_worker(deps: Option<Extension<G1LiveDeps>>, worker: Worker, bod
             format!("{label} sedang berjalan. Tunggu sampai selesai."),
         )
         .into_response(),
+        Err(WorkerRunError::Rejected(m)) => ApiError::new(ProblemCode::ValidationFailed, m).into_response(),
         Err(WorkerRunError::Unavailable(e)) => {
             tracing::warn!(target_worker = target, error = %e, "control plane worker gagal dihubungi");
             ApiError::new(
@@ -395,10 +397,29 @@ struct RunCrawlerReq {
     /// Store the data again as a new `FRESH` run, also when the source sends what is already stored.
     #[serde(default)]
     force: bool,
+    /// `harian` (default: the rolling window) or `full_backfill` (whole history; superadmin only).
+    #[serde(default)]
+    mode: Option<String>,
+    /// Range of a backfill; without `from` the crawler starts at the first year of the source.
+    #[serde(default)]
+    from: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    to: Option<chrono::NaiveDate>,
+}
+
+const MODE_BACKFILL: &str = "full_backfill";
+/// Only this role may start a backfill: it runs for hours against the servers of other institutions.
+const PERAN_SUPERADMIN: &str = "ADMIN_SISTEM";
+
+impl RunCrawlerReq {
+    fn is_backfill(&self) -> bool {
+        self.mode.as_deref().map(str::trim) == Some(MODE_BACKFILL)
+    }
 }
 
 /// Body forwarded to the crawler's `POST /run`. No `sumber` means every active source.
 fn crawler_run_body(req: RunCrawlerReq) -> Result<Value, String> {
+    let backfill = req.is_backfill();
     let requested = req.sumber.unwrap_or_default();
     if requested.len() > MAX_CRAWL_SOURCES {
         return Err(format!("jumlah sumber maksimal {MAX_CRAWL_SOURCES}"));
@@ -419,15 +440,38 @@ fn crawler_run_body(req: RunCrawlerReq) -> Result<Value, String> {
     }
     let mut body = json!({ "gagal_saja": req.gagal_saja });
     if !sources.is_empty() {
-        body["sumber"] = json!(sources);
+        body["sumber"] = json!(&sources);
     }
     if req.force {
         body["force"] = json!(true);
     }
+    if backfill {
+        if sources.is_empty() {
+            return Err("backfill penuh wajib menyebut sumber".into());
+        }
+        if req.from.zip(req.to).is_some_and(|(from, to)| from > to) {
+            return Err("`from` harus sebelum `to`".into());
+        }
+        body["mode"] = json!(MODE_BACKFILL);
+        if let Some(from) = req.from {
+            body["from"] = json!(from);
+        }
+        if let Some(to) = req.to {
+            body["to"] = json!(to);
+        }
+    } else if !matches!(req.mode.as_deref().map(str::trim), None | Some("" | "harian")) {
+        return Err("mode harus 'harian' atau 'full_backfill'".into());
+    } else if req.from.is_some() || req.to.is_some() {
+        return Err("`from` dan `to` hanya berlaku untuk mode full_backfill".into());
+    }
     Ok(body)
 }
 
-async fn run_crawler(deps: Option<Extension<G1LiveDeps>>, body: Bytes) -> Response {
+async fn run_crawler(
+    deps: Option<Extension<G1LiveDeps>>,
+    caller: Option<Extension<kernel::Principal>>,
+    body: Bytes,
+) -> Response {
     let req = if body.iter().all(u8::is_ascii_whitespace) {
         RunCrawlerReq::default()
     } else {
@@ -436,6 +480,10 @@ async fn run_crawler(deps: Option<Extension<G1LiveDeps>>, body: Bytes) -> Respon
             Err(_) => return ApiError::new(ProblemCode::ValidationFailed, "badan JSON tidak valid").into_response(),
         }
     };
+    if req.is_backfill() && !caller.is_some_and(|Extension(p)| p.has_role(PERAN_SUPERADMIN)) {
+        return ApiError::new(ProblemCode::Forbidden, "Backfill penuh hanya boleh dijalankan superadmin.")
+            .into_response();
+    }
     match crawler_run_body(req) {
         Ok(body) => trigger_worker(deps, Worker::Crawler, body).await,
         Err(m) => ApiError::new(ProblemCode::ValidationFailed, m).into_response(),
@@ -466,7 +514,7 @@ mod tests {
         crawler_run_body(RunCrawlerReq {
             sumber: sumber.map(|l| l.iter().map(|s| (*s).to_string()).collect()),
             gagal_saja,
-            force: false,
+            ..Default::default()
         })
     }
 
@@ -475,6 +523,43 @@ mod tests {
         let req = |raw: Value| crawler_run_body(serde_json::from_value(raw).unwrap()).unwrap();
         assert_eq!(req(json!({ "sumber": ["PIHPS"], "force": true })), json!({ "gagal_saja": false, "sumber": ["PIHPS"], "force": true }));
         assert_eq!(req(json!({ "force": false, "lanjut_ml": true })), json!({ "gagal_saja": false }));
+    }
+
+    #[test]
+    fn backfill_names_its_sources_and_range() {
+        let req = |raw: Value| crawler_run_body(serde_json::from_value(raw).unwrap());
+        assert_eq!(
+            req(json!({ "sumber": ["DJPK", "SP2KP"], "mode": "full_backfill", "from": "2011-01-01" })).unwrap(),
+            json!({ "gagal_saja": false, "sumber": ["DJPK", "SP2KP"], "mode": "full_backfill", "from": "2011-01-01" })
+        );
+        for refused in [
+            json!({ "mode": "full_backfill" }),
+            json!({ "mode": "semua", "sumber": ["DJPK"] }),
+            json!({ "sumber": ["DJPK"], "from": "2011-01-01" }),
+            json!({ "sumber": ["DJPK"], "mode": "full_backfill", "from": "2026-01-01", "to": "2025-01-01" }),
+        ] {
+            assert!(req(refused.clone()).is_err(), "{refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_superadmin_starts_a_backfill() {
+        let as_role = |role: &str| kernel::Principal {
+            user_id: "u".into(),
+            role: role.into(),
+            permissions: vec!["sumber.kelola".into()],
+            session_id: None,
+            password_change_required: false,
+            mfa_setup_required: false,
+            impersonation: None,
+            authenticated_at: chrono::Utc::now(),
+        };
+        let body = Bytes::from_static(br#"{"sumber":["SP2KP"],"mode":"full_backfill"}"#);
+        let status = |p: Option<kernel::Principal>| run_crawler(None, p.map(Extension), body.clone());
+        assert_eq!(status(None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(status(Some(as_role("MANAJER_DATA"))).await.status(), StatusCode::FORBIDDEN);
+        // Allowed; only the worker is missing here.
+        assert_eq!(status(Some(as_role(PERAN_SUPERADMIN))).await.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[test]

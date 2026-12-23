@@ -14,12 +14,23 @@ pub const OPEN_METEO_ARCHIVE_DATASET: (&str, &str, &str, u32, u32) =
     ("arsip_iklim_harian", "raw_iklim_bmkg", "daily", 7, 0);
 pub const BAPANAS_DATASET: (&str, &str, &str, u32, u32) =
     ("bapanas_panel_harga", "raw_pangan_harian", "daily", 2, 0);
+/// Staple prices (tab "Barang Kebutuhan Pokok"): the 23 regencies of Aceh, the province and the nation.
 pub const SP2KP_DATASET: (&str, &str, &str, u32, u32) =
     ("sp2kp_kemendag_harian", "raw_pangan_harian", "daily", 2, 0);
+/// Provincial price map and the national weighted price (HNT) of every commodity.
+pub const SP2KP_PROVINCE_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_peta_provinsi", "raw_pangan_harian", "daily", 2, 0);
+/// Ceiling (HET) and reference (HA) prices of Aceh, and how far each regency is from them.
+pub const SP2KP_HET_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_het_ha_aceh", "raw_pangan_harian", "daily", 2, 0);
 pub const FIELD_ENTRIES_DATASET: (&str, &str, &str, u32, u32) =
     ("entri_harga", "raw_pangan_harian", "hourly", 1, 0);
 pub const DJPK_APBD_DATASET: (&str, &str, &str, u32, u32) =
     ("apbd_pemda", "raw_neraca_ekonomi", "daily", 90, 730);
+/// First budget year of the DJPK portal.
+pub const DJPK_FIRST_YEAR: i32 = 2011;
+/// First year requested from SP2KP; its published prices start on 2024-02-01.
+pub const SP2KP_FIRST_YEAR: i32 = 2024;
 
 pub fn to_dataset(spec: (&str, &str, &str, u32, u32)) -> DatasetDefinition {
     DatasetDefinition::new(spec.0, spec.1, spec.2, spec.3, spec.4)

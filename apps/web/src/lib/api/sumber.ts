@@ -143,6 +143,9 @@ export function formatJadwal(cron: string): string {
   if (isAngka(menit) && isAngka(jam)) {
     const waktu = `${pad(Number(jam))}.${pad(Number(menit))}`;
     if (hari === "*") return `Harian ${waktu}`;
+    const rentang = /^([0-7])-([0-7])$/.exec(hari);
+    if (rentang)
+      return `${HARI[Number(rentang[1]) % 7]}–${HARI[Number(rentang[2]) % 7]} ${waktu}`;
     if (isAngka(hari)) return `Mingguan ${HARI[Number(hari) % 7]} ${waktu}`;
   }
   return cron;

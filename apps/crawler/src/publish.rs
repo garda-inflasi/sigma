@@ -15,8 +15,9 @@ use crawler_core::config::source_specs::bps_indicator_specs;
 use crawler_core::domain::{DataPoint, Frequency};
 use kernel::KernelError;
 use pg_shared::{
-    CuacaHarianRow, HargaEksternalRow, IndikatorMakroRow, InflasiBulananRow, KatalogIndikatorRow,
-    upsert_cuaca_harian, upsert_harga_eksternal, upsert_indikator_makro, upsert_inflasi_bulanan,
+    CuacaHarianRow, HargaEksternalRow, HargaRataRow, IndikatorMakroRow, InflasiBulananRow, KatalogIndikatorRow,
+    upsert_cuaca_harian, upsert_harga_eksternal, upsert_harga_rata_wilayah, upsert_indikator_makro,
+    upsert_inflasi_bulanan,
 };
 use serde_json::Value;
 use sqlx::PgPool;
@@ -142,6 +143,107 @@ pub fn inflation_rows(points: &[DataPoint]) -> Vec<InflasiBulananRow> {
             })
         })
         .collect()
+}
+
+/// Provincial and national averages of a price source (SP2KP), for `harga_rata_wilayah`.
+pub fn regional_price_rows(points: &[DataPoint]) -> Vec<HargaRataRow> {
+    points
+        .iter()
+        .filter(|p| {
+            !p.is_carried_forward
+                && matches!(p.series.indicator.as_str(), "harga_rata_provinsi" | "harga_nasional_tertimbang")
+        })
+        .filter_map(|p| {
+            Some(HargaRataRow {
+                kode_produk: attribute_text(p, "variant_id")?,
+                nama_produk: attribute_text(p, "variant_nama")?,
+                komoditas_kode: p.series.commodity_code.as_deref().and_then(master_commodity_code).map(str::to_string),
+                wilayah_kode: p.series.regency_code.clone()?,
+                tanggal: p.period,
+                harga: p.value?,
+                satuan: p.series.unit.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Publish provincial and national averages; returns how many rows were new or changed.
+pub async fn publish_regional_prices(
+    pool: &PgPool,
+    source_code: &str,
+    points: &[DataPoint],
+) -> Result<u64, KernelError> {
+    let rows = regional_price_rows(points);
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    upsert_harga_rata_wilayah(pool, source_code, &rows).await
+}
+
+/// `(kunci, name)` of the fiscal ratios derived from the budget accounts of a region, all in percent.
+pub const FISCAL_INDICATORS: [(&str, &str); 3] = [
+    ("apbd_serapan_belanja", "Serapan belanja daerah (realisasi kumulatif / anggaran)"),
+    ("apbd_ruang_fiskal", "Ruang fiskal (pendapatan di luar belanja pegawai dan bunga / pendapatan, anggaran)"),
+    ("apbd_porsi_subsidi_bansos", "Porsi belanja subsidi dan bantuan sosial (dari anggaran belanja daerah)"),
+];
+
+/// Fiscal ratios per region with a BPS code and month. A ratio whose accounts are missing is left out, not zero.
+pub fn fiscal_rows(points: &[DataPoint]) -> (Vec<IndikatorMakroRow>, Vec<KatalogIndikatorRow>) {
+    let mut accounts: BTreeMap<(&str, NaiveDate), BTreeMap<&str, f64>> = BTreeMap::new();
+    for p in points.iter().filter(|p| !p.is_carried_forward) {
+        if let (Some(region), Some(value)) = (p.series.regency_code.as_deref(), p.value) {
+            accounts.entry((region, p.period)).or_default().insert(p.series.indicator.as_str(), value);
+        }
+    }
+    let url = points.first().map(|p| p.source_url.clone()).unwrap_or_default();
+    let dataset = points.first().map(|p| p.series.dataset_name.clone()).unwrap_or_default();
+    let mut rows = Vec::new();
+    for ((region, periode), values) in accounts {
+        let get = |name: &str| values.get(name).copied();
+        let ratio = |part: f64, whole: f64| (whole > 0.0).then(|| part / whole * 100.0);
+        let spending = get("apbd_belanja_daerah_anggaran");
+        let absorbed = spending.zip(get("apbd_belanja_daerah_realisasi")).and_then(|(b, r)| ratio(r, b));
+        let room = get("apbd_pendapatan_daerah_anggaran").zip(get("apbd_belanja_pegawai_anggaran")).and_then(
+            |(income, staff)| ratio(income - staff - get("apbd_belanja_bunga_anggaran").unwrap_or(0.0), income),
+        );
+        let (subsidy, aid) = (get("apbd_belanja_subsidi_anggaran"), get("apbd_belanja_bantuan_sosial_anggaran"));
+        let support = spending
+            .filter(|_| subsidy.is_some() || aid.is_some())
+            .and_then(|b| ratio(subsidy.unwrap_or(0.0) + aid.unwrap_or(0.0), b));
+        for ((kunci, _), nilai) in FISCAL_INDICATORS.iter().zip([absorbed, room, support]) {
+            let Some(nilai) = nilai else { continue };
+            rows.push(IndikatorMakroRow {
+                dataset: dataset.clone(),
+                kunci: (*kunci).to_string(),
+                indikator: (*kunci).to_string(),
+                wilayah_kode: region.to_string(),
+                periode,
+                frekuensi: "BULANAN".into(),
+                nilai: (nilai * 10_000.0).round() / 10_000.0,
+                satuan: "persen".into(),
+                url_sumber: url.clone(),
+            });
+        }
+    }
+    let catalogue = FISCAL_INDICATORS
+        .iter()
+        .filter(|(kunci, _)| rows.iter().any(|r| r.kunci == *kunci))
+        .map(|(kunci, nama)| KatalogIndikatorRow {
+            kunci: (*kunci).to_string(),
+            dataset: dataset.clone(),
+            indikator: (*kunci).to_string(),
+            nama: (*nama).to_string(),
+            kategori: "EKONOMI_REGIONAL".into(),
+            satuan: "persen".into(),
+            frekuensi: "BULANAN".into(),
+            domain_bps: None,
+            var_id: None,
+            turvar: None,
+            judul_tabel: Some("APBD, Portal Data SIKD DJPK Kemenkeu".into()),
+            url_tabel: Some(url.clone()),
+        })
+        .collect();
+    (rows, catalogue)
 }
 
 /// Fresh price points whose product the master does not have, per product code.
@@ -382,10 +484,11 @@ pub async fn publish_indicators(
     run_id: &str,
     points: &[DataPoint],
 ) -> Result<Option<u64>, KernelError> {
-    if source_code != BPS_WEBAPI && source_code != BPS_TABLES {
-        return Ok(None);
-    }
-    let (rows, catalogue) = indicator_rows(source_code, points);
+    let (rows, catalogue) = match source_code {
+        BPS_WEBAPI | BPS_TABLES => indicator_rows(source_code, points),
+        "DJPK" => fiscal_rows(points),
+        _ => return Ok(None),
+    };
     if rows.is_empty() {
         return Ok(None);
     }
@@ -395,6 +498,31 @@ pub async fn publish_indicators(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fiscal_ratios_need_their_accounts_and_a_bps_region() {
+        let at = |indicator: &str, region: Option<&str>, value: f64| {
+            let mut p = point(indicator, None, "11", 1, value);
+            p.series.regency_code = region.map(str::to_string);
+            p
+        };
+        let points = [
+            at("apbd_belanja_daerah_anggaran", Some("1171"), 1_000.0),
+            at("apbd_belanja_daerah_realisasi", Some("1171"), 750.0),
+            at("apbd_pendapatan_daerah_anggaran", Some("1171"), 900.0),
+            at("apbd_belanja_pegawai_anggaran", Some("1171"), 360.0),
+            at("apbd_belanja_bantuan_sosial_anggaran", Some("1171"), 25.0),
+            at("apbd_belanja_daerah_anggaran", Some("1101"), 500.0),
+            at("apbd_belanja_daerah_realisasi", None, 1.0),
+        ];
+        let (rows, catalogue) = fiscal_rows(&points);
+        let got: Vec<_> = rows.iter().map(|r| (r.wilayah_kode.as_str(), r.kunci.as_str(), r.nilai)).collect();
+        assert_eq!(
+            got,
+            [("1171", "apbd_serapan_belanja", 75.0), ("1171", "apbd_ruang_fiskal", 60.0), ("1171", "apbd_porsi_subsidi_bansos", 2.5)]
+        );
+        assert_eq!(catalogue.len(), 3);
+    }
     use crawler_core::domain::TimeSeriesSpec;
 
     fn point(indicator: &str, commodity: Option<&str>, regency: &str, day: u32, value: f64) -> DataPoint {

@@ -208,7 +208,7 @@ impl SourceAdapter for OpenMeteoArchiveAdapter {
         target_date: NaiveDate,
     ) -> Result<Vec<FetchOutcome>, CrawlerError> {
         Ok(vec![
-            self.fetch_window(client, target_date - Duration::days(14), target_date - Duration::days(2))
+            self.fetch_window(client, target_date - Duration::days(7), target_date - Duration::days(2))
                 .await?,
         ])
     }

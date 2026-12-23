@@ -249,6 +249,9 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
             let yoy = feat(f, "makro_inflasi_yoy");
             let tpt = feat(f, "makro_tpt");
             let growth = feat(f, "makro_pertumbuhan_ekonomi");
+            let serapan = feat(f, "makro_serapan_belanja");
+            let ruang = feat(f, "makro_ruang_fiskal");
+            let bansos = feat(f, "makro_porsi_subsidi_bansos");
             // The most direct price signal leads the summary; values are those released by the origin.
             let ringkas = match (ihk, yoy) {
                 (Some(m), _) => format!("IHK makanan BPS terakhir berubah {m:+.2}% (bulan ke bulan)."),
@@ -256,7 +259,14 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
                 (None, None) => match (tpt, growth) {
                     (Some(u), _) => format!("Tingkat pengangguran terbuka BPS terakhir {u:.2}%."),
                     (None, Some(g)) => format!("Pertumbuhan ekonomi BPS terakhir {g:.2}% per tahun."),
-                    (None, None) => return None,
+                    (None, None) => match (serapan, ruang, bansos) {
+                        (Some(s), _, _) => format!("Serapan belanja daerah terakhir {s:.2}% dari anggaran (DJPK)."),
+                        (None, Some(r), _) => format!("Ruang fiskal daerah {r:.2}% dari pendapatan (DJPK)."),
+                        (None, None, Some(b)) => {
+                            format!("Subsidi dan bantuan sosial {b:.2}% dari anggaran belanja daerah (DJPK).")
+                        }
+                        (None, None, None) => return None,
+                    },
                 },
             };
             let bukti = json!({
@@ -264,6 +274,9 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
                 "inflasi_yoy_pct": yoy.map(round2),
                 "tpt_pct": tpt.map(round2),
                 "pertumbuhan_ekonomi_pct": growth.map(round2),
+                "serapan_belanja_pct": serapan.map(round2),
+                "ruang_fiskal_pct": ruang.map(round2),
+                "porsi_subsidi_bansos_pct": bansos.map(round2),
             });
             let mut sumber = Vec::new();
             if ihk.is_some() {
@@ -271,6 +284,9 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
             }
             if yoy.or(tpt).or(growth).is_some() {
                 sumber.push("BPS".to_string());
+            }
+            if serapan.or(ruang).or(bansos).is_some() {
+                sumber.push("DJPK".to_string());
             }
             Some((bukti, ringkas, sumber))
         }

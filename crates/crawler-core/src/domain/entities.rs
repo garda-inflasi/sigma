@@ -163,6 +163,9 @@ pub struct RunSummary {
     pub status: SourceStatus,
     pub new_count: usize,
     pub carried_forward_count: usize,
+    /// Rows left out because they are already stored (`crawl_runs.jumlah_dilewati_duplikat`).
+    #[serde(default)]
+    pub duplicate_count: usize,
     pub last_available_date: Option<NaiveDate>,
     pub message: String,
     /// Object key of the Parquet file written by this run (`None` when nothing was stored).

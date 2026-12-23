@@ -10,6 +10,7 @@ use crate::dashboard::DASHBOARD_ROUTE_SPECS;
 use crate::eksekutif::EKSEKUTIF_ROUTE_SPECS;
 use crate::ews::EWS_ROUTE_SPECS;
 use crate::harga::HARGA_ROUTE_SPECS;
+use crate::hnt::HNT_ROUTE_SPECS;
 use crate::impersonation::IMPERSONATION_ROUTE_SPECS;
 use crate::impor_data::IMPOR_DATA_ROUTE_SPECS;
 use crate::indikator::INDIKATOR_ROUTE_SPECS;
@@ -87,6 +88,7 @@ pub fn build_api_openapi() -> Value {
     insert_perm_routes(&mut paths, CRAWLER_DATASET_ROUTE_SPECS);
     insert_perm_routes(&mut paths, IMPOR_DATA_ROUTE_SPECS);
     insert_perm_routes(&mut paths, INDIKATOR_ROUTE_SPECS);
+    insert_perm_routes(&mut paths, HNT_ROUTE_SPECS);
     insert_perm_routes(&mut paths, HARGA_ROUTE_SPECS);
     insert_perm_routes(&mut paths, LAPANGAN_ROUTE_SPECS);
     insert_perm_routes(&mut paths, EKSEKUTIF_ROUTE_SPECS);

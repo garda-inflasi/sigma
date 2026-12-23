@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
-use crawler_core::domain::TriggerType;
-use crawler::adapters::DEFAULT_ACTIVE_SOURCES;
+use crawler_core::domain::{RunSummary, TriggerType};
+use crawler::adapters::{DEFAULT_ACTIVE_SOURCES, supports_backfill};
 use crawler::config::CrawlerConfig;
 use crawler::control::{CrawlerControlState, build_control_router, default_control_executor, serve_control};
 use crawler::ops::{ReadinessState, run_healthcheck, serve_ops};
@@ -46,14 +46,19 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         force: bool,
     },
-    /// Jalankan backfill historis untuk satu sumber (`PIHPS`, `OPEN_METEO`, `BPS`, `DJPK`).
+    /// Isi riwayat satu sumber (`PIHPS`, `OPEN_METEO`, `BPS`, `DJPK`, `SP2KP`); yang terputus dilanjutkan.
     Backfill {
         #[arg(long)]
         source: String,
-        #[arg(long)]
-        start: NaiveDate,
-        #[arg(long)]
-        end: NaiveDate,
+        /// Tanggal awal; tanpa ini dari awal data sumber (DJPK 2011, SP2KP 2024).
+        #[arg(long, alias = "start")]
+        from: Option<NaiveDate>,
+        /// Tanggal akhir; tanpa ini sampai hari ini.
+        #[arg(long, alias = "end")]
+        to: Option<NaiveDate>,
+        /// Ambil dan simpan ulang semuanya, termasuk potongan yang sudah lengkap.
+        #[arg(long, default_value_t = false)]
+        force: bool,
     },
     /// Probe `/readyz` pada ops port lokal untuk Docker `HEALTHCHECK`.
     Healthcheck,
@@ -81,6 +86,22 @@ async fn init_pool(cfg: &CrawlerConfig) -> Option<sqlx::PgPool> {
             tracing::warn!(error = %e, "PostgreSQL belum terhubung; mode degradasi tanpa metadata DB");
             None
         }
+    }
+}
+
+fn cancel_on_signal(cancel: &CancellationToken) {
+    let cancel = cancel.clone();
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        tracing::info!("sinyal shutdown diterima");
+        cancel.cancel();
+    });
+}
+
+/// One log line per finished piece of a backfill.
+fn log_progress(source: &str, dataset: &str, done: usize, total: usize, summary: Option<&RunSummary>) {
+    if let Some(s) = summary {
+        tracing::info!(source, dataset, done, total, status = s.status.as_str(), pesan = %s.message, "potongan backfill selesai");
     }
 }
 
@@ -123,17 +144,21 @@ async fn run() -> Result<(), String> {
             println!("{json}");
             Ok(())
         }
-        Commands::Backfill { source, start, end } => {
-            let orch = CrawlOrchestrator::new(cfg, writer, pool);
+        Commands::Backfill { source, from, to, force } => {
+            if !supports_backfill(&source) {
+                return Err(format!("sumber {source} tidak mendukung backfill"));
+            }
+            cancel_on_signal(&cancel);
+            let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
             let summaries = orch
                 .run_sources(
                     &[source],
                     TriggerType::Backfill,
                     None,
-                    Some(start),
-                    Some(end),
+                    from,
+                    to,
                     cancel,
-                    None,
+                    Some(&log_progress),
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -166,12 +191,7 @@ async fn run() -> Result<(), String> {
             let executor = default_control_executor(cfg.clone(), writer, pool.clone(), cancel.clone());
             let control_router = build_control_router(control, pool, executor);
 
-            let sig_cancel = cancel.clone();
-            tokio::spawn(async move {
-                let _ = tokio::signal::ctrl_c().await;
-                tracing::info!("sinyal shutdown diterima");
-                sig_cancel.cancel();
-            });
+            cancel_on_signal(&cancel);
 
             let ops_task = tokio::spawn(serve_ops(cfg.ops_addr, readiness, metrics, cancel.clone()));
             let ctrl_task = tokio::spawn(serve_control(cfg.control_addr, control_router, cancel.clone()));

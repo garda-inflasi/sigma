@@ -86,6 +86,7 @@ async fn simpan(pool: &PgPool, dataset: &str, jam_lalu: i64, prefix: String, sta
             finished_at: Some(mulai + Duration::seconds(20)),
             status: status.into(),
             new_count: if prefix.is_empty() { 0 } else { 5 },
+            duplicate_count: 0,
             carried_forward_count: 0,
             last_available_date: Some(mulai.date_naive()),
             s3_prefix: prefix,

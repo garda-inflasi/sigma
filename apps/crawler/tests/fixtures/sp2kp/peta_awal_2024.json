@@ -1,0 +1,11 @@
+{
+ "status": "success",
+ "message": "Tidak ada data tanggal sebelumnya",
+ "data": {
+  "tanggal": "2024-02-15",
+  "tanggal_sebelumnya": "",
+  "variant_id": 52,
+  "variant_nama": "Beras Medium",
+  "items": []
+ }
+}

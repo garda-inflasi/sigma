@@ -20,6 +20,7 @@ fn row(run_id: &str, status: &str, new_count: i32, source_sha: &str) -> CrawlRun
         status: status.into(),
         new_count,
         carried_forward_count: 0,
+        duplicate_count: 0,
         last_available_date: None,
         s3_prefix: format!("s3://dev/raw/run_id={run_id}/"),
         schema_version: "v1".into(),
@@ -88,6 +89,7 @@ async fn a_paused_source_is_left_out_and_row_counts_are_kept_pg() {
         silver: 7,
         unmapped: [("com_99".to_string(), 2)].into(),
         rejected: [("harga di luar batas".to_string(), 1)].into(),
+        ..CrawlDetails::default()
     };
     let run = CrawlRunUpsert { source_code: "UJI_RINCIAN".into(), details, ..row("rincian", "FRESH", 7, "") };
     upsert_crawl_run(&pool, &run).await.expect("simpan");

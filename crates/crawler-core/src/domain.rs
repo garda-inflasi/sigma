@@ -10,7 +10,7 @@ pub use entities::{
     ParquetWriteResult, RawCapture, RunSummary, TimeSeriesSpec,
 };
 pub use enums::{
-    DAILY_SOURCE_ORDER, Frequency, SKIPPED_MESSAGE_PREFIX, SourceStatus, TriggerType,
+    BLOCKED_CAPTCHA, DAILY_SOURCE_ORDER, Frequency, SKIPPED_MESSAGE_PREFIX, SourceStatus, TriggerType,
     validation_status_weight,
 };
 pub use errors::CrawlerError;

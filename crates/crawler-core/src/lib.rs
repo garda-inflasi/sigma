@@ -5,6 +5,7 @@
 
 pub mod config;
 pub mod domain;
+pub mod incremental;
 pub mod schema;
 pub mod validation;
 

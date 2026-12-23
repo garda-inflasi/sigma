@@ -40,6 +40,7 @@ async fn simpan(pool: &PgPool, r: Run<'_>) {
             finished_at: Some(r.mulai + Duration::seconds(20)),
             status: r.status.into(),
             new_count: r.baru,
+            duplicate_count: 0,
             carried_forward_count: 0,
             last_available_date: r.data,
             schema_version: "v1".into(),

@@ -1,0 +1,59 @@
+{
+ "status": "success",
+ "message": "Success retrieving record",
+ "data": [
+  {
+   "variant_id": 52,
+   "variant_nama": "Beras Medium",
+   "satuan_display": "kg",
+   "tanggal": "2026-12-18",
+   "harga": 14054,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 14068,
+   "delta_harga": -14,
+   "persen_perubahan": -0.0995166334944555,
+   "status_perubahan": "Turun",
+   "is_regional": true,
+   "region": [
+    {
+     "region": "Region A",
+     "satuan_display": "kg",
+     "harga": 14194,
+     "harga_pembanding": 14207,
+     "persen_perubahan": -0.08961441261209911,
+     "status_perubahan": "Turun"
+    },
+    {
+     "region": "Region B",
+     "satuan_display": "kg",
+     "harga": 14990,
+     "harga_pembanding": 14980,
+     "persen_perubahan": 0.06846897321199899,
+     "status_perubahan": "Naik"
+    },
+    {
+     "region": "Region C",
+     "satuan_display": "kg",
+     "harga": 17420,
+     "harga_pembanding": 17420,
+     "persen_perubahan": 0,
+     "status_perubahan": "Tidak Berubah"
+    }
+   ]
+  },
+  {
+   "variant_id": 17,
+   "variant_nama": "Minyak Goreng Sawit Kemasan Premium",
+   "satuan_display": "lt",
+   "tanggal": "2026-12-18",
+   "harga": 22695,
+   "tanggal_pembanding": "2026-12-17",
+   "harga_pembanding": 22679,
+   "delta_harga": 16,
+   "persen_perubahan": 0.07054984787689052,
+   "status_perubahan": "Naik",
+   "is_regional": false,
+   "region": []
+  }
+ ]
+}

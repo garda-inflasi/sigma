@@ -68,14 +68,14 @@ sering disentuh (daftar lengkap beserta penjelasan ada di `env.example`):
 
 ### Kunci API sumber data
 
-Tanpa kunci, ketiga sumber ini berstatus `SKIPPED` di halaman Pipeline & Crawler, lengkap dengan alasannya, dan crawler
-tidak mengirim permintaan apa pun. Sumber lain (PIHPS, BMKG, Open-Meteo, DJPK, tabel web BPS) tidak memerlukan kunci.
+Tanpa kunci, BPS WebAPI dan Bapanas berstatus `SKIPPED` di halaman Pipeline & Crawler, lengkap dengan alasannya, dan crawler
+tidak mengirim permintaan apa pun. Sumber lain (PIHPS, SP2KP, BMKG, Open-Meteo, DJPK, tabel web BPS) tidak memerlukan kunci.
 
 | Sumber | Yang diisi | Cara mendapatkan |
 | --- | --- | --- |
 | BPS WebAPI | `BPS_API_KEY` dan `BPS_VARIABEL_JSON` | Daftar akun di <https://webapi.bps.go.id>, lalu buat aplikasi. Akunnya terpisah dari akun PST BPS |
 | Panel Harga Bapanas | `BAPANAS_API_KEY` | Ajukan ke Badan Pangan Nasional (Pusdatin atau PPID). Tidak ada pendaftaran mandiri yang kami temukan |
-| SP2KP Kemendag | `SP2KP_API_KEY` | Ajukan ke Kementerian Perdagangan (pengelola SP2KP atau PPID), dan minta sekaligus dokumentasi API-nya |
+| SP2KP Kemendag (opsional) | `SP2KP_API_BASE_URL` dan `SP2KP_API_KEY` | Ajukan ke Kementerian Perdagangan (pengelola SP2KP atau PPID), dan minta sekaligus dokumentasi API-nya |
 
 - **BPS:** kunci saja hanya mengaktifkan `ihk_150`. Indikator lain butuh id variabel di `BPS_VARIABEL_JSON`. Nilainya
   `"<var>"` untuk tabel domain Aceh (1100), `"<domain>:<var>"` untuk domain lain (mis. `0000` nasional, hanya baris
@@ -97,11 +97,27 @@ tidak mengirim permintaan apa pun. Sumber lain (PIHPS, BMKG, Open-Meteo, DJPK, t
   | `produksi_perikanan` | `0000:1054` | Perikanan tangkap laut per provinsi | 2024 |
 
   Indikator tahunan dibaca sampai dua tahun ke belakang karena BPS menerbitkannya dengan jeda.
-- **SP2KP:** halaman publiknya dilindungi reCAPTCHA dan tidak di-crawl. Alamat dan format API resminya belum diketahui,
-  jadi adapter masih harus dilengkapi setelah dokumentasinya diterima. Sampai saat itu statusnya tetap `SKIPPED`.
+- **SP2KP:** kunci tidak wajib. Tanpa kunci, crawler memakai API publik `https://api-sp2kp.kemendag.go.id`, yang menjawab
+  tanpa CAPTCHA. Bila Kemendag memberi jalur resmi, isi `SP2KP_API_BASE_URL` dan `SP2KP_API_KEY`; kunci hanya dikirim ke
+  alamat itu. Bila suatu endpoint meminta CAPTCHA, dataset itu berhenti dengan `SKIPPED` dan kode `BLOCKED_CAPTCHA`;
+  crawler tidak mencoba melewatinya.
 - Setelah mengubah kunci di `.env`, buat ulang container crawler: di server lewat
   `bash scripts/deploy/deploy.sh --only=crawler`, di lokal lewat
   `docker compose --project-directory . -f docker/compose.yaml up -d crawler`.
+
+### DJPK dan SP2KP: harian dan backfill
+
+- **Harian:** Senin–Sabtu 08:00 WIB, satu instans saja (advisory lock PostgreSQL). Jendelanya 7 hari ke belakang sampai
+  7 hari ke depan; DJPK membaca bulan-bulan terbaru dan Desember tahun lalu selama masa revisi (sampai Juni).
+- **Anti-duplikat:** setiap nilai punya kunci di `crawl_data_keys`. Baris yang sudah tersimpan tanpa perubahan tidak
+  ditulis lagi (`jumlah_dilewati_duplikat`); nilai yang direvisi sumbernya ditulis sebagai baris baru. ML hanya dipicu
+  bila `jumlah_baru > 0`.
+- **Backfill:** `crawler backfill --source SP2KP --from 2024-01-01`, `crawler backfill --source DJPK --from 2011-01-01`,
+  tombol "Backfill riwayat" (superadmin) di Pipeline & Crawler, atau `POST /v1/ml/crawler/run` dengan
+  `{"sumber":["DJPK"],"mode":"full_backfill","from":"2011-01-01"}`. Bila terputus, jalankan lagi: potongan yang selesai
+  tercatat di `crawl_backfill_checkpoint` dan dilewati.
+- **Ukuran:** backfill DJPK nasional sekitar 105 ribu permintaan dan 10 juta kunci (beberapa GB di PostgreSQL). Pakai
+  `DJPK_CAKUPAN=aceh` bila hanya Aceh yang diperlukan. Backfill SP2KP sekitar 11 ribu permintaan.
 
 ### Migrasi 138 dan 139
 

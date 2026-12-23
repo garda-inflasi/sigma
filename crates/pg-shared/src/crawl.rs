@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel::{KernelError, canonical_job_lock_string};
 use serde::Serialize;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgExecutor, PgPool, Postgres, Row, Transaction};
 
 /// Strongly-typed metadata row matching `public.crawl_runs` CHECK constraints.
 #[derive(Debug, Clone)]
@@ -23,6 +23,8 @@ pub struct CrawlRunUpsert {
     pub status: String,
     pub new_count: i32,
     pub carried_forward_count: i32,
+    /// Rows left out because they are already stored unchanged.
+    pub duplicate_count: i32,
     pub last_available_date: Option<NaiveDate>,
     pub s3_prefix: String,
     pub schema_version: String,
@@ -46,6 +48,12 @@ pub struct CrawlDetails {
     /// Rows the source sent that could not be used, per reason.
     #[serde(rename = "tidak_valid")]
     pub rejected: BTreeMap<String, u64>,
+    /// Row counts of the comparison with `crawl_data_keys` (new, revised, …).
+    #[serde(rename = "dedup", skip_serializing_if = "BTreeMap::is_empty")]
+    pub dedup: BTreeMap<String, u64>,
+    /// `BLOCKED_CAPTCHA` when the source asked for a CAPTCHA and the crawler stopped.
+    #[serde(rename = "kode_blokir", skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
 }
 
 /// Sanitized field entry row read from PostgreSQL view `ml.v_raw_harga`.
@@ -76,7 +84,7 @@ pub async fn try_lock_crawler_job(
 }
 
 /// Idempotently upsert one run metadata row into `public.crawl_runs`.
-pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(), KernelError> {
+pub async fn upsert_crawl_run<'e>(db: impl PgExecutor<'e>, row: &CrawlRunUpsert) -> Result<(), KernelError> {
     let details = serde_json::to_value(&row.details)
         .map_err(|e| KernelError::Internal(format!("rincian crawl_runs gagal: {e}")))?;
     let padded_sha = format!("{:<64}", &row.payload_sha256[..row.payload_sha256.len().min(64)]);
@@ -85,9 +93,10 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
         INSERT INTO public.crawl_runs (
             run_id, crawler, sumber, dataset, crawl_date, mulai, selesai, status,
             jumlah_baru, jumlah_diteruskan, last_available_date, s3_prefix,
-            schema_version, payload_sha256, pesan, pemicu, sumber_sha256, rincian
+            schema_version, payload_sha256, pesan, pemicu, sumber_sha256, rincian,
+            jumlah_dilewati_duplikat
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         ON CONFLICT (run_id) DO UPDATE SET
             crawler = EXCLUDED.crawler,
             selesai = EXCLUDED.selesai,
@@ -99,7 +108,8 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
             payload_sha256 = EXCLUDED.payload_sha256,
             sumber_sha256 = EXCLUDED.sumber_sha256,
             pesan = EXCLUDED.pesan,
-            rincian = EXCLUDED.rincian
+            rincian = EXCLUDED.rincian,
+            jumlah_dilewati_duplikat = EXCLUDED.jumlah_dilewati_duplikat
         "#,
     )
     .bind(&row.run_id)
@@ -120,7 +130,8 @@ pub async fn upsert_crawl_run(pool: &PgPool, row: &CrawlRunUpsert) -> Result<(),
     .bind(&row.trigger)
     .bind(&row.source_sha256)
     .bind(details)
-    .execute(pool)
+    .bind(row.duplicate_count.max(0))
+    .execute(db)
     .await
     .map_err(|e| KernelError::Internal(format!("upsert public.crawl_runs gagal: {e}")))?;
     Ok(())

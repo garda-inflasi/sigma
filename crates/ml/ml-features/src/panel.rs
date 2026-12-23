@@ -1,6 +1,6 @@
 //! Causal feature panel of one commodity across its regencies: own price momentum, calendar, lagged weather,
 //! road disruptions, neighbour price spillover, food balance, field-versus-official gap and BPS macro indicators
-//! (food CPI, inflation, unemployment, GDP growth).
+//! (food CPI, inflation, unemployment, GDP growth) with DJPK budget ratios.
 //!
 //! Every feature at day `t` uses only information available on `t` (weather with the `t - 2` lag, monthly
 //! balances as of their period, macro values as of their BPS release date). Missing values are `NaN`; models
@@ -14,12 +14,13 @@ use ml_domain::enums::FactorGroup;
 
 use crate::calendar_features::build_calendar_features;
 use crate::macro_features::{
-    IHK_MAKANAN_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, TPT, asof_release, indicator_points,
+    IHK_MAKANAN_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, PORSI_SUBSIDI_BANSOS, RUANG_FISKAL,
+    SERAPAN_BELANJA, TPT, asof_release, indicator_points,
 };
 use crate::region_graph::RegionGraph;
 use crate::weather_features::WeatherObs;
 
-pub const N_FEATURES: usize = 28;
+pub const N_FEATURES: usize = 31;
 
 /// Feature names; the prefix names the evidence group (see [`feature_group`]).
 pub const FEATURE_NAMES: [&str; N_FEATURES] = [
@@ -51,15 +52,21 @@ pub const FEATURE_NAMES: [&str; N_FEATURES] = [
     "makro_inflasi_yoy",
     "makro_tpt",
     "makro_pertumbuhan_ekonomi",
+    "makro_serapan_belanja",
+    "makro_ruang_fiskal",
+    "makro_porsi_subsidi_bansos",
 ];
 
 /// Macro features and the indicator (`MacroPoint::indicator`) each one reads, per regency with the province as
 /// fallback.
-pub const MACRO_FEATURES: [(&str, &str); 4] = [
+pub const MACRO_FEATURES: [(&str, &str); 7] = [
     ("makro_ihk_makanan_mtm", IHK_MAKANAN_MTM),
     ("makro_inflasi_yoy", INFLASI_YOY),
     ("makro_tpt", TPT),
     ("makro_pertumbuhan_ekonomi", PERTUMBUHAN_EKONOMI),
+    ("makro_serapan_belanja", SERAPAN_BELANJA),
+    ("makro_ruang_fiskal", RUANG_FISKAL),
+    ("makro_porsi_subsidi_bansos", PORSI_SUBSIDI_BANSOS),
 ];
 
 /// Index of a feature by name.

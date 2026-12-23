@@ -123,6 +123,7 @@ pub async fn sync_field_entries(
             status: status.as_pg_crawl_run_status().into(),
             new_count: points.len() as i32,
             carried_forward_count: 0,
+            duplicate_count: 0,
             last_available_date: last_date,
             s3_prefix,
             schema_version: crawler_core::SCHEMA_VERSION.into(),

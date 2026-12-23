@@ -240,6 +240,27 @@ pub fn bapanas_commodity_code(alias: &str) -> Option<&'static str> {
         .map(|(_, v)| *v)
 }
 
+/// SP2KP variant ids (`variant_id`) of the products the crawler has a code for. "Bawang Putih Honan" is the garlic
+/// the ministry quotes nationally; "Kemasan Premium" is the packaged oil PIHPS quotes under the same code.
+pub const SP2KP_VARIANTS: &[(i64, &str)] = &[
+    (52, "BRS-MED"),
+    (51, "BRS-PRE"),
+    (14, "GLA"),
+    (17, "MYK"),
+    (19, "DGG-SPI"),
+    (27, "DGG-AYM"),
+    (25, "TLR-AYM"),
+    (2, "CBM-KRT"),
+    (9, "CBM-BSR"),
+    (10, "CBR-MRH"),
+    (13, "BWM"),
+    (38, "BWP"),
+];
+
+pub fn sp2kp_commodity_code(variant_id: i64) -> Option<&'static str> {
+    SP2KP_VARIANTS.iter().find(|(id, _)| *id == variant_id).map(|(_, code)| *code)
+}
+
 /// DJPK `(provinsi, pemda)` codes, in the order of the region list on the APBD portal.
 ///
 /// DJPK numbers regions in its own order, unrelated to BPS: `09` is Bireuen and `12` is Kota Banda Aceh.
@@ -275,6 +296,12 @@ pub fn bps_to_djpk(bps_code: &str) -> Option<(&'static str, &'static str)> {
         .iter()
         .find(|(_, code)| *code == bps_code)
         .map(|(pair, _)| *pair)
+}
+
+/// BPS code of a DJPK region, known for Aceh only: DJPK numbers the other provinces in its own order too, and
+/// guessing their BPS codes would attach a budget to the wrong region.
+pub fn djpk_to_bps(provinsi: &str, pemda: &str) -> Option<&'static str> {
+    DJPK_TO_BPS_REGIONS.iter().find(|(pair, _)| *pair == (provinsi, pemda)).map(|(_, code)| *code)
 }
 
 pub const INDONESIAN_MONTHS: &[(&str, u32)] = &[

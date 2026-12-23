@@ -104,6 +104,66 @@ pub async fn upsert_harga_eksternal(
     Ok(done.rows_affected())
 }
 
+/// Published average price of one product in a province (`11`) or the nation (`0000`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HargaRataRow {
+    pub kode_produk: String,
+    pub nama_produk: String,
+    /// Master code; `None` for a product the master does not have.
+    pub komoditas_kode: Option<String>,
+    pub wilayah_kode: String,
+    pub tanggal: NaiveDate,
+    pub harga: f64,
+    pub satuan: String,
+}
+
+/// Upsert provincial and national average prices of `sumber`; returns how many rows were new or changed.
+pub async fn upsert_harga_rata_wilayah(
+    pool: &PgPool,
+    sumber: &str,
+    rows: &[HargaRataRow],
+) -> Result<u64, KernelError> {
+    let valid: Vec<&HargaRataRow> = rows.iter().filter(|r| r.harga.is_finite() && r.harga > 0.0).collect();
+    let mut written = 0;
+    for part in valid.chunks(5_000) {
+        let produk: Vec<&str> = part.iter().map(|r| r.kode_produk.as_str()).collect();
+        let nama: Vec<&str> = part.iter().map(|r| r.nama_produk.as_str()).collect();
+        let komoditas: Vec<Option<&str>> = part.iter().map(|r| r.komoditas_kode.as_deref()).collect();
+        let wilayah: Vec<&str> = part.iter().map(|r| r.wilayah_kode.as_str()).collect();
+        let tanggal: Vec<NaiveDate> = part.iter().map(|r| r.tanggal).collect();
+        let harga: Vec<f64> = part.iter().map(|r| r.harga).collect();
+        let satuan: Vec<&str> = part.iter().map(|r| r.satuan.as_str()).collect();
+        written += sqlx::query(
+            "INSERT INTO public.harga_rata_wilayah AS h
+                    (sumber, kode_produk, nama_produk, komoditas_kode, wilayah_kode, tanggal, harga, satuan)
+             SELECT DISTINCT ON (x.produk, x.wilayah, x.tanggal)
+                    $1, x.produk, x.nama, k.kode, x.wilayah, x.tanggal, x.harga::numeric(14,2), x.satuan
+               FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::date[], $7::float8[], $8::text[])
+                    WITH ORDINALITY AS x(produk, nama, komoditas, wilayah, tanggal, harga, satuan, urutan)
+               LEFT JOIN public.komoditas k ON k.kode = x.komoditas
+              ORDER BY x.produk, x.wilayah, x.tanggal, x.urutan DESC
+             ON CONFLICT (sumber, kode_produk, wilayah_kode, tanggal) DO UPDATE SET
+                    nama_produk = EXCLUDED.nama_produk, komoditas_kode = EXCLUDED.komoditas_kode,
+                    harga = EXCLUDED.harga, satuan = EXCLUDED.satuan, diperbarui_pada = NOW()
+              WHERE (h.nama_produk, h.komoditas_kode, h.harga, h.satuan)
+                    IS DISTINCT FROM (EXCLUDED.nama_produk, EXCLUDED.komoditas_kode, EXCLUDED.harga, EXCLUDED.satuan)",
+        )
+        .bind(sumber)
+        .bind(produk)
+        .bind(nama)
+        .bind(komoditas)
+        .bind(wilayah)
+        .bind(tanggal)
+        .bind(harga)
+        .bind(satuan)
+        .execute(pool)
+        .await
+        .map_err(|e| db("terbitkan harga_rata_wilayah", e))?
+        .rows_affected();
+    }
+    Ok(written)
+}
+
 /// Upsert complete weather days of `sumber` (`BMKG`, `OPEN_METEO`); returns how many rows were written.
 pub async fn upsert_cuaca_harian(
     pool: &PgPool,

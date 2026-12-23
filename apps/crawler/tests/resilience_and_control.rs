@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use crawler::adapters::bps::BpsWebApiAdapter;
@@ -124,9 +124,49 @@ async fn control_http_contract_matches_python_test_control_http() {
         *captured.lock().expect("lock"),
         vec![
             (vec!["PIHPS".into(), "BMKG".into()], RunOptions::default(), "j-1".into()),
-            (vec!["PIHPS".into()], RunOptions { failed_only: false, force: true }, "j-3".into()),
+            (vec!["PIHPS".into()], RunOptions { force: true, ..RunOptions::default() }, "j-3".into()),
         ]
     );
+}
+
+/// `mode: full_backfill` runs next to a manual crawl instead of blocking it, and only for sources with a history.
+#[tokio::test]
+async fn backfill_has_its_own_state_and_checks_its_request() {
+    let captured = Arc::new(Mutex::new(Vec::<(Vec<String>, RunOptions)>::new()));
+    let seen = captured.clone();
+    let exec: ControlRunExecutor =
+        Arc::new(move |_st, sources, options, _job| seen.lock().expect("lock").push((sources, options)));
+    let app = build_control_router(CrawlerControlState::new(), None, exec);
+    let post = async |body: Value| {
+        let req = Request::builder().method(Method::POST).uri("/run").header("content-type", "application/json");
+        let resp = app.clone().oneshot(req.body(Body::from(body.to_string())).expect("req")).await.expect("resp");
+        let status = resp.status();
+        let body: Value = serde_json::from_slice(&to_bytes(resp.into_body(), 65536).await.expect("bytes")).expect("json");
+        (status, body)
+    };
+
+    let (status, body) =
+        post(json!({"sumber": ["djpk", "SP2KP"], "mode": "full_backfill", "from": "2011-01-01", "job_id": "b-1"})).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!((&body["state"]["berjalan"], &body["state"]["backfill"]["berjalan"]), (&json!(false), &json!(true)));
+    assert_eq!(post(json!({"sumber": ["DJPK"], "mode": "full_backfill"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(post(json!({"sumber": ["PIHPS"]})).await.0, StatusCode::ACCEPTED, "crawl manual tetap bisa jalan");
+
+    for bad in [
+        json!({"mode": "full_backfill"}),
+        json!({"sumber": ["BMKG"], "mode": "full_backfill"}),
+        json!({"sumber": ["DJPK"], "mode": "full_backfill", "from": "2026-01-01", "to": "2025-01-01"}),
+        json!({"sumber": ["DJPK"], "from": "2025-01-01"}),
+        json!({"sumber": ["DJPK"], "mode": "lain"}),
+    ] {
+        assert_eq!(post(bad.clone()).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    let runs = captured.lock().expect("lock");
+    assert_eq!(runs.len(), 2);
+    let range = runs[0].1.backfill.expect("rentang");
+    assert_eq!((range.from, range.to), (NaiveDate::from_ymd_opt(2011, 1, 1), None));
+    assert_eq!(runs[0].0, ["DJPK", "SP2KP"]);
+    assert_eq!(runs[1].1.backfill, None);
 }
 
 #[tokio::test]
@@ -225,6 +265,56 @@ async fn antibot_challenge_is_reported_and_not_retried() {
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
 
+/// A form query obeys the same guards as a GET, and a demand for a CAPTCHA stops it with a clear code.
+#[tokio::test]
+async fn form_queries_are_guarded_and_captcha_is_never_answered() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    let app = Router::new()
+        .route("/data", post(|body: String| async move { Json(json!({"status": "success", "form": body})) }))
+        .route("/json", post(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            async { Json(json!({"status": "error", "message": "Token reCAPTCHA tidak valid"})) }
+        }))
+        .route("/html", post(|| async { "<html><div class=\"cf-turnstile\"></div></html>" }))
+        .route("/tolak", post(|| async { (StatusCode::FORBIDDEN, "captcha required") }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let http = client(&["localhost"], 0, true);
+    let url = |path: &str| format!("http://localhost:{port}{path}");
+    let form = [("tanggal", "2026-12-18".to_string())];
+
+    let ok = http.post_form_json(&url("/data"), &form).await.expect("data");
+    assert_eq!(ok["form"], json!("tanggal=2026-12-18"));
+    for path in ["/json", "/html", "/tolak"] {
+        let err = http.post_form_json(&url(path), &form).await;
+        assert!(matches!(&err, Err(CrawlerError::AntiBotChallenge(m)) if m.contains("BLOCKED_CAPTCHA")), "{path}: {err:?}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "CAPTCHA tidak dicoba ulang");
+    let guarded = client(&["localhost"], 0, false);
+    assert!(matches!(guarded.post_form_json(&url("/data"), &form).await, Err(CrawlerError::SsrfBlocked(_))));
+}
+
+/// Every SP2KP and DJPK dataset reports a CAPTCHA as skipped, with the code operators look for.
+#[tokio::test]
+async fn official_sources_stop_at_a_captcha() {
+    let cfg = CrawlerConfig::from_env().expect("config");
+    let day = NaiveDate::from_ymd_opt(2026, 12, 21).expect("date");
+    for source in ["SP2KP", "DJPK"] {
+        let adapter = create_adapter(source, &cfg, None).expect("adapter");
+        for ds in adapter.list_datasets() {
+            let http = FakeTransport::new(|| Err(CrawlerError::AntiBotChallenge("BLOCKED_CAPTCHA: uji".into())));
+            let out = adapter.fetch_daily(&ds, &http, day).await.expect("fetch").remove(0);
+            let reason = out.skipped_reason.unwrap_or_default();
+            assert!(reason.starts_with("DILEWATI: ") && reason.contains("BLOCKED_CAPTCHA"), "{}: {reason}", ds.name);
+            assert_eq!(http.calls.lock().expect("lock").len(), 1, "{}: berhenti setelah satu permintaan", ds.name);
+        }
+    }
+}
+
 #[test]
 fn robots_allowlist_setting_accepts_exact_hosts_only() {
     let hosts = parse_api_skip_robots_hosts("archive-api.open-meteo.com, API.Example.org").expect("valid");
@@ -256,7 +346,8 @@ impl HttpTransport for FakeTransport {
         self.calls.lock().expect("lock").push((url.into(), params));
         (self.reply)()
     }
-    async fn get_text(&self, _: &str, _: &[(&str, String)]) -> Result<String, CrawlerError> {
+    async fn get_text(&self, url: &str, _: &[(&str, String)]) -> Result<String, CrawlerError> {
+        self.calls.lock().expect("lock").push((url.into(), Vec::new()));
         (self.reply)().map(|v| v.as_str().unwrap_or_default().to_string())
     }
     fn redact_secrets(&self, text: &str) -> String {
@@ -295,7 +386,7 @@ async fn bmkg_challenge_skips_the_dataset_after_one_request() {
 /// Without a key these sources say which variable to fill and send nothing, not even to a public page.
 #[tokio::test]
 async fn sources_without_their_key_are_skipped_without_a_request() {
-    for (source, variable) in [("BPS", "BPS_API_KEY"), ("BAPANAS", "BAPANAS_API_KEY"), ("SP2KP", "SP2KP_API_KEY")] {
+    for (source, variable) in [("BPS", "BPS_API_KEY"), ("BAPANAS", "BAPANAS_API_KEY")] {
         let http = FakeTransport::new(|| Ok(json!({})));
         let out = fetch_first_dataset(source, &http).await;
         let reason = out.skipped_reason.unwrap_or_default();
@@ -469,6 +560,7 @@ fn deliberate_skip_is_logged_as_skip_not_error() {
         status,
         new_count: 0,
         carried_forward_count: 0,
+        duplicate_count: 0,
         last_available_date: None,
         message: "DILEWATI: robots.txt".into(),
         parquet_key: None,

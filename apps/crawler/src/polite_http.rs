@@ -8,13 +8,14 @@
 //! - `CancellationToken` graceful cancellation
 //! - Secret redaction (`key=`, `api_key=`, `token=`, `/key/<secret>`, plus registered secrets)
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use crawler_core::domain::{CrawlerError, HttpTransport};
+use crawler_core::domain::{BLOCKED_CAPTCHA, CrawlerError, HttpTransport};
+use kernel::SecretString;
 use rand::Rng;
 use reqwest::Client;
 use serde_json::Value;
@@ -253,6 +254,26 @@ fn is_antibot_challenge(resp: &reqwest::Response) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("challenge"))
 }
 
+/// True when a body that should have been data asks for a CAPTCHA instead.
+///
+/// Only called for a refusal or a non-data answer: many public pages load a CAPTCHA library for an unrelated form.
+fn asks_for_captcha(body: &str) -> bool {
+    let head: String = body.chars().take(20_000).collect::<String>().to_ascii_lowercase();
+    ["captcha", "cf-turnstile", "challenges.cloudflare.com", "cf-chl-"].iter().any(|m| head.contains(m))
+}
+
+/// True for a JSON answer that reports a missing or wrong CAPTCHA token instead of data.
+fn json_asks_for_captcha(value: &Value) -> bool {
+    let failed = value.get("status").is_some_and(|s| s != "success" && s != "OK")
+        || value.get("success") == Some(&Value::Bool(false))
+        || value.get("error").is_some_and(|e| !e.is_null());
+    failed
+        && ["message", "error", "errors"]
+            .iter()
+            .filter_map(|k| value.get(k))
+            .any(|v| v.to_string().to_ascii_lowercase().contains("captcha"))
+}
+
 #[derive(Debug, Clone)]
 pub struct PoliteHttpConfig {
     pub user_agent: String,
@@ -266,6 +287,8 @@ pub struct PoliteHttpConfig {
     pub allow_private_for_test: bool,
     pub circuit_open_duration: Duration,
     pub secrets: Vec<String>,
+    /// `Authorization: Bearer` tokens of official APIs, sent over HTTPS to exactly the named host.
+    pub bearer_tokens: BTreeMap<String, SecretString>,
 }
 
 impl PoliteHttpConfig {
@@ -285,6 +308,7 @@ impl PoliteHttpConfig {
             allow_private_for_test: false,
             circuit_open_duration: CIRCUIT_OPEN_DURATION,
             secrets,
+            bearer_tokens: BTreeMap::new(),
         }
     }
 }
@@ -395,10 +419,13 @@ impl PoliteHttpClient {
         Ok(policy)
     }
 
-    async fn send_get(
+    /// `GET` with query `params`, or `POST` of `form` when there is one. A form is only used for read-only query
+    /// endpoints, so it is retried like a `GET`.
+    async fn send(
         &self,
         raw_url: &str,
         params: &[(&str, String)],
+        form: Option<&[(&str, String)]>,
         kind: RequestKind,
     ) -> Result<reqwest::Response, CrawlerError> {
         let mut url = validate_outbound_url(raw_url, self.cfg.allow_private_for_test)?;
@@ -439,7 +466,14 @@ impl PoliteHttpClient {
                 return Err(CrawlerError::Cancelled);
             }
             self.throttle_host(&host).await?;
-            match self.http.get(url.clone()).send().await {
+            let mut request = match form {
+                Some(form) => self.http.post(url.clone()).form(form),
+                None => self.http.get(url.clone()),
+            };
+            if let Some(token) = self.cfg.bearer_tokens.get(&host).filter(|_| url.scheme() == "https") {
+                request = request.bearer_auth(token.expose());
+            }
+            match request.send().await {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
                     if is_antibot_challenge(&resp) {
@@ -493,6 +527,13 @@ impl PoliteHttpClient {
                             .and_then(|v| v.to_str().ok())
                             .map(|l| format!(" (dialihkan ke {})", self.redact_secrets(l)))
                             .unwrap_or_default();
+                        let refused = matches!(status, 400 | 401 | 403 | 422);
+                        if refused && asks_for_captcha(&resp.text().await.unwrap_or_default()) {
+                            return Err(CrawlerError::AntiBotChallenge(format!(
+                                "{BLOCKED_CAPTCHA}: HTTP {status} dari {} meminta CAPTCHA",
+                                self.redact_secrets(url.as_str())
+                            )));
+                        }
                         return Err(CrawlerError::HttpFetch(format!(
                             "HTTP {status} dari {}{moved_to}",
                             self.redact_secrets(url.as_str())
@@ -531,17 +572,26 @@ impl PoliteHttpClient {
     }
 }
 
-#[async_trait]
-impl HttpTransport for PoliteHttpClient {
-    async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError> {
-        let resp = self.send_get(url, params, RequestKind::JsonApi).await?;
+impl PoliteHttpClient {
+    async fn read_json(&self, url: &str, resp: reqwest::Response) -> Result<Value, CrawlerError> {
         let content_type =
             resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("tanpa tipe").to_string();
         let text = resp
             .text()
             .await
             .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))?;
-        serde_json::from_str(&text).map_err(|_| {
+        let captcha = || {
+            CrawlerError::AntiBotChallenge(
+                self.redact_secrets(&format!("{BLOCKED_CAPTCHA}: {url} meminta CAPTCHA, bukan mengirim data")),
+            )
+        };
+        let parsed: Result<Value, _> = serde_json::from_str(&text);
+        match &parsed {
+            Ok(value) if json_asks_for_captcha(value) => return Err(captcha()),
+            Err(_) if asks_for_captcha(&text) => return Err(captcha()),
+            _ => {}
+        }
+        parsed.map_err(|_| {
             // The start of the body tells a changed page from a maintenance notice or a login form.
             let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
             CrawlerError::SchemaValidation(self.redact_secrets(&format!(
@@ -549,9 +599,22 @@ impl HttpTransport for PoliteHttpClient {
             )))
         })
     }
+}
+
+#[async_trait]
+impl HttpTransport for PoliteHttpClient {
+    async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError> {
+        let resp = self.send(url, params, None, RequestKind::JsonApi).await?;
+        self.read_json(url, resp).await
+    }
+
+    async fn post_form_json(&self, url: &str, form: &[(&str, String)]) -> Result<Value, CrawlerError> {
+        let resp = self.send(url, &[], Some(form), RequestKind::JsonApi).await?;
+        self.read_json(url, resp).await
+    }
 
     async fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String, CrawlerError> {
-        let resp = self.send_get(url, params, RequestKind::Page).await?;
+        let resp = self.send(url, params, None, RequestKind::Page).await?;
         resp.text()
             .await
             .map_err(|e| CrawlerError::HttpFetch(self.redact_secrets(&e.to_string())))

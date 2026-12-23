@@ -229,6 +229,10 @@ async fn jalankan_sumber(deps: Deps, principal: Option<Extension<Principal>>, Pa
             let pesan = "Crawler sedang berjalan. Tunggu sampai selesai.";
             (Some(pesan.to_string()), galat(ProblemCode::Conflict, pesan))
         }
+        Err(WorkerRunError::Rejected(pesan)) => {
+            let resp = galat(ProblemCode::ValidationFailed, pesan.clone());
+            (Some(pesan), resp)
+        }
         Err(WorkerRunError::Unavailable(e)) => {
             tracing::warn!(sumber = %sumber.kode, error = %e, "crawler gagal dihubungi");
             let pesan = "Crawler tidak terjangkau. Coba lagi beberapa saat.";

@@ -6,12 +6,17 @@ use serde_json::Value;
 
 use crate::domain::entities::{DatasetDefinition, FetchOutcome, TimeSeriesSpec};
 use crate::domain::errors::CrawlerError;
+use crate::incremental::{CrawlChunk, rolling_window, year_chunks};
 
 /// Minimal outbound HTTP interface required by online source adapters.
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
     async fn get_json(&self, url: &str, params: &[(&str, String)]) -> Result<Value, CrawlerError>;
     async fn get_text(&self, url: &str, params: &[(&str, String)]) -> Result<String, CrawlerError>;
+    /// `POST` a form to a read-only query endpoint and read its JSON answer.
+    async fn post_form_json(&self, url: &str, _form: &[(&str, String)]) -> Result<Value, CrawlerError> {
+        Err(CrawlerError::HttpFetch(format!("transport ini tidak mendukung POST ke {url}")))
+    }
     fn redact_secrets(&self, text: &str) -> String;
 }
 
@@ -24,6 +29,38 @@ pub trait SourceAdapter: Send + Sync {
     }
     fn list_datasets(&self) -> Vec<DatasetDefinition>;
     fn expected_series(&self, dataset: &DatasetDefinition) -> Vec<TimeSeriesSpec>;
+
+    /// Pieces of a backfill of `[start, end]`, each stored and checkpointed on its own.
+    fn backfill_chunks(&self, _dataset: &DatasetDefinition, start: NaiveDate, end: NaiveDate) -> Vec<CrawlChunk> {
+        year_chunks(start, end)
+    }
+
+    /// Pieces of a daily run; more than one only for a source too large to hold in memory at once.
+    fn daily_chunks(&self, _dataset: &DatasetDefinition, today: NaiveDate) -> Vec<CrawlChunk> {
+        let (start, end) = rolling_window(today);
+        vec![CrawlChunk::new(start, end)]
+    }
+
+    /// Read one piece of a daily run.
+    async fn fetch_daily_chunk(
+        &self,
+        dataset: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        today: NaiveDate,
+        _chunk: &CrawlChunk,
+    ) -> Result<Vec<FetchOutcome>, CrawlerError> {
+        self.fetch_daily(dataset, client, today).await
+    }
+
+    /// Read one piece of a backfill.
+    async fn fetch_backfill_chunk(
+        &self,
+        dataset: &DatasetDefinition,
+        client: &dyn HttpTransport,
+        chunk: &CrawlChunk,
+    ) -> Result<Vec<FetchOutcome>, CrawlerError> {
+        self.fetch_backfill(dataset, client, chunk.start, chunk.end).await
+    }
 
     async fn fetch_daily(
         &self,

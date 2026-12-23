@@ -7,6 +7,7 @@ describe("formatJadwal", () => {
     assert.equal(formatJadwal("0 6 * * *"), "Harian 06.00");
     assert.equal(formatJadwal("0 11 * * *"), "Harian 11.00");
     assert.equal(formatJadwal("0 7 * * 1"), "Mingguan Senin 07.00");
+    assert.equal(formatJadwal("0 8 * * 1-6"), "Senin–Sabtu 08.00");
     assert.equal(formatJadwal("0 */3 * * *"), "Tiap 3 jam");
     assert.equal(formatJadwal("0 * * * *"), "Tiap jam");
     assert.equal(formatJadwal("*/5 * * * *"), "Tiap 5 menit");

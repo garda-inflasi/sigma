@@ -2,6 +2,7 @@
 //! canonical advisory locks (`LockKey` / `hashtextextended`), and single migration source.
 
 pub mod crawl;
+pub mod crawl_keys;
 pub mod makro;
 pub mod migrate;
 pub mod pool;
@@ -11,12 +12,16 @@ pub mod tx;
 pub use crawl::{
     CrawlDetails, CrawlRunUpsert, RawHargaViewRow, find_failed_sources, has_duplicate_source_sha, latest_successful_crawl_date, paused_sources, read_raw_harga_view, try_lock_crawler_job, upsert_crawl_run,
 };
+pub use crawl_keys::{
+    DatasetScope, commit_run_with_keys, finish_backfill_chunk, finished_backfill_chunks, load_data_keys,
+    sources_without_scheduled_run,
+};
 pub use makro::{IndikatorMakroRow, KATEGORI_INDIKATOR, KatalogIndikatorRow, upsert_indikator_makro};
 pub use migrate::{MIGRATIONS_DIR, MigrationSummary, list_migration_versions};
 pub use pool::{PgPoolConfig, build_pool, healthcheck};
 pub use silver::{
-    CuacaHarianRow, HargaEksternalRow, InflasiBulananRow, upsert_cuaca_harian, upsert_harga_eksternal,
-    upsert_inflasi_bulanan,
+    CuacaHarianRow, HargaEksternalRow, HargaRataRow, InflasiBulananRow, upsert_cuaca_harian, upsert_harga_eksternal,
+    upsert_harga_rata_wilayah, upsert_inflasi_bulanan,
 };
 pub use tx::{
     begin_repeatable_read_ro, resolve_canonical_lock_key,

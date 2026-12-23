@@ -12,16 +12,16 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use crawler_core::domain::{RunSummary, TriggerType};
 use pg_shared::find_failed_sources;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::active_sources;
+use crate::adapters::{active_sources, supports_backfill};
 use crate::config::CrawlerConfig;
 use crate::orchestrator::{CrawlOrchestrator, notify_ml_pipeline};
 use crate::storage::Zone1ParquetWriter;
@@ -35,6 +35,15 @@ pub struct RunOptions {
     pub failed_only: bool,
     /// Store every dataset again as `FRESH`, also when the source sent the same data as before.
     pub force: bool,
+    /// Fetch this history instead of the rolling window.
+    pub backfill: Option<BackfillRange>,
+}
+
+/// Requested history; an open start means the first day the source publishes, an open end means today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BackfillRange {
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
 }
 
 pub type ControlRunExecutor = Arc<
@@ -48,6 +57,7 @@ pub struct ControlResultItem {
     pub status: String,
     pub jumlah_baru: usize,
     pub jumlah_diteruskan: usize,
+    pub jumlah_dilewati_duplikat: usize,
     pub pesan: String,
 }
 
@@ -97,6 +107,7 @@ impl Default for InnerState {
         let mut slots = BTreeMap::new();
         slots.insert("harian".into(), None);
         slots.insert("lapangan".into(), None);
+        slots.insert("resmi".into(), None);
         Self {
             running: false,
             job_id: None,
@@ -152,6 +163,7 @@ impl CrawlerControlState {
     pub fn snapshot(&self) -> ControlSnapshot {
         let mut jadwal = BTreeMap::new();
         jadwal.insert("harian".into(), "Setiap hari 06:00 WIB".into());
+        jadwal.insert("resmi".into(), "Senin–Sabtu 08:00 WIB (DJPK, SP2KP)".into());
         jadwal.insert("lapangan".into(), "Tiap 1 jam (xx:00 WIB)".into());
 
         let Ok(guard) = self.inner.lock() else {
@@ -216,7 +228,7 @@ impl CrawlerControlState {
         guard.finished_at = None;
         guard.duration_ms = 0;
         guard.logs = vec![format!(
-            "Memulai crawl manual job_id={job_id} sumber={}",
+            "Memulai crawl job_id={job_id} sumber={}",
             sources.join(",")
         )];
         guard.results.clear();
@@ -253,8 +265,13 @@ impl CrawlerControlState {
                 status: s.status.as_str().into(),
                 jumlah_baru: s.new_count,
                 jumlah_diteruskan: s.carried_forward_count,
+                jumlah_dilewati_duplikat: s.duplicate_count,
                 pesan: s.message.clone(),
             });
+            // A backfill has hundreds of pieces; the newest ones are what an operator looks at.
+            if guard.results.len() > MAX_LOG_ENTRIES {
+                guard.results.remove(0);
+            }
             guard.logs.push(format!(
                 "[{}] {}/{}: {}",
                 s.status.log_label(),
@@ -301,6 +318,8 @@ impl CrawlerControlState {
 #[derive(Clone)]
 struct ControlAppState {
     control: CrawlerControlState,
+    /// Backfills run for hours; with a state of their own they never block a daily or manual crawl.
+    backfill: CrawlerControlState,
     pool: Option<PgPool>,
     executor: ControlRunExecutor,
 }
@@ -315,6 +334,35 @@ struct RunRequestBody {
     force: Option<bool>,
     #[serde(default)]
     job_id: Option<String>,
+    /// `harian` (default) or `full_backfill`.
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    from: Option<NaiveDate>,
+    #[serde(default)]
+    to: Option<NaiveDate>,
+}
+
+/// Backfill range of a request; `Err` explains what is wrong with it.
+fn backfill_range(req: &RunRequestBody) -> Result<Option<BackfillRange>, String> {
+    match req.mode.as_deref().map(str::trim) {
+        None | Some("" | "harian") if req.from.is_none() && req.to.is_none() => Ok(None),
+        None | Some("" | "harian") => Err("`from` dan `to` hanya berlaku untuk mode full_backfill".into()),
+        Some("full_backfill") => {
+            let named = req.sumber.as_deref().unwrap_or_default();
+            if named.is_empty() {
+                return Err("mode full_backfill wajib menyebut `sumber`".into());
+            }
+            if let Some(bad) = named.iter().find(|s| !supports_backfill(s)) {
+                return Err(format!("sumber {bad} tidak mendukung backfill"));
+            }
+            if req.from.zip(req.to).is_some_and(|(from, to)| from > to) {
+                return Err("`from` harus sebelum `to`".into());
+            }
+            Ok(Some(BackfillRange { from: req.from, to: req.to }))
+        }
+        Some(other) => Err(format!("mode '{other}' tidak dikenal (harian, full_backfill)")),
+    }
 }
 
 pub fn build_control_router(
@@ -324,6 +372,7 @@ pub fn build_control_router(
 ) -> Router {
     let state = ControlAppState {
         control,
+        backfill: CrawlerControlState::new(),
         pool,
         executor,
     };
@@ -339,7 +388,14 @@ async fn health_handler() -> impl IntoResponse {
 }
 
 async fn status_handler(State(state): State<ControlAppState>) -> impl IntoResponse {
-    Json(state.control.snapshot())
+    Json(status_body(&state))
+}
+
+/// State of the crawl, with the state of the long-running backfill next to it.
+fn status_body(state: &ControlAppState) -> Value {
+    let mut body = json!(state.control.snapshot());
+    body["backfill"] = json!(state.backfill.snapshot());
+    body
 }
 
 async fn run_handler(
@@ -348,6 +404,14 @@ async fn run_handler(
 ) -> impl IntoResponse {
     let req = body.map(|b| b.0).unwrap_or_default();
     let failed_only = req.gagal_saja.unwrap_or(false);
+    let backfill = match backfill_range(&req) {
+        Ok(range) => range,
+        Err(pesan) => {
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": "PERMINTAAN_TIDAK_VALID", "pesan": pesan })))
+                .into_response();
+        }
+    };
+    let control = if backfill.is_some() { &state.backfill } else { &state.control };
 
     let sources: Vec<String> = match req.sumber {
         Some(list) if !list.is_empty() => list
@@ -372,24 +436,24 @@ async fn run_handler(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("manual-{}", Utc::now().timestamp()));
 
-    if !state.control.try_start(job_id.clone(), sources.clone(), failed_only) {
+    if !control.try_start(job_id.clone(), sources.clone(), failed_only) {
         return (
             StatusCode::CONFLICT,
             Json(json!({
                 "error": "SEDANG_BERJALAN",
-                "state": state.control.snapshot(),
+                "state": status_body(&state),
             })),
         )
             .into_response();
     }
 
     if sources.is_empty() {
-        state.control.finish(None);
+        control.finish(None);
         return (
             StatusCode::ACCEPTED,
             Json(json!({
                 "accepted": true,
-                "state": state.control.snapshot(),
+                "state": status_body(&state),
             })),
         )
             .into_response();
@@ -397,14 +461,14 @@ async fn run_handler(
 
     let force = req.force.unwrap_or(false);
     if force {
-        state.control.push_log("[INFO] Mode paksa: data yang identik tetap disimpan ulang sebagai FRESH.".into());
+        control.push_log("[INFO] Mode paksa: data yang identik tetap disimpan ulang sebagai FRESH.".into());
     }
-    (state.executor)(state.control.clone(), sources, RunOptions { failed_only, force }, job_id);
+    (state.executor)(control.clone(), sources, RunOptions { failed_only, force, backfill }, job_id);
     (
         StatusCode::ACCEPTED,
         Json(json!({
             "accepted": true,
-            "state": state.control.snapshot(),
+            "state": status_body(&state),
         })),
     )
         .into_response()
@@ -427,9 +491,11 @@ pub fn default_control_executor(
             let cb = move |src: &str, ds: &str, done: usize, total: usize, summary: Option<&RunSummary>| {
                 cb_state.record_progress(src, ds, done, total, summary);
             };
-            let result = orch
-                .run_sources(&sources, TriggerType::Manual, None, None, None, cancel, Some(&cb))
-                .await;
+            let (trigger, range) = match options.backfill {
+                Some(range) => (TriggerType::Backfill, range),
+                None => (TriggerType::Manual, BackfillRange::default()),
+            };
+            let result = orch.run_sources(&sources, trigger, None, range.from, range.to, cancel, Some(&cb)).await;
             match result {
                 Ok(summaries) => {
                     state.push_log(notify_ml_pipeline(&cfg.ml_pipeline_url, &summaries).await);

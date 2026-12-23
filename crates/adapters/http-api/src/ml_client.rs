@@ -20,6 +20,8 @@ struct Breaker {
 pub enum WorkerRunError {
     /// `409`: a run is already in progress.
     Busy,
+    /// `422`: the worker refused this request and says why.
+    Rejected(String),
     Unavailable(String),
 }
 
@@ -152,6 +154,11 @@ impl MlServiceClient {
             .map_err(|e| WorkerRunError::Unavailable(e.to_string()))?;
         match resp.status() {
             http::StatusCode::CONFLICT => Err(WorkerRunError::Busy),
+            http::StatusCode::UNPROCESSABLE_ENTITY => {
+                let body: Value = resp.json().await.unwrap_or(Value::Null);
+                let pesan = body.get("pesan").and_then(Value::as_str).unwrap_or("permintaan ditolak worker");
+                Err(WorkerRunError::Rejected(pesan.chars().take(300).collect()))
+            }
             st if st.is_success() => Ok(resp.json().await.unwrap_or(Value::Null)),
             st => Err(WorkerRunError::Unavailable(format!("HTTP {st}"))),
         }

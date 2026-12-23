@@ -13,6 +13,7 @@ pub mod domain;
 pub mod ews_ops;
 pub mod g1;
 pub mod harga_ops;
+pub mod hnt_ops;
 pub mod iam_master_ops;
 pub mod impor_data_ops;
 pub mod indikator_ops;
@@ -48,6 +49,7 @@ pub use audit_tx::{AuditWriteEvent, attach_impersonation_metadata, record_audit_
 pub use auth_ops::{PgAuthOps, RefreshRotationResult};
 pub use dashboard_ops::Wilayah;
 pub use domain::{PgDomainRepo, UserListQuery};
+pub use hnt_ops::{FiskalBaris, HarianBaris, InflasiBaris, PgHntOps, ProyeksiBaris, RataBaris, SaringHnt};
 pub use iam_master_ops::{PgAdminMasterOps, check_audit_log_privileges, verify_catalog_against_db};
 pub use impor_data_ops::{AKSI_IMPOR, HasilImpor, PermintaanImpor, PgImporDataOps, RingkasanImpor};
 pub use indikator_ops::{FaktaRunDataset, IndikatorBaris, ObservasiBaris, PgIndikatorOps, RunRingkas};

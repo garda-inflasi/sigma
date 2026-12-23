@@ -1,0 +1,33 @@
+{
+ "status": "success",
+ "message": "Data perbandingan harga provinsi untuk variant 1",
+ "data": {
+  "tanggal": "2026-12-18",
+  "tanggal_sebelumnya": "2026-11-18",
+  "variant_id": 1,
+  "variant_nama": "Beras SPHP Bulog",
+  "items": [
+   {
+    "kode_provinsi": "11",
+    "nama_provinsi": "Aceh",
+    "harga": 12800,
+    "harga_sebelumnya": 12822.727272727272,
+    "disparitas_pct": -0.18
+   },
+   {
+    "kode_provinsi": "12",
+    "nama_provinsi": "Sumatera Utara",
+    "harga": 12577.586206896553,
+    "harga_sebelumnya": 12591.07142857143,
+    "disparitas_pct": -0.11
+   },
+   {
+    "kode_provinsi": "91",
+    "nama_provinsi": "Papua",
+    "harga": 13266.666666666666,
+    "harga_sebelumnya": 13266.666666666666,
+    "disparitas_pct": 0
+   }
+  ]
+ }
+}

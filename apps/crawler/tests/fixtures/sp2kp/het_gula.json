@@ -1,0 +1,46 @@
+{
+ "status": "success",
+ "message": "Data HET/HA untuk variant 14",
+ "data": {
+  "tipe": "HA",
+  "tipe_referensi_harga_id": 2,
+  "tanggal_het_ha": "2025-07-01",
+  "tanggal_harga": "2024-03-05",
+  "variant_id": 14,
+  "variant_nama": "Gula Pasir Curah",
+  "items": [
+   {
+    "kode_provinsi": "11",
+    "nama_provinsi": "Aceh",
+    "group_wilayah": "Barat",
+    "harga": 17500,
+    "harga_harian": 17995.454545454544,
+    "disparitas_pct": 2.83
+   },
+   {
+    "kode_provinsi": "12",
+    "nama_provinsi": "Sumatera Utara",
+    "group_wilayah": "Barat",
+    "harga": 17500,
+    "harga_harian": 17489.583333333332,
+    "disparitas_pct": -0.05
+   },
+   {
+    "kode_provinsi": "11",
+    "nama_provinsi": "Aceh",
+    "group_wilayah": "",
+    "harga": 17500,
+    "harga_harian": 17995.454545454544,
+    "disparitas_pct": 2.83
+   },
+   {
+    "kode_provinsi": "12",
+    "nama_provinsi": "Sumatera Utara",
+    "group_wilayah": "",
+    "harga": 17500,
+    "harga_harian": 17489.583333333332,
+    "disparitas_pct": -0.05
+   }
+  ]
+ }
+}

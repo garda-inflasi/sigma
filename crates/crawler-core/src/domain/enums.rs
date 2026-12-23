@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Prefix recognized by retry-failed filters and UI diagnostics to skip intentional guards.
 pub const SKIPPED_MESSAGE_PREFIX: &str = "DILEWATI: ";
 
+/// Code in the message of a dataset whose endpoint asks for a CAPTCHA. It is reported, never solved.
+pub const BLOCKED_CAPTCHA: &str = "BLOCKED_CAPTCHA";
+
 /// Availability state of a crawled series or dataset run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

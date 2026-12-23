@@ -62,6 +62,7 @@ impl Uji {
             silver: if baru > 0 { 8 } else { 0 },
             unmapped: if baru > 0 { [("CBM-BSR".to_string(), 2)].into() } else { Default::default() },
             rejected: if baru > 0 { [("harga_kosong".to_string(), 3)].into() } else { Default::default() },
+            ..Default::default()
         };
         let row = CrawlRunUpsert {
             s3_prefix: if baru > 0 { format!("s3://rahasia-bucket/raw/sumber={SUMBER}/{run_id}/") } else { String::new() },
@@ -75,6 +76,7 @@ impl Uji {
             status: status.into(),
             new_count: baru,
             carried_forward_count: 0,
+            duplicate_count: 0,
             last_available_date: (status != "ERROR").then(|| mulai.date_naive()),
             schema_version: "v1".into(),
             payload_sha256: String::new(),

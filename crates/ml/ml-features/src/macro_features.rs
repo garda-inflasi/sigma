@@ -15,6 +15,12 @@ pub const INFLASI_YOY: &str = "inflasi_yoy";
 pub const TPT: &str = "tpt";
 /// Real regional GDP growth (%), BPS key `pertumbuhan_ekonomi`.
 pub const PERTUMBUHAN_EKONOMI: &str = "pertumbuhan_ekonomi";
+/// Budget absorption (%): cumulative spending over the budget of the year, DJPK key.
+pub const SERAPAN_BELANJA: &str = "apbd_serapan_belanja";
+/// Fiscal room (%): regional income not tied up in staff and interest, DJPK key.
+pub const RUANG_FISKAL: &str = "apbd_ruang_fiskal";
+/// Share (%) of subsidies and social aid in the budget, DJPK key.
+pub const PORSI_SUBSIDI_BANSOS: &str = "apbd_porsi_subsidi_bansos";
 /// Region whose points stand in for a regency without its own series of an indicator.
 pub const PROVINCE: &str = "11";
 
@@ -103,7 +109,7 @@ pub fn indicator_points<'a>(
 
 fn point(o: &MacroObservation, indicator: &str, value: f64) -> Option<MacroPoint> {
     Some(MacroPoint {
-        domain: "BPS".into(),
+        domain: if o.kunci.starts_with("apbd_") { "DJPK" } else { "BPS" }.into(),
         indicator: indicator.into(),
         frequency: o.frekuensi.clone(),
         period_end: o.period_end()?,
@@ -117,7 +123,7 @@ fn is_aceh_region(code: &str) -> bool {
 }
 
 /// Panel points of the BPS indicators per region (`"11"` = province, `"11xx"` = regency), as published and each
-/// released on its BPS calendar date: inflation y-on-y, open unemployment and real GDP growth.
+/// released on its calendar date: inflation y-on-y, open unemployment, real GDP growth and the DJPK budget ratios.
 ///
 /// The farmer terms of trade (NTP) is deliberately not a feature: it exists for the province only, so in a model
 /// pooled over regencies its monthly value marks the month rather than the place, and in walk-forward A/B runs it
@@ -132,6 +138,9 @@ pub fn bps_macro_points(observations: &[MacroObservation]) -> BTreeMap<String, V
             ("inflasi_yoy", "BULANAN") => INFLASI_YOY,
             ("tpt", "TAHUNAN") => TPT,
             ("pertumbuhan_ekonomi", "TAHUNAN") => PERTUMBUHAN_EKONOMI,
+            ("apbd_serapan_belanja", "BULANAN") => SERAPAN_BELANJA,
+            ("apbd_ruang_fiskal", "BULANAN") => RUANG_FISKAL,
+            ("apbd_porsi_subsidi_bansos", "BULANAN") => PORSI_SUBSIDI_BANSOS,
             _ => continue,
         };
         if let Some(p) = point(o, indicator, o.nilai) {

@@ -183,6 +183,10 @@ const fn rilis(aturan: Aturan, teks: &'static str) -> AturanRilis {
     AturanRilis { aturan, teks, dilewati: false }
 }
 
+/// Days after the end of a month until most regions have reported its budget realisation to DJPK. ML waits as long
+/// before it reads the figure (`ml_domain::indicators`).
+pub const HARI_RILIS_APBD: i64 = 60;
+
 const BULANAN_BPS: AturanRilis = rilis(Aturan::BulananTanggal(5), "Bulanan, sekitar tanggal 5 bulan berikutnya");
 
 /// Release calendar of one BPS WebAPI indicator key.
@@ -255,8 +259,8 @@ fn aturan_untuk(sumber: &str, dataset: &str, kunci: Option<&str>, frekuensi: Fre
             "Tidak terjadwal (entri petugas lapangan); dinilai dari umur data",
         )),
         "DJPK" => Some(rilis(
-            Aturan::TahunanTanggal { tahun: 0, bulan: 3, hari: 31 },
-            "Tahunan (APBD), sekitar 31 Maret tahun anggaran",
+            Aturan::SesudahAkhir(HARI_RILIS_APBD),
+            "Bulanan (realisasi APBD), sekitar 60 hari setelah akhir bulan",
         )),
         _ => None,
     };
@@ -289,10 +293,16 @@ const DATASET: &[(&str, &str, InfoDataset)] = &[
     ("PIHPS", "pihps_harga_pangan_harian", info("Harga pangan harian (PIHPS Bank Indonesia)", Frekuensi::Harian, 2, None)),
     ("BAPANAS", "bapanas_panel_harga", info("Panel harga pangan (Bapanas)", Frekuensi::Harian, 2, None)),
     ("SP2KP", "sp2kp_kemendag_harian", info("Harga pangan harian (SP2KP Kemendag)", Frekuensi::Harian, 2, None)),
+    (
+        "SP2KP",
+        "sp2kp_peta_provinsi",
+        info("Peta harga provinsi & nasional (SP2KP Kemendag)", Frekuensi::Harian, 2, None),
+    ),
+    ("SP2KP", "sp2kp_het_ha_aceh", info("Harga vs HET/HA Aceh (SP2KP Kemendag)", Frekuensi::Harian, 2, None)),
     ("BMKG", "prakiraan_cuaca_adm4", info("Prakiraan cuaca (BMKG)", Frekuensi::Harian, 1, None)),
     ("BMKG", "peringatan_dini_cuaca", info("Peringatan dini cuaca (BMKG)", Frekuensi::Harian, 1, None)),
     ("OPEN_METEO", "arsip_iklim_harian", info("Arsip iklim harian (Open-Meteo)", Frekuensi::Harian, 7, None)),
-    ("DJPK", "apbd_pemda", info("APBD pemerintah daerah (DJPK Kemenkeu)", Frekuensi::Tahunan, 90, None)),
+    ("DJPK", "apbd_pemda", info("APBD pemerintah daerah (DJPK Kemenkeu)", Frekuensi::Bulanan, 90, None)),
     ("LAPANGAN", "entri_harga", info("Entri harga petugas lapangan", Frekuensi::Harian, 1, None)),
     ("BPS", "ihk_150_kabkota", info("IHK 150 kab/kota (BPS WebAPI)", Frekuensi::Bulanan, 35, Some("ihk_150"))),
     ("BPS", "bps_inflasi", info("Inflasi & IHK (BPS WebAPI)", Frekuensi::Bulanan, 35, Some("inflasi_mtm"))),

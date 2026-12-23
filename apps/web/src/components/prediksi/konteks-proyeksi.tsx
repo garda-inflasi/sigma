@@ -23,6 +23,11 @@ import {
   YAxis,
 } from "recharts";
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
+import {
+  LegendaPenanda,
+  elemenPenanda,
+  type HasilPenanda,
+} from "@/components/kalender/penanda-grafik";
 import { StatusBadge } from "@/components/garda/status-badge";
 import {
   AMBANG_BASI_HARI,
@@ -552,6 +557,7 @@ export function GrafikGabungan({
   naik,
   satuan = "",
   labelProyeksi = "Proyeksi",
+  penanda,
   className,
 }: {
   seri: TitikGrafikGabungan[];
@@ -559,6 +565,8 @@ export function GrafikGabungan({
   naik: boolean;
   satuan?: string;
   labelProyeksi?: string;
+  /** Peristiwa Kalender Aceh pada rentang grafik. */
+  penanda?: HasilPenanda;
   className?: string;
 }) {
   const id = useId().replace(/:/g, "");
@@ -627,6 +635,7 @@ export function GrafikGabungan({
                 />
               }
             />
+            {elemenPenanda(penanda, ts)}
             {cutoff !== undefined && (
               <ReferenceLine
                 x={cutoff}
@@ -759,6 +768,7 @@ export function GrafikGabungan({
           </li>
         )}
       </ul>
+      <LegendaPenanda penanda={penanda} />
     </div>
   );
 }

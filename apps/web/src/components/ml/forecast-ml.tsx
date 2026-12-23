@@ -53,6 +53,12 @@ import {
   LencanaCutoff,
   LencanaModelTerbaik,
 } from "@/components/prediksi/konteks-proyeksi";
+import {
+  LegendaPenanda,
+  elemenPenanda,
+  usePenandaKalender,
+  type HasilPenanda,
+} from "@/components/kalender/penanda-grafik";
 import { seriGrafikGabungan } from "@/lib/ml/forecast";
 import { CatatanBelumAndal, LabelTargetMl } from "./siklus-ml";
 
@@ -93,9 +99,15 @@ export function GrafikForecastMl({
           : null,
     });
   }, [k, item]);
+  const penanda = usePenandaKalender(
+    gabungan?.map((s) => s.tanggal) ??
+      seri.map((s) => new Date(s.ts).toISOString()),
+    item.kabupatenKode,
+  );
   if (gabungan)
     return (
       <GrafikGabungan
+        penanda={penanda}
         seri={gabungan}
         cutoffData={k?.cutoffData ?? item.tanggalTerakhir}
         naik={naik}
@@ -106,6 +118,7 @@ export function GrafikForecastMl({
     );
   return (
     <GrafikForecastLama
+      penanda={penanda}
       item={item}
       seri={seri}
       naik={naik}
@@ -115,11 +128,13 @@ export function GrafikForecastMl({
 }
 
 function GrafikForecastLama({
+  penanda,
   item,
   seri,
   naik,
   className,
 }: {
+  penanda: HasilPenanda;
   item: ForecastDetailMl;
   seri: ReturnType<typeof seriGrafikForecast>;
   naik: boolean;
@@ -131,93 +146,97 @@ function GrafikForecastLama({
     : undefined;
   const satuan = akhiranSatuan(item.satuan);
   return (
-    <div className={cn("min-w-0", className)}>
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart
-          data={seri}
-          margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-        >
-          <defs>
-            <linearGradient id="g-band-ml" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={warna} stopOpacity={0.24} />
-              <stop offset="100%" stopColor={warna} stopOpacity={0.08} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis
-            dataKey="ts"
-            type="number"
-            scale="time"
-            domain={["dataMin", "dataMax"]}
-            tickFormatter={(v: number) =>
-              tanggalBisnis(new Date(v).toISOString()).replace(/ \d{4}$/, "")
-            }
-            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-            axisLine={false}
-            tickLine={false}
-            minTickGap={30}
-          />
-          <YAxis
-            tickFormatter={(v) => `${Math.round(v / 1000)}rb`}
-            tick={{
-              fontSize: 11,
-              fill: "var(--muted-foreground)",
-              fontFamily: "var(--font-mono)",
-            }}
-            axisLine={false}
-            tickLine={false}
-            width={44}
-            domain={["auto", "auto"]}
-          />
-          <Tooltip
-            content={
-              <GlassTooltip
-                valueFormat={(v) => `${formatRupiah(v)}${satuan}`}
-                labelFormat={(l) =>
-                  tanggalBisnis(new Date(Number(l)).toISOString())
-                }
-              />
-            }
-          />
-          {jangkar !== undefined && (
-            <ReferenceLine
-              x={jangkar}
-              stroke={garda.navy[300]}
-              strokeDasharray="3 3"
-              label={{
-                value: "Harga terakhir",
-                position: "insideTopLeft",
-                fontSize: 10,
-                fill: "var(--muted-foreground)",
-              }}
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
+      <div className="min-h-0 flex-1">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart
+            data={seri}
+            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+          >
+            <defs>
+              <linearGradient id="g-band-ml" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={warna} stopOpacity={0.24} />
+                <stop offset="100%" stopColor={warna} stopOpacity={0.08} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis
+              dataKey="ts"
+              type="number"
+              scale="time"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={(v: number) =>
+                tanggalBisnis(new Date(v).toISOString()).replace(/ \d{4}$/, "")
+              }
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+              axisLine={false}
+              tickLine={false}
+              minTickGap={30}
             />
-          )}
-          <Area
-            dataKey="rentang"
-            name="Rentang P10–P90"
-            stroke="none"
-            fill="url(#g-band-ml)"
-            isAnimationActive={false}
-          />
-          <Line
-            dataKey="aktual"
-            name="Harga asli"
-            stroke="var(--foreground)"
-            strokeWidth={2}
-            dot={false}
-            isAnimationActive={false}
-          />
-          <Line
-            dataKey="p50"
-            name="Proyeksi P50"
-            stroke={warna}
-            strokeWidth={2}
-            strokeDasharray="5 4"
-            dot={{ r: 2.5, strokeWidth: 0, fill: warna }}
-            isAnimationActive={false}
-          />
-        </ComposedChart>
-      </ResponsiveContainer>
+            <YAxis
+              tickFormatter={(v) => `${Math.round(v / 1000)}rb`}
+              tick={{
+                fontSize: 11,
+                fill: "var(--muted-foreground)",
+                fontFamily: "var(--font-mono)",
+              }}
+              axisLine={false}
+              tickLine={false}
+              width={44}
+              domain={["auto", "auto"]}
+            />
+            <Tooltip
+              content={
+                <GlassTooltip
+                  valueFormat={(v) => `${formatRupiah(v)}${satuan}`}
+                  labelFormat={(l) =>
+                    tanggalBisnis(new Date(Number(l)).toISOString())
+                  }
+                />
+              }
+            />
+            {elemenPenanda(penanda, (t) => Date.parse(`${t}T00:00:00Z`))}
+            {jangkar !== undefined && (
+              <ReferenceLine
+                x={jangkar}
+                stroke={garda.navy[300]}
+                strokeDasharray="3 3"
+                label={{
+                  value: "Harga terakhir",
+                  position: "insideTopLeft",
+                  fontSize: 10,
+                  fill: "var(--muted-foreground)",
+                }}
+              />
+            )}
+            <Area
+              dataKey="rentang"
+              name="Rentang P10–P90"
+              stroke="none"
+              fill="url(#g-band-ml)"
+              isAnimationActive={false}
+            />
+            <Line
+              dataKey="aktual"
+              name="Harga asli"
+              stroke="var(--foreground)"
+              strokeWidth={2}
+              dot={false}
+              isAnimationActive={false}
+            />
+            <Line
+              dataKey="p50"
+              name="Proyeksi P50"
+              stroke={warna}
+              strokeWidth={2}
+              strokeDasharray="5 4"
+              dot={{ r: 2.5, strokeWidth: 0, fill: warna }}
+              isAnimationActive={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <LegendaPenanda penanda={penanda} />
     </div>
   );
 }

@@ -11,6 +11,8 @@ export const ROUTE_ACCESS: { prefix: string; perm: Permission }[] = [
   { prefix: "/data/impor", perm: "sumber.kelola" },
   // Katalog indikator dan jadwal & validitas data: izin yang sama dengan GET /v1/indikator dan /v1/jadwal-data.
   { prefix: "/data/indikator", perm: "sumber.lihat" },
+  // Kalender Aceh: membaca butuh kalender.lihat; menyusun dan memutuskan dijaga per aksi di halaman dan API.
+  { prefix: "/data/kalender", perm: "kalender.lihat" },
   { prefix: "/ews", perm: "ews.lihat" },
   { prefix: "/prediksi", perm: "prediksi.lihat" },
   { prefix: "/peta", perm: "spasial.lihat" },

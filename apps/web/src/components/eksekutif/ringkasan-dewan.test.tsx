@@ -13,7 +13,6 @@ import {
 } from "@/lib/api/pemerataan-mock";
 import type { WilayahMl } from "@/lib/api/ml";
 import type { RingkasanEksekutif } from "@/lib/data/types";
-import { META_PREDIKSI } from "@/lib/peta/aceh";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import {
   amplop,
@@ -54,19 +53,17 @@ const pasang = (geojson: unknown = batas) => {
   });
 };
 
-const petaSvg = () =>
-  screen.findByRole("group", {
-    name: "Peta inflasi dan neraca 23 kabupaten/kota Aceh",
-  });
+const petaDaerah = () =>
+  screen.findByRole("list", { name: "Daftar wilayah di peta" });
 
 describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
   it("menampilkan 23 kab/kota bernama di peta; memilih satu menampilkan penyebab, tetangga, dan rekomendasinya", async () => {
     pasang();
-    const { user, container } = renderHalaman(<RingkasanDewan data={data} />, {
+    const { user } = renderHalaman(<RingkasanDewan data={data} />, {
       url: "/eksekutif?tab=daerah",
     });
 
-    const peta = await petaSvg();
+    const peta = await petaDaerah();
     const wilayah = within(peta).getAllByRole("button");
     assert.equal(wilayah.length, 23);
     const nama = wilayah.map((w) => w.getAttribute("aria-label") ?? "");
@@ -83,17 +80,10 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
         .getAttribute("aria-pressed"),
       "true",
     );
-    // Cincin neraca: surplus utuh, defisit putus-putus.
-    assert.ok(
-      container.querySelectorAll('[data-cincin="DEFISIT"]').length >= 10,
-    );
-    assert.ok(
-      container.querySelectorAll('[data-cincin="SURPLUS"]').length >= 5,
-    );
-    assert.ok(
-      container.querySelectorAll(".garda-denyut-svg").length >= 3,
-      "kab/kota bertekanan tinggi berdenyut",
-    );
+    // Peta yang sama dengan /peta, dengan legenda mode yang sedang tampil.
+    assert.ok(screen.getByRole("region", { name: "Peta Provinsi Aceh" }));
+    assert.ok(screen.getByRole("list", { name: "Legenda inflasi m-t-m" }));
+    assert.ok(screen.getByText(/Berdenyut/));
 
     await user.click(
       within(peta).getByRole("button", { name: /^Kab\. Gayo Lues:/ }),
@@ -205,12 +195,14 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     );
   });
 
-  it("matriks 23 petak menjadi cadangan bila batas wilayah gagal dimuat", async () => {
+  it("tampilan matriks memuat 23 petak; peta tetap tampil walau batas wilayah gagal dimuat", async () => {
     pasang({ __status: 404, body: {} });
     const { user } = renderHalaman(<RingkasanDewan data={data} />, {
       url: "/eksekutif?tab=daerah",
     });
 
+    assert.equal(within(await petaDaerah()).getAllByRole("button").length, 23);
+    await user.click(screen.getByRole("tab", { name: "Matriks" }));
     const matriks = await screen.findByRole("list", {
       name: "Matriks 23 kabupaten/kota",
     });
@@ -221,7 +213,6 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       /^Kota Banda Aceh:/,
       "urut skor risiko tertinggi",
     );
-    assert.ok(screen.getByText(/ditampilkan sebagai matriks/));
 
     await user.click(
       within(matriks).getByRole("button", { name: /^Kota Sabang:/ }),
@@ -229,7 +220,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     assert.ok(screen.getByRole("heading", { name: "Kota Sabang" }));
   });
 
-  it("gerak dikurangi: tanpa denyut dan aliran bergerak, tanpa galat animasi", async () => {
+  it("gerak dikurangi: tanpa denyut, tanpa galat animasi", async () => {
     pasang();
     const { container, user } = renderHalaman(
       <MotionConfig reducedMotion="always">
@@ -237,20 +228,14 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       </MotionConfig>,
       { url: "/eksekutif?tab=daerah" },
     );
-    const peta = await petaSvg();
+    const peta = await petaDaerah();
     assert.equal(within(peta).getAllByRole("button").length, 23);
-    assert.equal(container.querySelector('[data-lapisan="denyut"]'), null);
-    assert.equal(container.querySelectorAll(".garda-denyut-svg").length, 0);
+    assert.equal(container.querySelectorAll(".garda-pin-denyut").length, 0);
     assert.equal(screen.queryByText(/Berdenyut/), null);
     await user.click(
       within(peta).getByRole("button", { name: /^Kota Lhokseumawe:/ }),
     );
     assert.ok(screen.getByRole("heading", { name: "Kota Lhokseumawe" }));
-    const busur = container.querySelectorAll('[data-lapisan="aliran"] path');
-    assert.ok(busur.length >= 1, "aliran tetap digambar");
-    assert.ok(
-      [...busur].every((p) => !p.classList.contains("garda-aliran-svg")),
-    );
   });
 
   it("tanpa izin spasial: tidak memanggil analisis tetangga dan menjelaskannya", async () => {
@@ -265,7 +250,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       url: "/eksekutif?tab=daerah",
       sesi,
     });
-    await petaSvg();
+    await petaDaerah();
     assert.equal(api.ke("GET", PATH_PEMERATAAN).length, 0);
     assert.ok(
       screen.getByText("Analisis tetangga butuh izin melihat data spasial."),
@@ -297,7 +282,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
         "Analisis spasial gagal dimuat; coba lagi beberapa saat.",
       ),
     );
-    assert.equal(within(await petaSvg()).getAllByRole("button").length, 23);
+    assert.equal(within(await petaDaerah()).getAllByRole("button").length, 23);
     assert.ok(screen.getByRole("list", { name: "Daftar prioritas perbaikan" }));
   });
 
@@ -318,27 +303,26 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     const wilayahMl = [
       { wilayahKode: "1171", prediksi: [p(7, 5.5, "waspada"), p(30, 23.1, "defisit")] },
     ] as unknown as WilayahMl[];
-    const { user, container } = renderHalaman(
+    const { user } = renderHalaman(
       <RingkasanDewan data={tanpaNeraca} wilayahMl={wilayahMl} />,
       { url: "/eksekutif?tab=daerah" },
     );
-    const peta = await petaSvg();
+    const peta = await petaDaerah();
     const bandaAceh = () => within(peta).getByRole("button", { name: /^Kota Banda Aceh:/ });
     assert.match(
       bandaAceh().getAttribute("aria-label") ?? "",
       /prediksi \+23,1% cabai merah keriting.*neraca belum ada/,
     );
-    assert.equal(bandaAceh().getAttribute("fill"), META_PREDIKSI.defisit.warna);
+    assert.match(bandaAceh().textContent ?? "", /Naik tajam · \+23,1%/);
     // Daerah tanpa prediksi abu-abu, bukan "stabil".
-    assert.equal(
-      within(peta).getByRole("button", { name: /^Kab\. Simeulue:/ }).getAttribute("fill"),
-      META_PREDIKSI.tanpa_data.warna,
+    assert.match(
+      within(peta).getByRole("button", { name: /^Kab\. Simeulue:/ }).textContent ?? "",
+      /Belum ada prediksi · –/,
     );
-    assert.equal(container.querySelectorAll("[data-cincin]").length, 0);
     assert.equal(screen.queryByRole("list", { name: "Legenda neraca" })?.textContent?.includes("Defisit") ?? false, false);
 
     await user.click(screen.getByRole("tab", { name: "7 hari" }));
-    assert.equal(bandaAceh().getAttribute("fill"), META_PREDIKSI.waspada.warna);
+    assert.match(bandaAceh().textContent ?? "", /Naik · \+5,5%/);
   });
 
   it("API lama tanpa data daerah menampilkan keadaan kosong", () => {

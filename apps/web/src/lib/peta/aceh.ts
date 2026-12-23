@@ -20,6 +20,26 @@ export interface MarkerWilayah {
   komoditas: string;
   status: StatusWilayah;
   punyaPasar: boolean;
+  /** Pengganti warna dan teks status, untuk lapisan yang bukan status harga (mis. inflasi atau skor risiko). */
+  tampilan?: TampilanMarker;
+}
+
+export interface TampilanMarker {
+  warna: string;
+  label: string;
+  /** Angka di kartu peta. */
+  nilai: string;
+  /** Kalimat lengkap untuk pembaca layar. */
+  aria: string;
+  denyut: boolean;
+  /** Cincin di sekeliling pin, mis. status neraca. */
+  cincin?: { warna: string; jari: number; putus?: string };
+}
+
+/** Isi legenda peta bila bukan legenda status bawaan. */
+export interface LegendaPeta {
+  label: string;
+  items: { label: string; warna: string }[];
 }
 
 /** Titik tambahan di peta selain pusat kabupaten/kota. */

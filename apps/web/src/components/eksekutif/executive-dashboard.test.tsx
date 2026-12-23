@@ -66,8 +66,8 @@ describe("ExecutiveDashboard: Ringkasan Dewan Pengarah per daerah", () => {
     pasang();
     renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=daerah" });
 
-    const peta = await screen.findByRole("group", {
-      name: "Peta inflasi dan neraca 23 kabupaten/kota Aceh",
+    const peta = await screen.findByRole("list", {
+      name: "Daftar wilayah di peta",
     });
     assert.equal(within(peta).getAllByRole("button").length, 23);
     assert.ok(

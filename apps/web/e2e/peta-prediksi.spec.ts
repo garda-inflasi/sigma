@@ -49,6 +49,12 @@ test("dashboard: peta operasional dan peta Daerah memuat prediksi, tab Neraca me
   await buka(page, "/eksekutif?tab=daerah");
   await tungguTenang(page);
   await expect(page.getByRole("list", { name: "Legenda prediksi harga" })).toBeVisible();
+  // Peta OpenStreetMap yang sama dengan /peta: 23 batas daerah di atas peta dasar, dengan isian tipis.
+  const peta = page.getByRole("region", { name: "Peta Provinsi Aceh" });
+  await expect(peta.getByText("OpenStreetMap")).toBeVisible();
+  const batas = peta.locator("path.leaflet-interactive");
+  await expect(batas).toHaveCount(23);
+  expect(Number(await batas.first().getAttribute("fill-opacity"))).toBeLessThan(0.3);
   await expect(page.getByText("Seimbang", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("daerah.png") });
 

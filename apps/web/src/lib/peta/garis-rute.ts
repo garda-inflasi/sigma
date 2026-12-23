@@ -65,6 +65,8 @@ export interface GarisUkurPeta {
   garis: GarisPeta[];
   /** Label tetap di tengah garis aktif. */
   label?: string;
+  /** `false`: peta tidak bergeser ke garis; seluruh Aceh tetap terlihat. */
+  bingkai?: boolean;
 }
 
 /** `sumber_rute` yang berasal dari jaringan jalan, bukan garis lurus. */

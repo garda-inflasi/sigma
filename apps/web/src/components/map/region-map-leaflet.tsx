@@ -96,8 +96,13 @@ function elemen<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-function barisStatus(status: StatusWilayah, metaStatus: MetaStatus) {
-  const meta = metaStatus[status];
+const warnaMarker = (m?: MarkerWilayah) =>
+  m?.tampilan?.warna ?? META_STATUS[statusAman(m?.status)].warna;
+
+function barisStatus(m: MarkerWilayah, metaStatus: MetaStatus) {
+  const meta = m.tampilan
+    ? { ...m.tampilan, arti: "" }
+    : metaStatus[statusAman(m.status)];
   const baris = elemen("span", "garda-peta-status");
   const titik = elemen("span", "garda-peta-titik");
   titik.style.backgroundColor = meta.warna;
@@ -119,8 +124,12 @@ function isiRingkas(
   }
   const baris = elemen("div", "garda-peta-baris");
   baris.append(
-    barisStatus(statusAman(m.status), metaStatus),
-    elemen("span", "garda-peta-angka num", teksDeltaWilayah(m)),
+    barisStatus(m, metaStatus),
+    elemen(
+      "span",
+      "garda-peta-angka num",
+      m.tampilan?.nilai ?? teksDeltaWilayah(m),
+    ),
   );
   kartu.append(baris);
   if (m.komoditas)
@@ -151,14 +160,10 @@ function tombolKartu(label: string, utama: boolean, onClick: () => void) {
   return b;
 }
 
-const ikonWilayah = (
-  status: StatusWilayah,
-  punyaPasar: boolean,
-  terpilih: boolean,
-) =>
+const ikonWilayah = (m: MarkerWilayah, terpilih: boolean) =>
   L.divIcon({
     className: "garda-pin-wadah",
-    html: `<span class="garda-pin${status === "defisit" ? " garda-pin-denyut" : ""}${punyaPasar ? "" : " garda-pin-kecil"}${terpilih ? " garda-pin-terpilih" : ""}" style="--pin:${META_STATUS[status].warna}"></span>`,
+    html: `<span class="garda-pin${(m.tampilan?.denyut ?? statusAman(m.status) === "defisit") ? " garda-pin-denyut" : ""}${m.punyaPasar ? "" : " garda-pin-kecil"}${terpilih ? " garda-pin-terpilih" : ""}" style="--pin:${warnaMarker(m)}"></span>`,
     iconSize: [18, 18],
     iconAnchor: [9, 9],
   });
@@ -399,20 +404,20 @@ export default function PetaLeaflet({
 
   const gaya = useCallback(
     (kode: string): L.PathOptions => {
-      const status = statusAman(markerByKode.get(kode)?.status);
       const aktif = kode === terbaru.current.selected;
       const hover = kode === hoverRef.current;
-      const warna = META_STATUS[status].warna;
+      const warna = warnaMarker(markerByKode.get(kode));
+      // Isian tipis: jalan, kota, dan sungai di peta dasar harus tetap terbaca di bawah warna.
       return {
         color: aktif
           ? resolvedTheme === "dark"
             ? "#ffffff"
             : "#18181b"
           : warna,
-        weight: aktif ? 2.25 : hover ? 1.75 : 0.9,
-        opacity: aktif ? 1 : 0.85,
+        weight: aktif ? 2.25 : hover ? 1.75 : 1,
+        opacity: aktif ? 0.9 : 0.6,
         fillColor: warna,
-        fillOpacity: aktif ? 0.46 : hover ? 0.4 : 0.26,
+        fillOpacity: aktif ? 0.24 : hover ? 0.22 : 0.14,
       };
     },
     [markerByKode, resolvedTheme],
@@ -553,7 +558,7 @@ export default function PetaLeaflet({
     for (const m of markers) {
       const status = statusAman(m.status);
       const pin = L.marker([m.lat, m.lng], {
-        icon: ikonWilayah(status, m.punyaPasar, m.kode === selected),
+        icon: ikonWilayah(m, m.kode === selected),
         keyboard: false,
         riseOnHover: true,
         zIndexOffset:
@@ -564,6 +569,16 @@ export default function PetaLeaflet({
               : 100,
       }).addTo(grup);
       pin.getElement()?.setAttribute("data-kode", m.kode);
+      const cincin = m.tampilan?.cincin;
+      if (cincin)
+        L.circleMarker([m.lat, m.lng], {
+          radius: cincin.jari,
+          color: cincin.warna,
+          weight: 2,
+          dashArray: cincin.putus,
+          fill: false,
+          interactive: false,
+        }).addTo(grup);
       pin.bindTooltip(() => isiRingkas(m.nama, m, metaStatus), {
         direction: "top",
         offset: [0, -8],
@@ -689,7 +704,7 @@ export default function PetaLeaflet({
         .addTo(grup);
 
     // Memilih jalur lain tidak mengubah batas, jadi zoom pilihan pengguna dipertahankan.
-    if (batas.isValid() && !bingkai.current.batas?.equals(batas)) {
+    if (garisUkur.bingkai !== false && batas.isValid() && !bingkai.current.batas?.equals(batas)) {
       bingkai.current = { batas, ikuti: true };
       paskanGaris(peta, batas);
     }

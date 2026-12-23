@@ -173,6 +173,22 @@ export const warnaDaerah = (
       ? warnaSkala(SKALA_INFLASI, d.inflasiMtmPct)
       : warnaSkala(SKALA_RISIKO, d.skorRisiko);
 
+/** Legenda untuk satu cara mewarnai. */
+export const skalaMode = (mode: ModeWarna) =>
+  mode === "prediksi"
+    ? STATUS_PREDIKSI.map((s) => META_PREDIKSI[s])
+    : mode === "inflasi"
+      ? SKALA_INFLASI
+      : SKALA_RISIKO;
+
+const STATUS_PREDIKSI: StatusWilayah[] = [
+  "surplus",
+  "normal",
+  "waspada",
+  "defisit",
+  "tanpa_data",
+];
+
 /** Daerah yang diberi denyut: skor risiko sangat tinggi atau inflasi m-t-m ≥ 1%. */
 export const tekananTinggi = (
   d: Pick<DaerahEksekutif, "skorRisiko" | "inflasiMtmPct">,
@@ -226,6 +242,70 @@ export const teksNeraca = (
   d.statusNeraca === "TANPA_DATA"
     ? "neraca belum ada"
     : formatTonNeraca(d.surplusDefisitTon);
+
+/** Perubahan harga terbesar yang diprediksi, mis. "+23,1% cabai merah keriting". */
+function teksPrediksi(p: PrediksiWilayahMl | undefined): string {
+  if (!p) return "belum ada prediksi";
+  return p.komoditas
+    ? `${formatPersenBertanda(p.perubahanPct, 1)} ${p.komoditas.toLowerCase()}`
+    : "harga diperkirakan tetap";
+}
+
+export const labelDaerah = (d: DaerahEksekutif, prediksi?: PrediksiDaerah) =>
+  `${d.nama}: ${prediksi ? `prediksi ${teksPrediksi(prediksi.get(d.kode))}, ` : ""}inflasi m-t-m ${formatPersenBertanda(d.inflasiMtmPct)}, ${teksNeraca(d)}, skor risiko ${d.skorRisiko}`;
+
+/** Penanda peta Daerah: warna mengikuti mode, cincin dari status neraca, denyut dari tekanan tinggi. */
+export function markerDaerah(
+  daerah: DaerahEksekutif[],
+  mode: ModeWarna,
+  prediksi?: PrediksiDaerah,
+): MarkerWilayah[] {
+  const maksTon = Math.max(1, ...daerah.map((d) => Math.abs(d.surplusDefisitTon)));
+  return daerah.map((d) => {
+    const p = prediksi?.get(d.kode);
+    const status: StatusWilayah =
+      mode === "prediksi" ? (p?.status ?? "tanpa_data") : "normal";
+    const warna = warnaDaerah(d, mode, prediksi);
+    const nilai =
+      mode === "prediksi"
+        ? formatPersenBertanda(p?.perubahanPct, 1)
+        : mode === "inflasi"
+          ? formatPersenBertanda(d.inflasiMtmPct)
+          : `${d.skorRisiko}/100`;
+    return {
+      kode: d.kode,
+      nama: d.nama,
+      lat: d.lat,
+      lng: d.lng,
+      delta: p?.perubahanPct ?? 0,
+      komoditas:
+        mode === "prediksi"
+          ? (p?.komoditas ?? "")
+          : d.komoditasPemicu.join(", "),
+      status,
+      punyaPasar: true,
+      tampilan: {
+        warna,
+        label:
+          skalaMode(mode).find((s) => s.warna === warna)?.label ??
+          "Belum ada data",
+        nilai,
+        aria: labelDaerah(d, prediksi),
+        denyut: tekananTinggi(d),
+        cincin:
+          d.statusNeraca === "SURPLUS" || d.statusNeraca === "DEFISIT"
+            ? {
+                warna: META_NERACA[d.statusNeraca].warna,
+                jari: Math.round(
+                  10 + 9 * Math.sqrt(Math.abs(d.surplusDefisitTon) / maksTon),
+                ),
+                putus: d.statusNeraca === "DEFISIT" ? "4 3" : undefined,
+              }
+            : undefined,
+      },
+    };
+  });
+}
 
 // ── Penggabungan data per daerah ─────────────────────────────────────
 

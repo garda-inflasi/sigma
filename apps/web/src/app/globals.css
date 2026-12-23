@@ -419,7 +419,7 @@
   font-size: 13px;
 }
 .garda-peta .leaflet-tile-pane {
-  filter: grayscale(0.8) brightness(1.04) contrast(0.92);
+  filter: grayscale(0.7) contrast(1.06);
 }
 .dark .garda-peta .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) grayscale(0.75) brightness(0.82) contrast(0.92);

@@ -8,6 +8,7 @@ import type { GangguanPeta } from "./region-map-leaflet";
 import {
   META_STATUS,
   teksDeltaWilayah,
+  type LegendaPeta,
   type MarkerWilayah,
   type MetaStatus,
   type StatusWilayah,
@@ -36,6 +37,7 @@ const URUTAN_STATUS: StatusWilayah[] = [
 export function RegionMap({
   markers,
   metaStatus = META_STATUS,
+  legenda,
   geometri,
   titikLain,
   titikCari,
@@ -53,6 +55,8 @@ export function RegionMap({
 }: {
   markers?: MarkerWilayah[];
   metaStatus?: MetaStatus;
+  /** Menggantikan legenda status, untuk penanda yang membawa `tampilan` sendiri. */
+  legenda?: LegendaPeta;
   geometri?: GeometriWilayah[];
   titikLain?: TitikPeta[];
   titikCari?: { lat: number; lng: number };
@@ -128,24 +132,30 @@ export function RegionMap({
 
       <div className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">
         <ul
-          aria-label="Legenda status wilayah"
+          aria-label={legenda?.label ?? "Legenda status wilayah"}
           className="pointer-events-auto flex flex-wrap gap-x-2.5 gap-y-1 rounded-md border border-border bg-card/95 px-2 py-1 text-[11px] text-muted-foreground shadow-ambient-xs"
         >
-          {URUTAN_STATUS.filter(
-            (s) =>
-              s !== "tanpa_data" || markers?.some((m) => m.status === s),
-          ).map((s) => (
+          {(
+            legenda?.items.map((l) => ({ ...l, arti: undefined })) ??
+            URUTAN_STATUS.filter(
+              (s) =>
+                s !== "tanpa_data" || markers?.some((m) => m.status === s),
+            ).map((s) => metaStatus[s])
+          ).map((l) => (
             <li
-              key={s}
-              title={metaStatus[s].arti}
-              className="inline-flex cursor-help items-center gap-1"
+              key={l.label}
+              title={l.arti}
+              className={cn(
+                "inline-flex items-center gap-1",
+                l.arti && "cursor-help",
+              )}
             >
               <span
                 aria-hidden
                 className="size-2 rounded-full"
-                style={{ backgroundColor: metaStatus[s].warna }}
+                style={{ backgroundColor: l.warna }}
               />
-              {metaStatus[s].label}
+              {l.label}
             </li>
           ))}
         </ul>
@@ -231,12 +241,14 @@ export function RegionMap({
             <li key={m.kode}>
               <button
                 type="button"
-                aria-label={`${m.nama}: ${m.komoditas}`}
+                aria-label={m.tampilan?.aria ?? `${m.nama}: ${m.komoditas}`}
+                aria-pressed={m.kode === selected}
                 onClick={() => onSelect?.(m.kode)}
                 className="sr-only focus:not-sr-only focus:absolute focus:bottom-8 focus:left-2 focus:z-20 focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-2.5 focus:py-1.5 focus:text-xs focus:font-medium focus:shadow-ambient"
               >
-                {m.nama} · {metaStatus[m.status]?.label ?? m.status} ·{" "}
-                {teksDeltaWilayah(m)}
+                {m.nama} ·{" "}
+                {m.tampilan?.label ?? metaStatus[m.status]?.label ?? m.status} ·{" "}
+                {m.tampilan?.nilai ?? teksDeltaWilayah(m)}
               </button>
             </li>
           ))}

@@ -29,6 +29,9 @@ export const PERMISSIONS = [
   "brief.susun",
   "brief.setujui",
   "kpi.lihat",
+  "kalender.lihat",
+  "kalender.kelola",
+  "kalender.setujui",
   "master.lihat",
   "master.ajukan",
   "master.setujui",
@@ -44,6 +47,7 @@ const BACA_STRATEGIS: Permission[] = [
   "dashboard.eksekutif", "dashboard.operasional", "harga.lihat", "harga.ekspor", "ews.lihat",
   "prediksi.lihat", "spasial.lihat", "coldstorage.lihat", "fiskal.lihat", "intervensi.lihat",
   "brief.lihat", "kpi.lihat", "master.lihat", "sumber.lihat", "audit.lihat",
+  "kalender.lihat",
 ];
 const KEPUTUSAN_STRATEGIS: Permission[] = ["intervensi.setujui", "brief.setujui"];
 
@@ -58,9 +62,9 @@ const KEPUTUSAN_STRATEGIS: Permission[] = ["intervensi.setujui", "brief.setujui"
  * - Persetujuan dukungan fiskal khusus Kanwil DJPb (selain Administrator Sistem yang memegang seluruh katalog).
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  STRATEGIS_FMIPA: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS, "master.setujui"],
+  STRATEGIS_FMIPA: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS, "master.setujui", "kalender.setujui"],
   STRATEGIS_BI: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS],
-  STRATEGIS_BPS: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS, "master.setujui"],
+  STRATEGIS_BPS: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS, "master.setujui", "kalender.setujui"],
   STRATEGIS_DJPB: [...BACA_STRATEGIS, ...KEPUTUSAN_STRATEGIS, "intervensi.setujui_fiskal"],
 
   MANAJER_PROGRAM: [
@@ -68,38 +72,46 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "ews.lihat", "ews.akui", "ews.eskalasi", "prediksi.lihat", "spasial.lihat", "logistik.kelola",
     "coldstorage.lihat", "fiskal.lihat", "intervensi.lihat", "intervensi.kelola", "brief.lihat",
     "brief.susun", "kpi.lihat", "master.lihat", "master.ajukan", "sumber.lihat", "audit.lihat",
+    "kalender.lihat", "kalender.kelola",
   ],
   MANAJER_DATA: [
     "dashboard.operasional", "harga.lihat", "harga.publikasi", "harga.ekspor", "ews.lihat", "ews.akui",
     "ews.eskalasi", "ews.atur_ambang", "prediksi.lihat", "model.kelola", "spasial.lihat",
     "intervensi.lihat", "brief.lihat", "kpi.lihat", "master.lihat", "master.ajukan", "sumber.lihat",
     "sumber.kelola", "audit.lihat",
+    "kalender.lihat", "kalender.kelola",
   ],
   MANAJER_KEBIJAKAN: [
     "dashboard.operasional", "dashboard.eksekutif", "harga.lihat", "ews.lihat", "prediksi.lihat",
     "spasial.lihat", "fiskal.lihat", "intervensi.lihat", "intervensi.kelola", "brief.lihat",
     "brief.susun", "kpi.lihat",
+    "kalender.lihat",
   ],
   MANAJER_PEMBIAYAAN: [
     "dashboard.operasional", "dashboard.eksekutif", "harga.lihat", "spasial.lihat", "coldstorage.lihat",
     "fiskal.lihat", "intervensi.lihat", "brief.lihat", "kpi.lihat",
+    "kalender.lihat",
   ],
   MANAJER_RISIKO: [
     "dashboard.operasional", "harga.lihat", "harga.publikasi", "harga.ekspor", "ews.lihat", "ews.akui",
     "ews.eskalasi", "coldstorage.lihat", "intervensi.lihat", "kpi.lihat", "master.lihat", "audit.lihat",
+    "kalender.lihat",
   ],
   MANAJER_MUTU: [
     "dashboard.operasional", "harga.lihat", "ews.lihat", "prediksi.lihat", "coldstorage.lihat",
     "coldstorage.kelola", "intervensi.lihat", "intervensi.kelola", "kpi.lihat",
+    "kalender.lihat",
   ],
 
   OPS_KOORDINATOR: [
     "dashboard.operasional", "harga.input", "harga.lihat", "harga.validasi", "tugas.kelola",
     "tugas.lihat_sendiri", "ews.lihat", "ews.akui", "spasial.lihat", "intervensi.lihat", "master.lihat",
+    "kalender.lihat",
   ],
   OPS_AGREGATOR: [
     "dashboard.operasional", "harga.input", "harga.lihat", "tugas.lihat_sendiri", "ews.lihat",
     "coldstorage.lihat", "coldstorage.kelola", "logistik.kelola", "intervensi.lihat",
+    "kalender.lihat",
   ],
   OPS_MAHASISWA: ["harga.input", "tugas.lihat_sendiri"],
 

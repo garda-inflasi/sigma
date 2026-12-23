@@ -1,5 +1,6 @@
 import {
   BrainCircuit,
+  CalendarDays,
   Workflow,
   ClipboardCheck,
   Database,
@@ -91,6 +92,25 @@ export const NAV: { grup: string; items: NavItem[] }[] = [
           "ntp",
           "pdrb",
           "tpt",
+        ],
+      },
+      {
+        href: "/data/kalender",
+        label: "Kalender Aceh",
+        icon: CalendarDays,
+        perm: "kalender.lihat",
+        keywords: [
+          "kalender",
+          "libur",
+          "cuti bersama",
+          "meugang",
+          "ramadan",
+          "idulfitri",
+          "maulid",
+          "bencana",
+          "pemulihan",
+          "qanun",
+          "skb",
         ],
       },
       {

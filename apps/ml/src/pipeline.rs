@@ -10,6 +10,7 @@ use ml_domain::constants::{DEFAULT_HORIZONS, FORECAST_HISTORY_DAYS, INFERENCE_Z_
 use ml_domain::context::{RegionBalance, RoadDisruption};
 use ml_domain::entities::{ForecastDetail, ForecastResult, QuantilePoint, XaiExplanation};
 use ml_domain::enums::ModelFamily;
+use ml_features::calendar_index::CalendarIndex;
 use ml_features::macro_features::MacroPoint;
 use ml_features::panel::{
     CommodityPanel, N_FEATURES, PanelContext, SeriesInput, WeatherIndex, build_commodity_panel, feature_index,
@@ -20,8 +21,8 @@ use ml_post::tree_shap::booster_shap;
 use serde_json::{Value, json};
 
 use crate::backtest::{
-    Backtest, Candidate, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, PooledFit, Scores, Selection,
-    fit_pooled, local_paths_at, run_backtest, select,
+    Backtest, Candidate, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, ModelOptions,
+    PooledFit, Scores, Selection, fit_pooled, local_paths_at, run_backtest, select,
 };
 use crate::cards::{
     CardInput, HORTICULTURE_CENTRES, NeighbourFact, XAI_HORIZON_DAYS, build_cards, is_horticulture,
@@ -34,6 +35,8 @@ use crate::publish::{
 
 const MORAN_WINDOW_DAYS: usize = 30;
 const BALANCE_MAX_AGE_DAYS: i64 = 92;
+/// How far ahead the calendar card looks.
+const CARD_EVENT_DAYS: i64 = 30;
 
 /// What the forecasting step reads.
 #[derive(Debug, Clone, Copy)]
@@ -42,9 +45,11 @@ pub struct PipelineInput<'a> {
     pub context: &'a ml_domain::context::RegionContext,
     pub weather: &'a WeatherIndex,
     pub macro_points: &'a BTreeMap<String, Vec<MacroPoint>>,
+    pub calendar: &'a CalendarIndex,
     pub cycle_date: NaiveDate,
     pub cycle_id: &'a str,
     pub trained_at: DateTime<Utc>,
+    pub options: ModelOptions,
 }
 
 /// One published forecast.
@@ -54,6 +59,31 @@ pub struct Published {
     pub xai: XaiExplanation,
     /// Index of the series in `PipelineInput::fused`.
     pub fused_index: usize,
+    /// Backtest errors of the published model on targets near a big day and on ordinary days.
+    pub near_event: ErrorSum,
+    pub ordinary: ErrorSum,
+}
+
+/// Absolute percentage errors added up.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ErrorSum {
+    pub ape: f64,
+    pub n: usize,
+}
+
+impl ErrorSum {
+    pub fn add(&mut self, o: Self) {
+        self.ape += o.ape;
+        self.n += o.n;
+    }
+
+    /// `{ mape, n }`, or null without a point.
+    pub fn json(self) -> Value {
+        if self.n == 0 {
+            return Value::Null;
+        }
+        json!({ "mape": round(self.ape / self.n as f64, 3), "n": self.n })
+    }
 }
 
 /// Everything the cycle reports from this step.
@@ -68,6 +98,8 @@ pub struct PipelineOutput {
     pub fallbacks: usize,
     pub mapes: Vec<f64>,
     pub rmses: Vec<f64>,
+    pub near_event: ErrorSum,
+    pub ordinary: ErrorSum,
 }
 
 fn round(v: f64, digits: i32) -> f64 {
@@ -147,7 +179,7 @@ impl Paths<'_> {
         let mut below = Vec::new();
         let mut above = Vec::new();
         for (h, fit) in self.fits {
-            let row = fit.design.row(&panel.features[s][o]);
+            let row = fit.input(panel, s, o);
             let (Some(m), Some(lo), Some(hi)) = (
                 fit.gbdt.as_ref().map(|g| g.predict_one(&row)),
                 fit.gbdt_lo.as_ref().map(|g| g.predict_one(&row)),
@@ -280,15 +312,14 @@ fn moran_entry(panel: &CommodityPanel, graph: &RegionGraph, anchor: usize, sar: 
     })
 }
 
-fn run_commodity(
+/// Panel of one commodity over the given series of `input.fused`.
+pub(crate) fn commodity_panel(
     input: &PipelineInput<'_>,
     graph: &RegionGraph,
     kode: &str,
     members: &[usize],
-    out: &mut PipelineOutput,
-) {
-    let shown = display_code(kode);
-    let codes = [kode, shown];
+) -> CommodityPanel {
+    let codes = [kode, display_code(kode)];
     let mut balances: BTreeMap<String, Vec<(NaiveDate, f64)>> = BTreeMap::new();
     for b in input
         .context
@@ -315,6 +346,8 @@ fn run_commodity(
         balances: &balances,
         macro_points: input.macro_points,
         production_centres: centres,
+        calendar: input.calendar,
+        commodity_codes: &codes,
     };
     let series: Vec<&FusedSeries> = members.iter().map(|&i| &input.fused[i]).collect();
     let inputs: Vec<SeriesInput<'_>> = series
@@ -328,7 +361,20 @@ fn run_commodity(
             field_share: &f.field_share,
         })
         .collect();
-    let panel = build_commodity_panel(&inputs, &ctx);
+    build_commodity_panel(&inputs, &ctx)
+}
+
+fn run_commodity(
+    input: &PipelineInput<'_>,
+    graph: &RegionGraph,
+    kode: &str,
+    members: &[usize],
+    out: &mut PipelineOutput,
+) {
+    let shown = display_code(kode);
+    let codes = [kode, shown];
+    let series: Vec<&FusedSeries> = members.iter().map(|&i| &input.fused[i]).collect();
+    let panel = commodity_panel(input, graph, kode, members);
 
     // Series whose last real observation is too old still feed the pooled models and the neighbours.
     let fresh_from = input.cycle_date - TimeDelta::days(MAX_CUTOFF_AGE_DAYS);
@@ -346,10 +392,10 @@ fn run_commodity(
     else {
         return;
     };
-    let bt: Backtest = run_backtest(&panel, &publishable, anchor);
+    let bt: Backtest = run_backtest(&panel, &publishable, anchor, &input.options);
     let fits: BTreeMap<usize, PooledFit> = HORIZONS
         .iter()
-        .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true)?)))
+        .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true, &input.options)?)))
         .collect();
     let mut spatial = moran_entry(&panel, graph, anchor, fits.get(&XAI_HORIZON_DAYS));
     spatial["komoditas_siklus"] = json!(kode);
@@ -376,6 +422,8 @@ fn run_commodity(
                 if let Some(r) = p.forecast.metrics.get("rmse").and_then(Value::as_f64) {
                     out.rmses.push(r);
                 }
+                out.near_event.add(p.near_event);
+                out.ordinary.add(p.ordinary);
                 out.published.push(Published { fused_index, ..p });
             }
             None => *out.rejected.entry("VALIDASI".into()).or_default() += 1,
@@ -404,7 +452,7 @@ fn publish_one(
     let paths = Paths {
         panel,
         fits,
-        local: local_paths_at(panel, s, o),
+        local: local_paths_at(panel, s, o, input.options.target_calendar),
         s,
         o,
         last_log,
@@ -494,7 +542,7 @@ fn publish_one(
     let fit14 = fits.get(&XAI_HORIZON_DAYS);
     let shap = fit14.and_then(|fit| {
         let model = fit.gbdt.as_ref()?;
-        let r = booster_shap(model, &fit.design.row(&panel.features[s][o]));
+        let r = booster_shap(model, &fit.input(panel, s, o));
         let mut phi = [0.0; N_FEATURES];
         for (k, &c) in fit.design.cols.iter().enumerate() {
             phi[c] = r.phi.get(k).copied().unwrap_or(0.0);
@@ -530,7 +578,7 @@ fn publish_one(
         kabupaten: kab,
         origin: day,
         last_price,
-        features: &panel.features[s][o],
+        features: &panel.row(s, o, XAI_HORIZON_DAYS),
         shap,
         sar_neighbour,
         rain_7: input.weather.rain_7(kab, day),
@@ -546,8 +594,17 @@ fn publish_one(
         field_entries: f.n_field,
         field_excluded: f.field_excluded,
         field_ratio: f.level_ratio,
+        events: input.calendar.upcoming(kab, codes, day, CARD_EVENT_DAYS),
+        disaster: input.calendar.disaster(kab, day, day),
     };
     let (kartu, xai) = build_cards(&card_input);
+
+    let (mut near_event, mut ordinary) = (ErrorSum::default(), ErrorSum::default());
+    for p in points.get(&champion).into_iter().flatten() {
+        let near = panel.calendar[s].near_big_day(panel.date(p.origin + p.h), EVENT_WINDOW_DAYS);
+        let sum = if near { &mut near_event } else { &mut ordinary };
+        sum.add(ErrorSum { ape: p.ape(), n: 1 });
+    }
 
     let family: ModelFamily = champion.family();
     let baseline_scores = sel.scores.get(&sel.baseline);
@@ -612,6 +669,8 @@ fn publish_one(
         forecast,
         xai,
         fused_index: 0,
+        near_event,
+        ordinary,
     })
 }
 
@@ -665,7 +724,7 @@ mod tests {
     #[test]
     fn pipeline_publishes_fresh_series_with_contract_fields() {
         let cycle = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-        let fused = build_fused_series(&rows(cycle), cycle);
+        let fused = build_fused_series(&rows(cycle), cycle, 400);
         let edge = |a: &str, b: &str| RegionEdge {
             asal: a.into(),
             tujuan: b.into(),
@@ -691,9 +750,11 @@ mod tests {
             context: &context,
             weather: &weather,
             macro_points: &macro_points,
+            calendar: &CalendarIndex::default(),
             cycle_date: cycle,
             cycle_id: "C20261221T10Z",
             trained_at: Utc::now(),
+            options: ModelOptions::default(),
         };
         let out = run_pipeline(&input);
         assert_eq!(out.rejected.get("DATA_BASI"), Some(&1));

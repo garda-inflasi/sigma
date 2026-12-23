@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Duration, Utc};
-use ews::mesin::{AksiAlert, AlertBaru, Ambang, Jenis, Pengukuran, SUMBER_MESIN, Tingkat, dedup_key, susun};
+use ews::mesin::{AksiAlert, AlertBaru, Ambang, Jenis, Pengukuran, SUMBER_MESIN, Tingkat, dedup_key, konteks_kalender, susun};
 use kernel::{KernelError, Principal};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
@@ -560,6 +560,11 @@ impl PgOps0510 {
         let mut hasil = HasilEvaluasi { aturan: aturan.len(), ..HasilEvaluasi::default() };
         // The most specific rule of a kind decides; a general rule only covers what is left.
         let mut terukur = HashSet::new();
+        // An unreadable calendar only costs the context, never the alert.
+        let kalender = self.kalender_dekat(kini).await.unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "ews: Kalender Aceh tidak terbaca");
+            Vec::new()
+        });
         for a in &aturan {
             let ukuran = match self.ukur(a, kini).await {
                 Ok(u) => u,
@@ -569,11 +574,17 @@ impl PgOps0510 {
                     continue;
                 }
             };
-            for p in ukuran {
+            for mut p in ukuran {
                 if !terukur.insert(dedup_key(a.jenis, &p)) {
                     continue;
                 }
                 hasil.diukur += 1;
+                if a.jenis == Jenis::LonjakanHarga
+                    && p.rincian.is_object()
+                    && let Some(e) = kalender.iter().find(|e| e.berlaku(&p))
+                {
+                    p.rincian["kalender"] = json!(konteks_kalender(&e.nama, i64::from(e.hari)));
+                }
                 let Some(alert) = susun(a.jenis, &a.ambang, a.jendela_hari, &p) else { continue };
                 match self.terapkan(a, &alert, kini).await {
                     Ok(Penulisan::Dibuat(p)) => {
@@ -594,6 +605,28 @@ impl PgOps0510 {
             }
         }
         Ok(hasil)
+    }
+
+    /// Meugang, big days and kenduri under way or starting within a week, nearest first.
+    async fn kalender_dekat(&self, kini: DateTime<Utc>) -> Result<Vec<PeristiwaDekat>, KernelError> {
+        sqlx::query_as(
+            "WITH h AS (SELECT ($1 AT TIME ZONE 'Asia/Jakarta')::date AS hari)
+             SELECT p.nama, GREATEST(p.tanggal_mulai - h.hari, 0) AS hari,
+                    ARRAY(SELECT w.kabupaten_kode::text FROM kalender_peristiwa_wilayah w
+                           WHERE w.peristiwa_id = p.id) AS kabupaten,
+                    ARRAY(SELECT k.komoditas_kode::text FROM kalender_peristiwa_komoditas k
+                           WHERE k.peristiwa_id = p.id) AS komoditas
+               FROM kalender_peristiwa p CROSS JOIN h
+              WHERE p.status = 'DISETUJUI' AND p.diketahui_pada <= h.hari
+                AND p.tanggal_mulai <= h.hari + 7 AND p.tanggal_selesai >= h.hari
+                AND (p.seri_kode LIKE 'MEUGANG\\_%'
+                     OR p.seri_kode IN ('RAMADAN', 'IDULFITRI', 'IDULADHA', 'KENDURI_MAULID', 'NATAL'))
+              ORDER BY (p.seri_kode LIKE 'MEUGANG\\_%') DESC, GREATEST(p.tanggal_mulai - h.hari, 0), p.tanggal_mulai DESC",
+        )
+        .bind(kini)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("ews_kalender", e))
     }
 
     async fn aturan_aktif(&self) -> Result<Vec<AturanAktif>, KernelError> {
@@ -887,6 +920,24 @@ impl PgOps0510 {
             .fetch_all(&self.pool)
             .await
             .map_err(|e| map_db("list_push", e))
+    }
+}
+
+/// An event of Kalender Aceh near the day of evaluation.
+#[derive(sqlx::FromRow)]
+struct PeristiwaDekat {
+    nama: String,
+    hari: i32,
+    kabupaten: Vec<String>,
+    komoditas: Vec<String>,
+}
+
+impl PeristiwaDekat {
+    fn berlaku(&self, p: &Pengukuran) -> bool {
+        let cocok = |daftar: &[String], kode: &Option<String>| {
+            daftar.is_empty() || kode.as_ref().is_some_and(|k| daftar.contains(k))
+        };
+        cocok(&self.kabupaten, &p.kabupaten_kode) && cocok(&self.komoditas, &p.komoditas_kode)
     }
 }
 

@@ -126,6 +126,21 @@ async fn alerts_are_created_raised_damped_and_followed_up() {
     }
     u.harga(u.hari(), 11_300.0).await;
 
+    // A copy of an approved meugang, moved to five days after the evaluation.
+    let meugang = format!("UJI-EWS-{}", u.komoditas);
+    sqlx::query(
+        "INSERT INTO kalender_peristiwa
+         SELECT (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(),
+                 'kode', $1::text, 'tanggal_mulai', $2::date + 5, 'tanggal_selesai', $2::date + 6))).*
+           FROM kalender_peristiwa p WHERE p.seri_kode = 'MEUGANG_RAMADAN' AND p.status = 'DISETUJUI'
+          ORDER BY p.tanggal_mulai LIMIT 1",
+    )
+    .bind(&meugang)
+    .bind(u.hari())
+    .execute(&u.pool)
+    .await
+    .unwrap();
+
     // A 13% jump over the official price of the last week.
     let baru = u.evaluasi().await;
     assert_eq!(baru.len(), 1, "{baru:?}");
@@ -136,6 +151,9 @@ async fn alerts_are_created_raised_damped_and_followed_up() {
     assert_eq!((&a["severity"], &a["status"], &a["jenis"]), (&json!("SIAGA"), &json!("BARU"), &json!("LONJAKAN_HARGA")));
     assert_eq!((&a["nilai_ambang"], &a["sumber_data"], &a["meta"]["asal"]), (&json!(12), &json!("HARGA"), &json!("RESMI")));
     assert!((a["nilai"].as_f64().unwrap() - 13.0).abs() < 1e-9);
+    let konteks = a["meta"]["kalender"].as_str().unwrap();
+    assert!(konteks.starts_with("menjelang Meugang") && konteks.ends_with("(5 hari lagi)"), "{konteks}");
+    sqlx::query("DELETE FROM kalender_peristiwa WHERE kode = $1").bind(&meugang).execute(&u.pool).await.unwrap();
     let id: i64 = a["id"].as_str().unwrap().parse().unwrap();
 
     // The same condition does not make a second alert.

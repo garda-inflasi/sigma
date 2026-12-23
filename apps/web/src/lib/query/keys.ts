@@ -4,6 +4,7 @@ import type { HargaParams } from "@/lib/api/harga";
 import type { ColdStorageParams } from "@/lib/api/cold-storage-query";
 import type { ParamDaftarDataset, SaringPratinjau } from "@/lib/api/crawler-dataset";
 import type { FilterIndikator } from "@/lib/api/indikator";
+import type { FilterKalender } from "@/lib/api/kalender";
 import type { KecamatanParams, PedagangParams } from "@/lib/api/master";
 import type { PerubahanParams } from "@/lib/api/master-perubahan";
 import { getLingkunganData } from "@/lib/stores/ui-store";
@@ -117,6 +118,17 @@ export const qk = {
     daftar: (filter: FilterIndikator = {}) => ["indikator", "daftar", filter, env()] as const,
     detail: (id: string) => ["indikator", "detail", id, env()] as const,
     jadwal: () => ["indikator", "jadwal", env()] as const,
+  },
+  /** Kalender Aceh; akar `all` disegarkan setelah setiap perubahan. */
+  kalender: {
+    all: () => ["kalender"] as const,
+    daftar: (filter: FilterKalender) => ["kalender", "daftar", filter, env()] as const,
+    detail: (id: string) => ["kalender", "detail", id, env()] as const,
+    riwayat: (id: string) => ["kalender", "riwayat", id, env()] as const,
+    regulasi: () => ["kalender", "regulasi", env()] as const,
+    bencana: () => ["kalender", "bencana", env()] as const,
+    kelengkapan: (tahun: number) => ["kalender", "kelengkapan", tahun, env()] as const,
+    dampak: (seri: string) => ["kalender", "dampak", seri, env()] as const,
   },
   /** Impor data resmi (CSV/XLSX): status per jenis, terpisah per lingkungan data. */
   imporData: {

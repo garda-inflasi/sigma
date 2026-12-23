@@ -35,12 +35,14 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
             "harga.ekspor", "harga.lihat", "intervensi.lihat", "intervensi.setujui",
             "kpi.lihat", "master.lihat", "master.setujui", "prediksi.lihat",
             "spasial.lihat", "sumber.lihat",
+            "kalender.lihat", "kalender.setujui",
         ],
         "STRATEGIS_BI" => vec![
             "audit.lihat", "brief.lihat", "brief.setujui", "coldstorage.lihat",
             "dashboard.eksekutif", "dashboard.operasional", "ews.lihat", "fiskal.lihat",
             "harga.ekspor", "harga.lihat", "intervensi.lihat", "intervensi.setujui",
             "kpi.lihat", "master.lihat", "prediksi.lihat", "spasial.lihat", "sumber.lihat",
+            "kalender.lihat",
         ],
         "STRATEGIS_DJPB" => vec![
             "audit.lihat", "brief.lihat", "brief.setujui", "coldstorage.lihat",
@@ -48,6 +50,7 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
             "harga.ekspor", "harga.lihat", "intervensi.lihat", "intervensi.setujui",
             "intervensi.setujui_fiskal", "kpi.lihat", "master.lihat", "prediksi.lihat",
             "spasial.lihat", "sumber.lihat",
+            "kalender.lihat",
         ],
         "MANAJER_PROGRAM" => vec![
             "audit.lihat", "brief.lihat", "brief.susun", "coldstorage.lihat",
@@ -56,6 +59,7 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
             "intervensi.kelola", "intervensi.lihat", "kpi.lihat", "logistik.kelola",
             "master.ajukan", "master.lihat", "prediksi.lihat", "spasial.lihat",
             "sumber.lihat", "tugas.kelola",
+            "kalender.kelola", "kalender.lihat",
         ],
         "MANAJER_DATA" => vec![
             "audit.lihat", "brief.lihat", "dashboard.operasional", "ews.akui",
@@ -63,36 +67,43 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
             "harga.lihat", "harga.publikasi", "intervensi.lihat", "kpi.lihat",
             "master.ajukan", "master.lihat", "model.kelola", "prediksi.lihat",
             "spasial.lihat", "sumber.kelola", "sumber.lihat",
+            "kalender.kelola", "kalender.lihat",
         ],
         "MANAJER_KEBIJAKAN" => vec![
             "brief.lihat", "brief.susun", "dashboard.eksekutif", "dashboard.operasional",
             "ews.lihat", "fiskal.lihat", "harga.lihat", "intervensi.kelola",
             "intervensi.lihat", "kpi.lihat", "prediksi.lihat", "spasial.lihat",
+            "kalender.lihat",
         ],
         "MANAJER_PEMBIAYAAN" => vec![
             "brief.lihat", "coldstorage.lihat", "dashboard.eksekutif",
             "dashboard.operasional", "fiskal.lihat", "harga.lihat", "intervensi.lihat",
             "kpi.lihat", "spasial.lihat",
+            "kalender.lihat",
         ],
         "MANAJER_RISIKO" => vec![
             "audit.lihat", "coldstorage.lihat", "dashboard.operasional", "ews.akui",
             "ews.eskalasi", "ews.lihat", "harga.ekspor", "harga.lihat",
             "harga.publikasi", "intervensi.lihat", "kpi.lihat", "master.lihat",
+            "kalender.lihat",
         ],
         "MANAJER_MUTU" => vec![
             "coldstorage.kelola", "coldstorage.lihat", "dashboard.operasional",
             "ews.lihat", "harga.lihat", "intervensi.kelola", "intervensi.lihat",
             "kpi.lihat", "prediksi.lihat",
+            "kalender.lihat",
         ],
         "OPS_KOORDINATOR" => vec![
             "dashboard.operasional", "ews.akui", "ews.lihat", "harga.input",
             "harga.lihat", "harga.validasi", "intervensi.lihat", "master.lihat",
             "spasial.lihat", "tugas.kelola", "tugas.lihat_sendiri",
+            "kalender.lihat",
         ],
         "OPS_AGREGATOR" => vec![
             "coldstorage.kelola", "coldstorage.lihat", "dashboard.operasional",
             "ews.lihat", "harga.input", "harga.lihat", "intervensi.lihat",
             "logistik.kelola", "tugas.lihat_sendiri",
+            "kalender.lihat",
         ],
         "OPS_MAHASISWA" => vec!["harga.input", "tugas.lihat_sendiri"],
         "ADMIN_SISTEM" => vec![
@@ -106,6 +117,7 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
             "master.setujui", "model.kelola", "pengguna.kelola", "prediksi.lihat",
             "spasial.lihat", "sumber.kelola", "sumber.lihat", "tugas.kelola",
             "tugas.lihat_sendiri",
+            "kalender.kelola", "kalender.lihat", "kalender.setujui",
         ],
         _ => vec![],
     }

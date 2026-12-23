@@ -21,6 +21,7 @@ use std::time::Instant;
 use bytes::Bytes;
 use chrono::{NaiveDate, TimeDelta, Utc};
 use ml_data::artifact_store::{AsyncObjectStore, S3ObjectStore, sha256_hex};
+use ml_data::calendar::{CalendarScope, load_calendar};
 use ml_data::indikator_makro::{MacroLoad, cycle_macro_rows, load_bps_indicators};
 use ml_data::ledger::{LedgerEntry, TrainedLedger};
 use ml_data::lock_manager::{AsyncLockManager, DEFAULT_CYCLE_LOCK_NAME, PostgresLockManager};
@@ -41,6 +42,7 @@ use ml_domain::enums::{CycleStatus, SourceStatus};
 use ml_eval::calibration::{
     compute_pressure_score, determine_cycle_phase, evaluate_classification_eligibility,
 };
+use ml_features::calendar_index::CalendarIndex;
 use ml_features::cluster_features::summarize_regency_profiles;
 use ml_features::macro_features::{MacroPoint, bps_macro_points};
 use ml_features::panel::WeatherIndex;
@@ -276,19 +278,20 @@ pub enum CycleRun {
 }
 
 /// Price and weather records read for one live cycle.
-struct LiveInputs {
-    prices: RawBatch,
-    weather: RawBatch,
+pub(crate) struct LiveInputs {
+    pub(crate) prices: RawBatch,
+    pub(crate) weather: RawBatch,
 }
 
 /// Newest `BPS_TABLES` run of the food CPI dataset. A missing or unreadable run only drops the macro feature.
-async fn load_macro_records(
+pub(crate) async fn load_macro_records(
     store: &S3ObjectStore,
     pool: &PgPool,
     loc: RawLocation<'_>,
     today: NaiveDate,
+    history_days: i64,
 ) -> (Vec<RawPriceRecord>, String) {
-    let runs = match list_fresh_runs(pool, &["BPS_TABLES"], today).await {
+    let runs = match list_fresh_runs(pool, &["BPS_TABLES"], today, history_days).await {
         Ok(runs) => runs,
         Err(e) => {
             tracing::warn!(error = %e, "run BPS_TABLES tidak terbaca; fitur makro dilewati");
@@ -300,7 +303,7 @@ async fn load_macro_records(
     if runs.is_empty() {
         return (
             Vec::new(),
-            "belum ada run BPS_TABLES IHK makanan yang segar dalam 400 hari".into(),
+            format!("belum ada run BPS_TABLES IHK makanan yang segar dalam {history_days} hari"),
         );
     }
     let batch = load_runs(store, loc, &runs).await;
@@ -331,17 +334,18 @@ fn macro_point_counts(points: &BTreeMap<String, Vec<MacroPoint>>) -> BTreeMap<&'
 }
 
 /// Read the raw history of a live cycle from `crawl_runs`, plus an explicitly named file.
-async fn load_live_inputs(
+pub(crate) async fn load_live_inputs(
     store: &S3ObjectStore,
     pool: &PgPool,
     loc: RawLocation<'_>,
     raw_key: Option<&str>,
     today: NaiveDate,
+    history_days: i64,
 ) -> Result<LiveInputs, String> {
-    let price_runs = list_fresh_runs(pool, PRICE_SOURCES, today)
+    let price_runs = list_fresh_runs(pool, PRICE_SOURCES, today, history_days)
         .await
         .map_err(|e| e.to_string())?;
-    let weather_runs = list_fresh_runs(pool, WEATHER_SOURCES, today)
+    let weather_runs = list_fresh_runs(pool, WEATHER_SOURCES, today, history_days)
         .await
         .map_err(|e| e.to_string())?;
     let mut prices = load_runs(store, loc, &price_runs).await;
@@ -376,6 +380,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
     let cutoff = to_wib_date(now);
     let dt_wib = wib_date_str(now);
     let shadow = opts.shadow_prefix.as_deref();
+    let history_days = i64::from(cfg.history_days);
 
     if cfg.database_url.is_empty() {
         return Err("DATABASE_URL / ML_DATABASE_URL wajib diisi".into());
@@ -465,7 +470,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         } else {
             let raw_store = open_bucket(&cfg.s3.bucket_raw)?;
             let loc = RawLocation { bucket: &cfg.s3.bucket_raw, raw_prefix: &cfg.s3.prefix_raw };
-            let inputs = load_live_inputs(&raw_store, &pool, loc, opts.raw_key.as_deref(), cutoff).await?;
+            let inputs = load_live_inputs(&raw_store, &pool, loc, opts.raw_key.as_deref(), cutoff, history_days).await?;
             tracing::info!(
                 price_files = inputs.prices.keys.len(),
                 price_rows = inputs.prices.records.len(),
@@ -480,7 +485,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 };
                 return Ok(CycleRun::Skipped { reason });
             }
-            (macro_records, macro_status) = load_macro_records(&raw_store, &pool, loc, cutoff).await;
+            (macro_records, macro_status) = load_macro_records(&raw_store, &pool, loc, cutoff, history_days).await;
             bps = load_bps_indicators(&pool, cutoff).await;
             (inputs.prices.records, inputs.weather.records, inputs.prices.keys)
         };
@@ -492,7 +497,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             Err(_) => TrainedLedger::default(),
         };
         let silver_rows = filter_and_dedup_raw_prices(raw_records, None);
-        let fused = build_fused_series(&silver_rows, cutoff);
+        let fused = build_fused_series(&silver_rows, cutoff, history_days);
         if fused.series.is_empty() {
             return Ok(CycleRun::Skipped {
                 reason: format!(
@@ -511,7 +516,9 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         if weather.is_empty() {
             tracing::warn!(cycle_id = %cycle_id, "tidak ada observasi cuaca; fitur cuaca dibiarkan kosong, bukan 0");
         }
-        let context = load_region_context(&pool, cutoff).await;
+        let context = load_region_context(&pool, cutoff, history_days).await;
+        let kalender = load_calendar(&pool, CalendarScope::Approved).await;
+        let calendar = CalendarIndex::new(&kalender);
         let mut macro_points = macro_points_from_records(&macro_records);
         if macro_points.is_empty() && !macro_records.is_empty() {
             macro_status = format!("{macro_status}; belum ada dua bulan berurutan untuk perubahan bulanan");
@@ -557,15 +564,18 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         let pipeline_started = Instant::now();
         // CPU-bound for seconds: off the async runtime, so the inference and ops endpoints stay responsive.
         let pipeline_cycle_id = cycle_id.clone();
+        let options = cfg.model_options;
         let (fused, context, weather, result) = tokio::task::spawn_blocking(move || {
             let result = run_pipeline(&PipelineInput {
                 fused: &fused.series,
                 context: &context,
                 weather: &weather,
                 macro_points: &macro_points,
+                calendar: &calendar,
                 cycle_date: cutoff,
                 cycle_id: &pipeline_cycle_id,
                 trained_at: now,
+                options,
             });
             (fused, context, weather, result)
         })
@@ -751,6 +761,27 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                         "makro_titik": macro_counts,
                         "makro_blok_baris": macro_rows.len(),
                         "peringatan": context.warnings,
+                    },
+                    // `versi` and `hash` also fill ml_training_cycles.kalender_versi and kalender_hash.
+                    "kalender": {
+                        "versi": kalender.versi,
+                        "hash": kalender.hash,
+                        "sumber": kalender.sumber,
+                        "peringatan": kalender.peringatan,
+                        "peristiwa": kalender.events.len(),
+                        "fase_bencana": kalender.phases.len(),
+                        // Shown as they are on /data/kalender.
+                        "komponen": {
+                            "jendela_latih_hari": options.window_days,
+                            "paruh_umur_hari": options.half_life_days,
+                            "bobot_hari_besar": options.event_weight,
+                            "kalender_hari_target": options.target_calendar,
+                            "perlakuan_bencana": options.disaster,
+                        },
+                        "akurasi": {
+                            "peristiwa": result.near_event.json(),
+                            "biasa": result.ordinary.json(),
+                        },
                     },
                     "klasifikasi": {
                         "layak": is_eligible,

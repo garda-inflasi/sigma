@@ -22,6 +22,11 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
+import {
+  LegendaPenanda,
+  elemenPenanda,
+  usePenandaKalender,
+} from "@/components/kalender/penanda-grafik";
 import { PanelPas } from "@/components/garda/halaman-pas";
 import { Istilah } from "@/components/garda/istilah";
 import { MetaGrid, MetaItem } from "@/components/garda/inspector";
@@ -188,6 +193,10 @@ export function PanelProyeksi({
       })),
     [data.seri],
   );
+  const penanda = usePenandaKalender(
+    (gabungan ?? data.seri).map((s) => s.tanggal),
+    data.kabupatenKode,
+  );
   const hariIni = seri.find(
     (s) => s.proyeksi !== undefined && s.aktual !== undefined,
   )?.ts;
@@ -236,6 +245,7 @@ export function PanelProyeksi({
           seri={gabungan}
           cutoffData={k?.cutoffData ?? null}
           naik={naik}
+          penanda={penanda}
           className={cn(
             "h-64 transition-opacity lg:h-auto lg:min-h-0 lg:flex-1",
             memuatUlang && "opacity-70",
@@ -301,6 +311,9 @@ export function PanelProyeksi({
                   />
                 }
               />
+              {elemenPenanda(penanda, (t) =>
+                new Date(`${t}T00:00:00`).getTime(),
+              )}
               {hariIni !== undefined && (
                 <ReferenceLine
                   x={hariIni}
@@ -342,6 +355,7 @@ export function PanelProyeksi({
           </ResponsiveContainer>
         </div>
       )}
+      {!gabungan && <LegendaPenanda penanda={penanda} />}
 
       {catatan && (
         <p

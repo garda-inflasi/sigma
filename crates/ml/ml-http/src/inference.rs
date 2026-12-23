@@ -40,6 +40,9 @@ pub struct PointInput {
 pub struct TrainSeriesItem {
     pub id: String,
     pub titik: Vec<PointInput>,
+    /// Public holidays after the last point. Only these days get the estimated holiday effect.
+    #[serde(default)]
+    pub hari_libur_mendatang: Vec<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -58,6 +61,9 @@ pub struct PredictSeriesItem {
     pub params: BTreeMap<String, f64>,
     pub galat_rmse: BTreeMap<String, f64>,
     pub titik: Vec<PointInput>,
+    /// See [`TrainSeriesItem::hari_libur_mendatang`].
+    #[serde(default)]
+    pub hari_libur_mendatang: Vec<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -249,6 +255,12 @@ fn factor_label(key: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// What is known about the days after the last price.
+struct Outlook<'a> {
+    latest_rain: bool,
+    holidays: &'a [NaiveDate],
+}
+
 fn format_forecasts(
     alg: &str,
     y: &[f64],
@@ -256,7 +268,7 @@ fn format_forecasts(
     rmse_map: &BTreeMap<String, f64>,
     horizons: &[u32],
     base_date: NaiveDate,
-    latest_rain: bool,
+    outlook: &Outlook<'_>,
 ) -> Result<Vec<ForecastEntry>, DomainError> {
     let max_h = *horizons.last().unwrap() as usize;
     let params = params_from_map(params_map);
@@ -267,7 +279,7 @@ fn format_forecasts(
     let mut weather_vec = vec![0.0_f64; max_h];
     let mut holiday_vec = vec![0.0_f64; max_h];
 
-    if weather_eff != 0.0 && latest_rain {
+    if weather_eff != 0.0 && outlook.latest_rain {
         for (k, val) in traj.values.iter_mut().enumerate().take(3.min(max_h)) {
             let eff = (weather_eff * 0.7_f64.powi(k as i32) * 100.0).round() / 100.0;
             *val += eff;
@@ -275,8 +287,11 @@ fn format_forecasts(
         }
     }
     if holiday_eff != 0.0 {
-        for (k, val) in traj.values.iter_mut().enumerate().take(7.min(max_h)) {
-            let eff = (holiday_eff * 0.5 * 100.0).round() / 100.0;
+        let eff = (holiday_eff * 100.0).round() / 100.0;
+        for (k, val) in traj.values.iter_mut().enumerate() {
+            if !outlook.holidays.contains(&(base_date + TimeDelta::days(k as i64 + 1))) {
+                continue;
+            }
             *val += eff;
             holiday_vec[k] = eff;
         }
@@ -302,7 +317,7 @@ fn format_forecasts(
                 ("musiman", traj.seasonal_delta[step]),
             ],
         };
-        if weather_eff != 0.0 && latest_rain {
+        if weather_eff != 0.0 && outlook.latest_rain {
             raw_comp.push(("cuaca", weather_vec[step]));
         }
         if holiday_eff != 0.0 {
@@ -424,7 +439,7 @@ fn score_folds(folds: &[(Vec<f64>, Vec<f64>)], horizons: &[u32]) -> (f64, f64, B
 }
 
 /// Core training logic for one series (matching Python `train_series`).
-pub fn train_series(points: &[PointInput], horizons: &[u32]) -> Result<Value, DomainError> {
+pub fn train_series(points: &[PointInput], horizons: &[u32], holidays: &[NaiveDate]) -> Result<Value, DomainError> {
     let (start, y) = regularize_series(points)?;
     let max_h = *horizons.last().unwrap() as usize;
     let base_date = start + TimeDelta::days((y.len() - 1) as i64);
@@ -506,7 +521,7 @@ pub fn train_series(points: &[PointInput], horizons: &[u32]) -> Result<Value, Do
         &rmse_errors,
         horizons,
         base_date,
-        rain.last().copied().unwrap_or(false),
+        &Outlook { latest_rain: rain.last().copied().unwrap_or(false), holidays },
     )?;
 
     Ok(json!({
@@ -538,6 +553,7 @@ pub fn predict_series(
     params: &BTreeMap<String, f64>,
     rmse_errors: &BTreeMap<String, f64>,
     horizons: &[u32],
+    holidays: &[NaiveDate],
 ) -> Result<Value, DomainError> {
     if !CANDIDATES.contains(&algorithm) {
         return Err(DomainError::InvalidPayload(format!("algoritma tidak dikenal: {algorithm}")));
@@ -569,7 +585,7 @@ pub fn predict_series(
         rmse_errors,
         horizons,
         base_date,
-        rain.last().copied().unwrap_or(false),
+        &Outlook { latest_rain: rain.last().copied().unwrap_or(false), holidays },
     )?;
     Ok(json!({
         "algoritma": algorithm,
@@ -630,7 +646,7 @@ async fn train_handler(body: Bytes) -> Response {
 
     let mut results = Vec::with_capacity(req.seri.len());
     for item in req.seri {
-        match train_series(&item.titik, &horizons) {
+        match train_series(&item.titik, &horizons, &item.hari_libur_mendatang) {
             Ok(mut v) => {
                 if let Some(obj) = v.as_object_mut() {
                     obj.insert("id".into(), json!(item.id));
@@ -676,7 +692,15 @@ fn predict_batch(req: PredictRequest) -> Result<Value, String> {
     let horizons = validate_horizons(&req.horizon).map_err(|e| e.to_string())?;
     let mut results = Vec::with_capacity(req.seri.len());
     for item in req.seri {
-        match predict_series(&item.titik, &item.algoritma, &item.params, &item.galat_rmse, &horizons) {
+        let answer = predict_series(
+            &item.titik,
+            &item.algoritma,
+            &item.params,
+            &item.galat_rmse,
+            &horizons,
+            &item.hari_libur_mendatang,
+        );
+        match answer {
             Ok(mut v) => {
                 if let Some(obj) = v.as_object_mut() {
                     obj.insert("id".into(), json!(item.id));
@@ -759,4 +783,34 @@ async fn evaluate_handler(body: Bytes) -> Response {
         answer["pesan"] = json!("Belum ada proyeksi jatuh tempo yang punya harga realisasi.");
     }
     Json(answer).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_holiday_effect_falls_on_real_holidays_only() {
+        let base = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let params = BTreeMap::from([("efek_libur".to_string(), 500.0)]);
+        let rmse = BTreeMap::new();
+        let nilai = |libur: &[NaiveDate]| -> Vec<i64> {
+            format_forecasts("naive", &[10_000.0; 60], &params, &rmse, &[6, 7, 8], base, &Outlook { latest_rain: false, holidays: libur })
+                .unwrap()
+                .iter()
+                .map(|f| f.nilai)
+                .collect()
+        };
+        // Christmas is seven days ahead.
+        let natal = base + TimeDelta::days(7);
+        assert_eq!(nilai(&[natal]), [10_000, 10_500, 10_000]);
+        assert_eq!(nilai(&[]), [10_000, 10_000, 10_000]);
+    }
+
+    #[test]
+    fn requests_without_future_holidays_stay_valid() {
+        let body = json!({ "seri": [{ "id": "1171", "titik": [], "algoritma": "naive", "params": {}, "galat_rmse": {} }] });
+        let req: PredictRequest = serde_json::from_value(body).unwrap();
+        assert!(req.seri[0].hari_libur_mendatang.is_empty());
+    }
 }

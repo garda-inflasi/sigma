@@ -8,9 +8,11 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
+use ml_domain::calendar::{CalendarEvent, DisasterStage};
 use ml_domain::context::{ColdStock, RegionBalance, RoadDisruption};
 use ml_domain::entities::{FactorAttribution, FeatureContribution, XaiExplanation};
 use ml_domain::enums::{ContributionUnit, FactorGroup};
+use ml_features::calendar_index::DisasterState;
 use ml_features::panel::{FEATURE_NAMES, N_FEATURES, feature_group, feature_index};
 use ml_post::explainability::{factor_group_label, narrate_forecast};
 use serde_json::{Value, json};
@@ -66,6 +68,9 @@ pub struct CardInput<'a> {
     pub field_entries: usize,
     pub field_excluded: bool,
     pub field_ratio: Option<f64>,
+    /// Kalender Aceh events under way or starting within 30 days, known at the origin, nearest first.
+    pub events: Vec<&'a CalendarEvent>,
+    pub disaster: Option<DisasterState>,
 }
 
 fn round2(v: f64) -> f64 {
@@ -78,6 +83,24 @@ fn feat(f: &[f64; N_FEATURES], name: &str) -> Option<f64> {
 
 fn pct(log_change: Option<f64>) -> Option<f64> {
     log_change.map(|v| round2(v.exp_m1() * 100.0))
+}
+
+fn event_sentence(e: &CalendarEvent, origin: NaiveDate) -> String {
+    match (e.mulai - origin).num_days() {
+        i64::MIN..=0 => format!("{} sedang berlangsung.", e.nama),
+        1 => format!("{} besok.", e.nama),
+        n => format!("{} {n} hari lagi.", e.nama),
+    }
+}
+
+fn stage_name(fase: DisasterStage) -> &'static str {
+    match fase {
+        DisasterStage::Siaga => "siaga",
+        DisasterStage::TanggapDarurat => "tanggap darurat",
+        DisasterStage::TransisiPemulihan => "transisi ke pemulihan",
+        DisasterStage::RehabRekon => "rehabilitasi dan rekonstruksi",
+        DisasterStage::Selesai => "selesai",
+    }
 }
 
 /// Evidence of one group, a one-line summary, and the data sources behind it.
@@ -224,22 +247,23 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
             Some((bukti, ringkas, vec!["harga_harian".into()]))
         }
         FactorGroup::Calendar => {
-            let idul = feat(f, "kal_hari_ke_idulfitri");
-            let ramadan = feat(f, "kal_is_ramadan").is_some_and(|v| v > 0.5);
-            let natal = feat(f, "kal_hari_ke_natal");
-            let ringkas = if ramadan {
-                "Periode Ramadan sedang berjalan.".into()
-            } else {
-                match (idul, natal) {
-                    (Some(i), _) if (0.0..=30.0).contains(&i) => format!("Idulfitri {i:.0} hari lagi."),
-                    (_, Some(n)) if (0.0..=30.0).contains(&n) => format!("Natal {n:.0} hari lagi."),
-                    _ => "Tidak ada hari besar dalam 30 hari ke depan.".into(),
-                }
-            };
+            let mut kalimat: Vec<String> = c.events.iter().take(2).map(|e| event_sentence(e, c.origin)).collect();
+            if let Some(d) = c.disaster {
+                kalimat.push(format!("Wilayah ini dalam fase {} bencana.", stage_name(d.fase)));
+            }
+            if kalimat.is_empty() {
+                kalimat.push("Tidak ada peristiwa Kalender Aceh dalam 30 hari ke depan.".into());
+            }
+            let ringkas = kalimat.join(" ");
+            let peristiwa: Vec<String> =
+                c.events.iter().take(5).map(|e| format!("{} ({})", e.nama, e.mulai.format("%d-%m-%Y"))).collect();
             let bukti = json!({
-                "hari_ke_idulfitri": idul,
-                "ramadan": ramadan,
-                "hari_ke_natal": natal,
+                "peristiwa": peristiwa,
+                "hari_ke_idulfitri": feat(f, "kal_hari_ke_idulfitri"),
+                "ramadan": feat(f, "kal_is_ramadan").is_some_and(|v| v > 0.5),
+                "hari_ke_natal": feat(f, "kal_hari_ke_natal"),
+                "fase_bencana": c.disaster.map(|d| d.fase),
+                "hari_sejak_bencana": c.disaster.map(|d| d.hari),
                 "hari_ke_tahun_baru": feat(f, "kal_hari_ke_tahun_baru"),
             });
             Some((bukti, ringkas, vec!["kalender".into()]))
@@ -417,8 +441,33 @@ mod tests {
         f
     }
 
+    fn natal() -> CalendarEvent {
+        let hari = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+        CalendarEvent {
+            seri: "NATAL".into(),
+            nama: "Hari Raya Natal".into(),
+            kategori: "LIBUR_NASIONAL".into(),
+            hari_libur: true,
+            mulai: hari,
+            selesai: hari,
+            diketahui: NaiveDate::from_ymd_opt(2025, 9, 19).unwrap(),
+            kabupaten: vec![],
+            komoditas: vec![],
+        }
+    }
+
+    #[test]
+    fn calendar_sentences_name_the_event() {
+        let e = natal();
+        let d = |h| NaiveDate::from_ymd_opt(2026, 12, h).unwrap();
+        assert_eq!(event_sentence(&e, d(20)), "Hari Raya Natal 5 hari lagi.");
+        assert_eq!(event_sentence(&e, d(24)), "Hari Raya Natal besok.");
+        assert_eq!(event_sentence(&e, d(25)), "Hari Raya Natal sedang berlangsung.");
+    }
+
     #[test]
     fn shap_contributions_sum_per_group_and_sort_cards() {
+        let natal = natal();
         let f = features();
         let mut phi = [0.0; N_FEATURES];
         phi[feature_index("tren_r7").unwrap()] = 0.03;
@@ -455,6 +504,8 @@ mod tests {
             field_entries: 12,
             field_excluded: false,
             field_ratio: Some(1.1),
+            events: vec![&natal],
+            disaster: None,
         };
         let (kartu, xai) = build_cards(&input);
         let cards = kartu.as_array().unwrap();
@@ -479,6 +530,7 @@ mod tests {
 
     #[test]
     fn without_gbdt_cards_keep_facts_with_null_contributions() {
+        let natal = natal();
         let f = features();
         let input = CardInput {
             komoditas: "BRS-MED",
@@ -497,6 +549,8 @@ mod tests {
             field_entries: 0,
             field_excluded: false,
             field_ratio: None,
+            events: vec![&natal],
+            disaster: None,
         };
         let (kartu, xai) = build_cards(&input);
         let cards = kartu.as_array().unwrap();
@@ -515,6 +569,7 @@ mod tests {
 
     #[test]
     fn macro_card_reads_every_bps_indicator() {
+        let natal = natal();
         let mut f = features();
         f[feature_index("makro_inflasi_yoy").unwrap()] = 3.456;
         f[feature_index("makro_tpt").unwrap()] = 5.5;
@@ -535,6 +590,8 @@ mod tests {
             field_entries: 0,
             field_excluded: false,
             field_ratio: None,
+            events: vec![&natal],
+            disaster: None,
         };
         let (kartu, _) = build_cards(&input);
         let makro = kartu

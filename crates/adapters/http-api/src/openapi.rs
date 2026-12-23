@@ -15,6 +15,7 @@ use crate::impersonation::IMPERSONATION_ROUTE_SPECS;
 use crate::impor_data::IMPOR_DATA_ROUTE_SPECS;
 use crate::indikator::INDIKATOR_ROUTE_SPECS;
 use crate::intervensi::INTERVENSI_ROUTE_SPECS;
+use crate::kalender::KALENDER_ROUTE_SPECS;
 use crate::kpi::KPI_ROUTE_SPECS;
 use crate::lapangan::LAPANGAN_ROUTE_SPECS;
 use crate::master::MASTER_ROUTE_SPECS;
@@ -87,6 +88,7 @@ pub fn build_api_openapi() -> Value {
     insert_perm_routes(&mut paths, SUMBER_DATA_ROUTE_SPECS);
     insert_perm_routes(&mut paths, CRAWLER_DATASET_ROUTE_SPECS);
     insert_perm_routes(&mut paths, IMPOR_DATA_ROUTE_SPECS);
+    insert_perm_routes(&mut paths, KALENDER_ROUTE_SPECS);
     insert_perm_routes(&mut paths, INDIKATOR_ROUTE_SPECS);
     insert_perm_routes(&mut paths, HNT_ROUTE_SPECS);
     insert_perm_routes(&mut paths, HARGA_ROUTE_SPECS);

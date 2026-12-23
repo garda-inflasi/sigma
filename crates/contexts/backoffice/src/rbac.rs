@@ -1,4 +1,4 @@
-//! Canonical RBAC permission catalog matching `packages/contracts/permissions.json` (36 permissions)
+//! Canonical RBAC permission catalog matching `packages/contracts/permissions.json` (39 permissions)
 //! and separation-of-duties / last-holder invariants.
 
 use std::collections::BTreeSet;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 pub const MANAGE_USERS_PERMISSION: &str = "pengguna.kelola";
 pub const AUDIT_READ_PERMISSION: &str = "audit.lihat";
 
-/// Exact 36 permission codes mirrored from `packages/contracts/permissions.json`.
+/// Exact 39 permission codes mirrored from `packages/contracts/permissions.json`.
 pub const ALL_PERMISSIONS: &[&str] = &[
     "audit.lihat",
     "brief.lihat",
@@ -36,6 +36,9 @@ pub const ALL_PERMISSIONS: &[&str] = &[
     "intervensi.lihat",
     "intervensi.setujui",
     "intervensi.setujui_fiskal",
+    "kalender.kelola",
+    "kalender.lihat",
+    "kalender.setujui",
     "kpi.lihat",
     "logistik.kelola",
     "master.ajukan",
@@ -122,7 +125,7 @@ mod tests {
 
     #[test]
     fn catalog_matches_all_36_permissions_and_detects_drift() {
-        assert_eq!(ALL_PERMISSIONS.len(), 36);
+        assert_eq!(ALL_PERMISSIONS.len(), 39);
         assert!(verify_catalog(ALL_PERMISSIONS).is_ok());
 
         let mut drifted: Vec<&str> = ALL_PERMISSIONS[1..].to_vec();

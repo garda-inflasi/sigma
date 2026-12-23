@@ -48,7 +48,7 @@ async fn region_context_reads_every_source_without_warnings_pg() {
         .await
         .unwrap();
     }
-    let ctx = load_region_context(&pool, today).await;
+    let ctx = load_region_context(&pool, today, 400).await;
     assert!(
         ctx.balances.iter().all(|b| b.sumber != "DEMO"),
         "neraca DEMO terbaca siklus ML"

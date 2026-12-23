@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc, Weekday};
+use chrono::{DateTime, NaiveDate, Utc};
 use kernel::KernelError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,12 +33,8 @@ pub struct SeriHarga {
     pub kabupaten_kode: String,
     pub sumber: String,
     pub titik: Vec<TitikHarga>,
-}
-
-/// Fixed national holidays and Sundays, the calendar the Go service used.
-pub fn hari_libur(t: NaiveDate) -> bool {
-    t.weekday() == Weekday::Sun
-        || matches!((t.month(), t.day()), (1, 1) | (5, 1) | (6, 1) | (8, 17) | (12, 25))
+    /// Public holidays of Kalender Aceh after the last price, for the holiday effect of the projection.
+    pub libur_mendatang: Vec<NaiveDate>,
 }
 
 /// Keep one source per regency: field entries when they can carry a test, otherwise the source with the most days.
@@ -65,7 +61,7 @@ pub fn permintaan_latih(komoditas_kode: &str, seri: &[SeriHarga]) -> Value {
     json!({
         "komoditas_kode": komoditas_kode,
         "horizon": HORIZON_LATIH,
-        "seri": seri.iter().map(|s| json!({ "id": s.kabupaten_kode, "titik": s.titik })).collect::<Vec<_>>(),
+        "seri": seri.iter().map(|s| json!({ "id": s.kabupaten_kode, "titik": s.titik, "hari_libur_mendatang": s.libur_mendatang })).collect::<Vec<_>>(),
     })
 }
 
@@ -120,6 +116,7 @@ pub fn permintaan_segarkan(komoditas_kode: &str, metrik: &MetrikModel, seri: &[S
                 "params": m.params,
                 "galat_rmse": m.galat_rmse,
                 "titik": s.titik,
+                "hari_libur_mendatang": s.libur_mendatang,
             }))
         })
         .collect();
@@ -381,6 +378,7 @@ mod tests {
                     hari_libur: false,
                 })
                 .collect(),
+            libur_mendatang: vec![NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()],
         }
     }
 
@@ -444,6 +442,7 @@ mod tests {
         assert_eq!(body["horizon"], json!([7, 14, 30]));
         assert_eq!(body["seri"].as_array().map(Vec::len), Some(2));
         assert_eq!(body["seri"][0]["params"]["alpha"], 0.4);
+        assert_eq!(body["seri"][0]["hari_libur_mendatang"], json!(["2026-12-25"]));
         assert!(permintaan_segarkan("CBM-KRT", &metrik, &[seri("1174", SUMBER_ENTRI, 90)]).is_none());
     }
 
@@ -461,12 +460,5 @@ mod tests {
         let kosong = kosong.unwrap();
         assert_eq!(kosong.model("CBM-KRT", Utc::now(), &diminta), Ok(None));
         assert_eq!(kosong.alasan_dilewati(), Some("kurang"));
-    }
-
-    #[test]
-    fn sundays_and_fixed_holidays_are_flagged() {
-        let hari = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
-        assert!(hari_libur(hari(12, 20)) && hari_libur(hari(12, 25)) && hari_libur(hari(8, 17)));
-        assert!(!hari_libur(hari(12, 21)));
     }
 }

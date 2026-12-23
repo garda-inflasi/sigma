@@ -20,27 +20,26 @@ use ml_domain::constants::{
     N_SELECTION_FOLDS,
 };
 use ml_domain::enums::ModelFamily;
-use ml_features::panel::{CommodityPanel, N_FEATURES, feature_index};
+use ml_features::panel::{CommodityPanel, FEATURE_NAMES, N_FEATURES, feature_index};
 use ml_models::boosting::{BoosterParams, QuantileBooster};
 use ml_models::forecasting::{fit_smoothing_params, forecast_smoothing_path};
 use ml_models::linear::RidgeRegression;
 use ml_models::registry::registration;
 use ml_models::sarimax::{fit_sarimax, predict_sarimax};
 use ml_models::spatial::{SarNeighbour, SarRow, SpatialSarModel};
+use serde::Serialize;
 
 pub const HORIZONS: [usize; 3] = [7, 14, 30];
 pub const MAX_HORIZON: usize = 30;
 pub const ORIGINS_PER_FOLD: usize = 7;
-/// Days of history a pooled model trains on.
-const POOLED_WINDOW_DAYS: usize = 150;
-/// Pooled training rows beyond this are thinned by a fixed stride (daily rows are strongly autocorrelated).
-const MAX_POOLED_ROWS: usize = 2_000;
 const RIDGE_LAMBDA: f64 = 0.1;
 const SAR_KAPPA: f64 = 1.0;
 const SAR_LAMBDA: f64 = 0.1;
 /// Share of SAR training rows that must have a neighbour with prices, or the model is not spatial.
 const SAR_MIN_LINKED_SHARE: f64 = 0.3;
 const CORRELATION_WINDOW_DAYS: usize = 30;
+/// Newest days of a series the local models are fitted on.
+const LOCAL_WINDOW_DAYS: usize = 400;
 pub const BOOSTER: BoosterParams = BoosterParams {
     n_trees: 30,
     learning_rate: 0.1,
@@ -48,6 +47,143 @@ pub const BOOSTER: BoosterParams = BoosterParams {
     min_samples_leaf: 15,
     n_bins: 32,
 };
+
+/// How the pooled models are trained.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ModelOptions {
+    /// Days of history a pooled model trains on.
+    pub window_days: usize,
+    /// Rows beyond this are thinned (daily rows are strongly autocorrelated): by a fixed stride, or in proportion
+    /// to their weight when one of the options below gives rows different weights.
+    pub max_rows: usize,
+    /// Age in days at which a row counts half as much as the newest; `None` weighs all rows the same.
+    pub half_life_days: Option<f64>,
+    /// How much more a row counts when its target day is near a big day.
+    pub event_weight: f64,
+    /// Whether the models see the calendar of the target day (`kal_t_*`, and future values for SARIMAX).
+    pub target_calendar: bool,
+    pub disaster: DisasterTreatment,
+}
+
+/// What the pooled models do with days of an emergency response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DisasterTreatment {
+    /// Trained on like any other day.
+    Abaikan,
+    /// The phase, its age and the phase of the neighbours are features.
+    Fitur,
+    /// Rows with an emergency at the origin or the target count less.
+    BobotRendah,
+}
+
+impl DisasterTreatment {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_uppercase().as_str() {
+            "ABAIKAN" => Some(Self::Abaikan),
+            "FITUR" => Some(Self::Fitur),
+            "BOBOT_RENDAH" => Some(Self::BobotRendah),
+            _ => None,
+        }
+    }
+}
+
+/// Weight of an emergency row under [`DisasterTreatment::BobotRendah`].
+const EMERGENCY_WEIGHT: f64 = 0.2;
+/// Days either side of a big day whose targets get [`ModelOptions::event_weight`].
+pub const EVENT_WINDOW_DAYS: i64 = 7;
+
+impl ModelOptions {
+    /// The options live cycles use: a long history with recency weights and more weight near big days. The calendar
+    /// of the target day and the disaster treatments did not improve the evaluation of 2026-12-23
+    /// (docs/arch/PIPELINE-DATA-ML.md) and stay off.
+    pub fn terpilih() -> Self {
+        Self {
+            window_days: 900,
+            max_rows: 3_000,
+            half_life_days: Some(180.0),
+            event_weight: 3.0,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the models may use a feature.
+    fn allows(&self, name: &str) -> bool {
+        if name.starts_with("kal_t_") {
+            self.target_calendar
+        } else if name.starts_with("ben_") {
+            self.disaster == DisasterTreatment::Fitur
+        } else {
+            true
+        }
+    }
+
+    fn weighted(&self) -> bool {
+        self.half_life_days.is_some()
+            || (self.event_weight - 1.0).abs() > 1e-9
+            || self.disaster == DisasterTreatment::BobotRendah
+    }
+
+    /// Weight of the row (`s`, `t`) of horizon `h` in a fit whose newest origin is `newest`.
+    fn weight(&self, panel: &CommodityPanel, s: usize, t: usize, h: usize, newest: usize) -> f64 {
+        let mut w = self.half_life_days.map_or(1.0, |hl| {
+            0.5_f64.powf(newest.saturating_sub(t) as f64 / hl.max(1.0))
+        });
+        if panel.calendar[s].near_big_day(panel.date(t + h), EVENT_WINDOW_DAYS) {
+            w *= self.event_weight;
+        }
+        if self.disaster == DisasterTreatment::BobotRendah
+            && [t, t + h]
+                .iter()
+                .any(|&d| panel.emergency[s].get(d) == Some(&true))
+        {
+            w *= EMERGENCY_WEIGHT;
+        }
+        w
+    }
+}
+
+/// Positions of at most `max` rows, each kept with a probability proportional to its weight (never above 1).
+/// Systematic and without randomness: the same weights always keep the same rows, spread over the whole list.
+fn weighted_positions(weights: &[f64], max: usize) -> Vec<usize> {
+    let expected = |scale: f64| -> f64 { weights.iter().map(|w| (w * scale).min(1.0)).sum() };
+    // A row of weight 1 is kept when there is room for all; otherwise the largest scale that fits.
+    let mut scale = 1.0;
+    if expected(scale) > max as f64 {
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..40 {
+            scale = 0.5 * (lo + hi);
+            if expected(scale) > max as f64 {
+                hi = scale;
+            } else {
+                lo = scale;
+            }
+        }
+        scale = lo;
+    }
+    let (mut acc, mut kept) = (0.0_f64, Vec::with_capacity(max.min(weights.len())));
+    for (i, w) in weights.iter().enumerate() {
+        let next = acc + (w * scale).min(1.0);
+        if next.floor() > acc.floor() {
+            kept.push(i);
+        }
+        acc = next;
+    }
+    kept
+}
+
+impl Default for ModelOptions {
+    fn default() -> Self {
+        Self {
+            window_days: 150,
+            max_rows: 2_000,
+            half_life_days: None,
+            event_weight: 1.0,
+            target_calendar: false,
+            disaster: DisasterTreatment::Abaikan,
+        }
+    }
+}
 
 /// Methods compared for every series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -109,7 +245,8 @@ impl EvalPoint {
         (self.h, self.fold, self.origin)
     }
 
-    fn ape(&self) -> f64 {
+    /// Absolute percentage error on the price.
+    pub fn ape(&self) -> f64 {
         let (p, a) = (self.pred_log.exp(), self.actual_log.exp());
         (p - a).abs() / a * 100.0
     }
@@ -328,7 +465,7 @@ fn to_log(values: &[f64]) -> Vec<f64> {
 }
 
 /// Refit the local models on `prices` (oldest first, ending at the origin).
-pub fn local_paths(prices: &[f64], exog: Option<&[Vec<f64>]>) -> LocalPaths {
+pub fn local_paths(prices: &[f64], exog: Option<&[Vec<f64>]>, future: Option<&[Vec<f64>]>) -> LocalPaths {
     let n = prices.len();
     let Some(&last) = prices.last() else {
         return LocalPaths::default();
@@ -359,7 +496,7 @@ pub fn local_paths(prices: &[f64], exog: Option<&[Vec<f64>]>) -> LocalPaths {
     }
     if n >= Candidate::Sarimax.min_observations() {
         out.sarimax = fit_sarimax(prices, exog).ok().map(|p| {
-            predict_sarimax(&p, MAX_HORIZON, None)
+            predict_sarimax(&p, MAX_HORIZON, future)
                 .into_iter()
                 .map(|q| q.1.max(1.0).ln())
                 .collect()
@@ -377,17 +514,12 @@ pub struct Design {
 
 impl Design {
     /// Keep columns observed in training that vary once gaps are filled with the training median.
-    fn from_rows(panel: &CommodityPanel, rows: &[(usize, usize)]) -> Self {
+    fn from_rows(rows: &[[f64; N_FEATURES]], opts: &ModelOptions) -> Self {
         let mut cols = Vec::new();
         let mut fill = Vec::new();
-        let columns = (0..N_FEATURES).map(|c| {
-            rows.iter()
-                .map(|&(s, t)| panel.features[s][t][c])
-                .filter(|v| v.is_finite())
-                .collect::<Vec<f64>>()
-        });
-        for (c, mut vals) in columns.enumerate() {
-            if vals.is_empty() {
+        for (c, name) in FEATURE_NAMES.iter().enumerate() {
+            let mut vals: Vec<f64> = rows.iter().map(|r| r[c]).filter(|v| v.is_finite()).collect();
+            if vals.is_empty() || !opts.allows(name) {
                 continue;
             }
             vals.sort_by(f64::total_cmp);
@@ -457,6 +589,12 @@ fn correlation(a: &[Option<f64>], b: &[Option<f64>]) -> f64 {
 }
 
 impl PooledFit {
+    /// What the models see of series `s` at origin `t`: the same row, columns and gap filling in training,
+    /// prediction and explanation.
+    pub fn input(&self, panel: &CommodityPanel, s: usize, t: usize) -> Vec<f64> {
+        self.design.row(&panel.row(s, t, self.h))
+    }
+
     /// SAR inputs of series `s` at day `t`: own lags, neighbours' lags, neighbour surplus and disruptions.
     pub fn sar_row(&self, panel: &CommodityPanel, s: usize, t: usize) -> SarRow {
         let f = &panel.features[s][t];
@@ -484,19 +622,11 @@ impl PooledFit {
     }
 
     pub fn gbdt_pred(&self, panel: &CommodityPanel, s: usize, t: usize) -> Option<f64> {
-        Some(
-            self.gbdt
-                .as_ref()?
-                .predict_one(&self.design.row(&panel.features[s][t])),
-        )
+        Some(self.gbdt.as_ref()?.predict_one(&self.input(panel, s, t)))
     }
 
     pub fn ridge_pred(&self, panel: &CommodityPanel, s: usize, t: usize) -> Option<f64> {
-        Some(
-            self.ridge
-                .as_ref()?
-                .predict_one(&self.design.row(&panel.features[s][t])),
-        )
+        Some(self.ridge.as_ref()?.predict_one(&self.input(panel, s, t)))
     }
 
     pub fn sar_pred(&self, panel: &CommodityPanel, s: usize, t: usize) -> Option<f64> {
@@ -505,9 +635,15 @@ impl PooledFit {
 }
 
 /// Fit the pooled models of horizon `h` on every series' rows whose target day is at most `train_end`.
-pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles: bool) -> Option<PooledFit> {
+pub fn fit_pooled(
+    panel: &CommodityPanel,
+    h: usize,
+    train_end: usize,
+    quantiles: bool,
+    opts: &ModelOptions,
+) -> Option<PooledFit> {
     let hi = train_end.checked_sub(h)?;
-    let lo = hi.saturating_sub(POOLED_WINDOW_DAYS).max(1);
+    let lo = hi.saturating_sub(opts.window_days).max(1);
     let mut rows = Vec::new();
     let mut targets = Vec::new();
     for s in 0..panel.regencies.len() {
@@ -518,8 +654,16 @@ pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles:
             }
         }
     }
-    let stride = rows.len().div_ceil(MAX_POOLED_ROWS).max(1);
-    if stride > 1 {
+    let stride = rows.len().div_ceil(opts.max_rows).max(1);
+    if opts.weighted() {
+        let weights: Vec<f64> = rows
+            .iter()
+            .map(|&(s, t)| opts.weight(panel, s, t, h, hi))
+            .collect();
+        let kept = weighted_positions(&weights, opts.max_rows);
+        rows = kept.iter().map(|&i| rows[i]).collect();
+        targets = kept.iter().map(|&i| targets[i]).collect();
+    } else if stride > 1 {
         rows = rows.into_iter().step_by(stride).collect();
         targets = targets.into_iter().step_by(stride).collect();
     }
@@ -536,11 +680,9 @@ pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles:
         .map(|a| returns.iter().map(|b| correlation(a, b)).collect())
         .collect();
 
-    let design = Design::from_rows(panel, &rows);
-    let x: Vec<Vec<f64>> = rows
-        .iter()
-        .map(|&(s, t)| design.row(&panel.features[s][t]))
-        .collect();
+    let full: Vec<[f64; N_FEATURES]> = rows.iter().map(|&(s, t)| panel.row(s, t, h)).collect();
+    let design = Design::from_rows(&full, opts);
+    let x: Vec<Vec<f64>> = full.iter().map(|f| design.row(f)).collect();
     let enough = rows.len() >= min_rows && !design.cols.is_empty();
     let boost = |q: f64| {
         enough
@@ -578,15 +720,38 @@ pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles:
     Some(fit)
 }
 
-/// Exogenous columns SARIMAX estimates against (rain anomaly, disruptions); `None` when they never vary.
-pub fn sarimax_exog(panel: &CommodityPanel, s: usize, from: usize, to: usize) -> Option<Vec<Vec<f64>>> {
+/// Calendar of `day` for SARIMAX, as known on `asof`.
+fn sarimax_calendar(panel: &CommodityPanel, s: usize, day: usize, asof: usize) -> [f64; 3] {
+    let (day, asof) = (panel.date(day), panel.date(asof));
+    let v = &panel.calendar[s];
+    let known = |x: f64| if x.is_finite() { x } else { 0.0 };
+    [
+        known(v.menjelang(day, asof)),
+        known(v.sesudah(day, asof)),
+        f64::from(v.ramadan(day, asof)),
+    ]
+}
+
+/// Exogenous columns SARIMAX estimates against (rain anomaly, disruptions and, with the option, the calendar);
+/// `None` when they never vary.
+pub fn sarimax_exog(
+    panel: &CommodityPanel,
+    s: usize,
+    from: usize,
+    to: usize,
+    calendar: bool,
+) -> Option<Vec<Vec<f64>>> {
     let rows: Vec<Vec<f64>> = (from..=to)
         .map(|t| {
             let f = &panel.features[s][t];
-            vec![
+            let mut row = vec![
                 feat(f, "cuaca_hujan_anomali"),
                 feat(f, "log_gangguan") + feat(f, "log_gangguan_tetangga"),
-            ]
+            ];
+            if calendar {
+                row.extend(sarimax_calendar(panel, s, t, t));
+            }
+            row
         })
         .collect();
     let first = rows.first()?.clone();
@@ -595,21 +760,39 @@ pub fn sarimax_exog(panel: &CommodityPanel, s: usize, from: usize, to: usize) ->
         .then_some(rows)
 }
 
+/// Future exogenous rows from origin `o` for [`predict_sarimax`]. The model is fitted on daily changes, so a row is
+/// the change of that day: known for the calendar, none for rain and disruptions.
+pub fn sarimax_future(panel: &CommodityPanel, s: usize, o: usize) -> Vec<Vec<f64>> {
+    let mut before = sarimax_calendar(panel, s, o, o);
+    (1..=MAX_HORIZON)
+        .map(|k| {
+            let now = sarimax_calendar(panel, s, o + k, o);
+            let mut row = vec![0.0, 0.0];
+            row.extend(now.iter().zip(&before).map(|(a, b)| a - b));
+            before = now;
+            row
+        })
+        .collect()
+}
+
 /// First panel day of a series.
 pub fn series_start(panel: &CommodityPanel, s: usize) -> Option<usize> {
     panel.log_price[s].iter().position(Option::is_some)
 }
 
 /// Local paths of series `s` refitted at origin `o`.
-pub fn local_paths_at(panel: &CommodityPanel, s: usize, o: usize) -> LocalPaths {
+pub fn local_paths_at(panel: &CommodityPanel, s: usize, o: usize, calendar: bool) -> LocalPaths {
     let Some(start) = series_start(panel, s).filter(|st| *st <= o) else {
         return LocalPaths::default();
     };
+    // A longer history is for the pooled models; a local model keeps the window it always had.
+    let start = start.max((o + 1).saturating_sub(LOCAL_WINDOW_DAYS));
     let prices: Vec<f64> = (start..=o)
         .filter_map(|t| panel.log_price[s][t].map(f64::exp))
         .collect();
-    let exog = sarimax_exog(panel, s, start, o).filter(|e| e.len() == prices.len());
-    local_paths(&prices, exog.as_deref())
+    let exog = sarimax_exog(panel, s, start, o, calendar).filter(|e| e.len() == prices.len());
+    let future = (calendar && exog.is_some()).then(|| sarimax_future(panel, s, o));
+    local_paths(&prices, exog.as_deref(), future.as_deref())
 }
 
 /// Backtest output of one commodity.
@@ -633,7 +816,12 @@ fn ensemble_weights(ridge: &[&EvalPoint], hw: &[&EvalPoint]) -> (f64, f64) {
 }
 
 /// Backtest every candidate on the publishable series `evaluate` of the commodity.
-pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -> Backtest {
+pub fn run_backtest(
+    panel: &CommodityPanel,
+    evaluate: &[usize],
+    anchor: usize,
+    opts: &ModelOptions,
+) -> Backtest {
     let blocks = fold_blocks(anchor);
     let mut bt = Backtest::default();
     let mut local_cache: BTreeMap<(usize, usize), LocalPaths> = BTreeMap::new();
@@ -641,7 +829,7 @@ pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -
         bt.points.entry(s).or_default().entry(c).or_default().push(p);
     };
     for block in &blocks {
-        let pooled = fit_pooled(panel, block.h, block.train_end, false);
+        let pooled = fit_pooled(panel, block.h, block.train_end, false, opts);
         for &s in evaluate {
             for &o in &block.origins {
                 let (Some(lp), Some(target)) = (panel.log_price[s][o], panel.target(s, o, block.h)) else {
@@ -656,7 +844,7 @@ pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -
                 };
                 let local = local_cache
                     .entry((s, o))
-                    .or_insert_with(|| local_paths_at(panel, s, o))
+                    .or_insert_with(|| local_paths_at(panel, s, o, opts.target_calendar))
                     .clone();
                 for c in [
                     Candidate::Naive,
@@ -724,10 +912,16 @@ pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -
 mod tests {
     use super::*;
     use chrono::{NaiveDate, TimeDelta};
+    use ml_domain::calendar::{CalendarEvent, CalendarSnapshot, DisasterPhase, DisasterStage};
+    use ml_features::calendar_index::CalendarIndex;
     use ml_features::panel::{PanelContext, SeriesInput, WeatherIndex, build_commodity_panel};
     use ml_features::region_graph::RegionGraph;
 
     fn panel_of(series: &[(&'static str, Vec<f64>)]) -> CommodityPanel {
+        panel_with(series, &CalendarSnapshot::default())
+    }
+
+    fn panel_with(series: &[(&'static str, Vec<f64>)], snapshot: &CalendarSnapshot) -> CommodityPanel {
         let start = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
         let graph = RegionGraph::new(&[], &[]);
         let weather = WeatherIndex::default();
@@ -739,6 +933,8 @@ mod tests {
             balances: &balances,
             macro_points: &macro_points,
             production_centres: &[],
+            calendar: &CalendarIndex::new(snapshot),
+            commodity_codes: &[],
         };
         let ages: Vec<Vec<f64>> = series.iter().map(|(_, v)| vec![0.0; v.len()]).collect();
         let gaps: Vec<Vec<Option<f64>>> = series.iter().map(|(_, v)| vec![None; v.len()]).collect();
@@ -772,6 +968,146 @@ mod tests {
             .collect()
     }
 
+    fn day(i: i64) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 6, 1).unwrap() + TimeDelta::days(i)
+    }
+
+    /// A big day on day 100 announced on day `known`, and an emergency on days 90-95 known on day 90.
+    fn snapshot(known: i64) -> CalendarSnapshot {
+        CalendarSnapshot {
+            events: vec![CalendarEvent {
+                seri: "IDULFITRI".into(),
+                nama: "Idulfitri".into(),
+                kategori: "LIBUR_NASIONAL".into(),
+                hari_libur: true,
+                mulai: day(100),
+                selesai: day(100),
+                diketahui: day(known),
+                kabupaten: vec![],
+                komoditas: vec![],
+            }],
+            phases: vec![DisasterPhase {
+                bencana: "BANJIR".into(),
+                bencana_mulai: day(90),
+                kabupaten: "1171".into(),
+                fase: DisasterStage::TanggapDarurat,
+                mulai: day(90),
+                selesai: Some(day(95)),
+                diketahui: day(90),
+            }],
+            ..CalendarSnapshot::default()
+        }
+    }
+
+    const WITH_CALENDAR: ModelOptions = ModelOptions {
+        window_days: 150,
+        max_rows: 2_000,
+        half_life_days: None,
+        event_weight: 1.0,
+        target_calendar: true,
+        disaster: DisasterTreatment::Fitur,
+    };
+
+    #[test]
+    fn a_row_only_holds_what_was_known_at_its_origin() {
+        let series = [("1171", weekly(130, 3))];
+        let at = |f: &[f64; N_FEATURES], n: &str| f[feature_index(n).unwrap()];
+        let panel = panel_with(&series, &snapshot(80));
+        // Scheduled holiday at t + h: visible once announced, not a day earlier.
+        assert_eq!(at(&panel.row(0, 86, 14), "kal_t_menjelang"), 1.0);
+        assert_eq!(at(&panel.row(0, 79, 21), "kal_t_menjelang"), 0.0);
+        // The disaster of day 90 is not in any row before it, although the target lies inside it.
+        for t in 60..90 {
+            assert_eq!(at(&panel.row(0, t, 7), "ben_fase"), 0.0, "hari {t}");
+        }
+        assert_eq!(at(&panel.row(0, 90, 7), "ben_fase"), 1.0);
+        // The same history without the later calendar entries gives the same rows.
+        let before = panel_with(
+            &series,
+            &CalendarSnapshot {
+                phases: vec![],
+                ..snapshot(80)
+            },
+        );
+        let bits = |r: [f64; N_FEATURES]| r.map(f64::to_bits);
+        assert_eq!(bits(panel.row(0, 89, 7)), bits(before.row(0, 89, 7)));
+    }
+
+    #[test]
+    fn training_and_prediction_read_the_same_columns() {
+        let panel = panel_with(
+            &[("1171", weekly(130, 3)), ("1106", weekly(130, 5))],
+            &snapshot(1),
+        );
+        let fit = fit_pooled(&panel, 7, 125, false, &WITH_CALENDAR).unwrap();
+        let used: Vec<&str> = fit.design.cols.iter().map(|&c| FEATURE_NAMES[c]).collect();
+        assert!(
+            used.contains(&"kal_t_menjelang") && used.contains(&"ben_fase"),
+            "{used:?}"
+        );
+        let input = fit.input(&panel, 0, 118);
+        let row = panel.row(0, 118, 7);
+        for (value, (&c, &fill)) in input.iter().zip(fit.design.cols.iter().zip(&fit.design.fill)) {
+            assert_eq!(
+                *value,
+                if row[c].is_finite() { row[c] } else { fill },
+                "{}",
+                FEATURE_NAMES[c]
+            );
+        }
+        // Switched off, the same calendar changes nothing.
+        let off = fit_pooled(&panel, 7, 125, false, &ModelOptions::default()).unwrap();
+        assert!(
+            off.design.cols.iter().all(|&c| {
+                !FEATURE_NAMES[c].starts_with("kal_t_") && !FEATURE_NAMES[c].starts_with("ben_")
+            })
+        );
+    }
+
+    #[test]
+    fn an_empty_calendar_still_trains() {
+        let panel = panel_of(&[("1171", weekly(160, 3))]);
+        let bt = run_backtest(&panel, &[0], 159, &WITH_CALENDAR);
+        assert!(
+            bt.points[&0].contains_key(&Candidate::Gbdt) && bt.points[&0].contains_key(&Candidate::Sarimax)
+        );
+    }
+
+    #[test]
+    fn heavy_rows_survive_thinning() {
+        let weights: Vec<f64> = (0..1_000)
+            .map(|i| if i % 100 == 0 { 50.0 } else { 1.0 })
+            .collect();
+        let kept = weighted_positions(&weights, 100);
+        assert!((95..=100).contains(&kept.len()), "{}", kept.len());
+        assert!(
+            (0..1_000).step_by(100).all(|i| kept.contains(&i)),
+            "semua baris berbobot besar tetap ada"
+        );
+        assert_eq!(kept, weighted_positions(&weights, 100), "deterministik");
+        assert_eq!(weighted_positions(&[1.0; 5], 10), [0, 1, 2, 3, 4]);
+        assert!(weighted_positions(&[], 10).is_empty());
+    }
+
+    #[test]
+    fn sarimax_gets_daily_changes_of_the_known_calendar() {
+        let panel = panel_with(&[("1171", weekly(130, 3))], &snapshot(1));
+        let future = sarimax_future(&panel, 0, 95);
+        // Rising by 1/14 a day up to day 100, then falling back.
+        assert!(
+            (future[0][2] - 1.0 / 14.0).abs() < 1e-9 && future[5][2] < 0.0,
+            "{future:?}"
+        );
+        assert!(future.iter().all(|r| r[0] == 0.0 && r[1] == 0.0));
+        let unknown = panel_with(&[("1171", weekly(130, 3))], &snapshot(99));
+        assert!(
+            sarimax_future(&unknown, 0, 95)
+                .iter()
+                .flatten()
+                .all(|v| *v == 0.0)
+        );
+    }
+
     #[test]
     fn folds_never_reach_past_the_anchor() {
         let blocks = fold_blocks(120);
@@ -787,7 +1123,7 @@ mod tests {
     #[test]
     fn weekly_pattern_makes_a_seasonal_model_the_champion() {
         let panel = panel_of(&[("1171", weekly(160, 3))]);
-        let bt = run_backtest(&panel, &[0], 159);
+        let bt = run_backtest(&panel, &[0], 159, &ModelOptions::default());
         let sel = select(&bt.points[&0]);
         assert!(
             matches!(
@@ -882,7 +1218,10 @@ mod tests {
             ("1171", changed.clone()),
             ("1108", changed.iter().map(|v| v + 0.1).collect()),
         ]);
-        let (pa, pb) = (run_backtest(&a, &[0], 159), run_backtest(&b, &[0], 159));
+        let (pa, pb) = (
+            run_backtest(&a, &[0], 159, &ModelOptions::default()),
+            run_backtest(&b, &[0], 159, &ModelOptions::default()),
+        );
         let mut compared = 0;
         for c in Candidate::ALL {
             let (xa, xb) = (pa.points[&0].get(&c), pb.points[&0].get(&c));

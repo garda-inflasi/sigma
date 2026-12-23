@@ -1390,6 +1390,7 @@ dependencies = [
  "http-core",
  "identity",
  "ingestion",
+ "kalender",
  "kernel",
  "kpi",
  "lapangan",
@@ -1832,6 +1833,17 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kalender"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "kernel",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -2714,6 +2726,7 @@ dependencies = [
  "harga",
  "ingestion",
  "intervensi",
+ "kalender",
  "kernel",
  "kpi",
  "master",

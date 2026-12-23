@@ -175,6 +175,10 @@ pub fn susun(jenis: Jenis, ambang: &Ambang, jendela_hari: i32, p: &Pengukuran) -
             if p.rincian["asal"] == "RESMI" {
                 pesan += &format!(" Dihitung dari harga resmi {} tanggal {}.", teks("sumber"), teks("tanggal"));
             }
+            // Context only: a rise before meugang is reported at the same level as any other.
+            if let Some(kalender) = p.rincian["kalender"].as_str() {
+                pesan += &format!(" Konteks: {kalender}.");
+            }
             (format!("Lonjakan harga {nama}"), pesan)
         }
         Jenis::KelangkaanStok => (
@@ -308,6 +312,11 @@ impl AksiAlert {
     }
 }
 
+/// How an alert names an event of Kalender Aceh that starts in `hari` days (0 or less: under way).
+pub fn konteks_kalender(nama: &str, hari: i64) -> String {
+    if hari <= 0 { format!("bertepatan dengan {nama}") } else { format!("menjelang {nama} ({hari} hari lagi)") }
+}
+
 /// Number in Indonesian notation, without its sign.
 fn angka(v: f64, desimal: usize) -> String {
     let s = format!("{:.*}", desimal, v.abs());
@@ -386,6 +395,17 @@ mod tests {
         assert_eq!(hujan(Some("Cabai Merah Keriting")), "Curah hujan tinggi, pasokan cabai merah keriting berisiko");
         assert_eq!(hujan(Some("Bawang Merah")), "Curah hujan tinggi, pasokan bawang merah berisiko");
         assert!(hujan(None).starts_with("Curah hujan tinggi di "));
+    }
+
+    #[test]
+    fn calendar_context_never_changes_the_level() {
+        let biasa = susun(Jenis::LonjakanHarga, &AMBANG, 7, &cabai(30.0)).unwrap();
+        let mut p = cabai(30.0);
+        p.rincian["kalender"] = json!(konteks_kalender("Meugang Ramadan", 5));
+        let meugang = susun(Jenis::LonjakanHarga, &AMBANG, 7, &p).unwrap();
+        assert!(meugang.pesan.ends_with(" Konteks: menjelang Meugang Ramadan (5 hari lagi)."), "{}", meugang.pesan);
+        assert_eq!((biasa.tingkat, biasa.skor_dampak), (meugang.tingkat, meugang.skor_dampak));
+        assert_eq!(konteks_kalender("Meugang Ramadan", 0), "bertepatan dengan Meugang Ramadan");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use http::{Method, StatusCode};
 use http_core::{ApiError, DataEnv, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
 use kernel::{
@@ -381,7 +381,29 @@ struct GangguanReq {
     radius_m: Option<i32>,
     keterangan: Option<String>,
     aktif: Option<bool>,
+    /// Real start; may lie in the past, never in the future.
+    mulai: Option<DateTime<Utc>>,
     perkiraan_selesai: Option<DateTime<Utc>>,
+    bencana_id: Option<Uuid>,
+}
+
+/// A start in the future, before 2000, or after the planned end is refused.
+fn periksa_mulai(
+    mulai: Option<DateTime<Utc>>,
+    selesai: Option<DateTime<Utc>>,
+    kini: DateTime<Utc>,
+) -> Result<(), KernelError> {
+    let Some(m) = mulai else { return Ok(()) };
+    if m > kini + chrono::Duration::minutes(5) {
+        return Err(KernelError::Validation("mulai tidak boleh di masa depan".into()));
+    }
+    if m.year() < 2000 {
+        return Err(KernelError::Validation("mulai paling awal tahun 2000".into()));
+    }
+    if selesai.is_some_and(|s| s < m) {
+        return Err(KernelError::Validation("perkiraan_selesai tidak boleh sebelum mulai".into()));
+    }
+    Ok(())
 }
 
 impl GangguanReq {
@@ -398,6 +420,7 @@ impl GangguanReq {
         if let Some(r) = self.radius_m {
             validate_bounded_int("radius_m", i64::from(r), 50, 10_000)?;
         }
+        periksa_mulai(self.mulai, self.perkiraan_selesai, Utc::now())?;
         Ok(GangguanUbah {
             judul: self.judul.as_deref().map(|j| normalize_single_line("judul gangguan", j, 1, 180)).transpose()?,
             jenis: pilih("jenis gangguan", &self.jenis, JENIS_GANGGUAN)?,
@@ -412,7 +435,9 @@ impl GangguanReq {
                 .map(|k| normalize_multiline("keterangan", k, 0, 1000, false))
                 .transpose()?,
             aktif: self.aktif,
+            mulai: self.mulai,
             perkiraan_selesai: self.perkiraan_selesai,
+            bencana_id: self.bencana_id,
         })
     }
 }
@@ -463,7 +488,9 @@ async fn create_gangguan(
         radius_m: g.radius_m.unwrap_or(350),
         keterangan: g.keterangan,
         aktif: g.aktif.unwrap_or(true),
+        mulai: g.mulai,
         perkiraan_selesai: g.perkiraan_selesai,
+        bencana_id: g.bencana_id,
     };
     let (id, kode) = ops.create_gangguan_tx(&input, uid, Some(&p)).await.map_err(map_err)?;
     lupakan_rute(&d).await;
@@ -875,6 +902,8 @@ mod tests {
     fn isian_gangguan_mengikuti_batas_tabel() {
         let sah = GangguanReq { jenis: Some("BANJIR".into()), radius_m: Some(10_000), ..Default::default() };
         assert_eq!(sah.periksa().unwrap().jenis.as_deref(), Some("BANJIR"));
+        let mundur = GangguanReq { mulai: Some(Utc::now() - chrono::Duration::days(390)), ..Default::default() };
+        assert!(mundur.periksa().unwrap().mulai.is_some());
         let kosongkan = GangguanReq { ruas_jalan: Some(" ".into()), keterangan: Some(String::new()), ..Default::default() };
         let u = kosongkan.periksa().unwrap();
         assert_eq!((u.ruas_jalan.as_deref(), u.keterangan.as_deref()), (Some(""), Some("")));
@@ -883,6 +912,12 @@ mod tests {
             GangguanReq { radius_m: Some(10_001), ..Default::default() },
             GangguanReq { tingkat: Some("SEDANG".into()), ..Default::default() },
             GangguanReq { lat: Some(5.0), ..Default::default() },
+            GangguanReq { mulai: Some(Utc::now() + chrono::Duration::days(1)), ..Default::default() },
+            GangguanReq {
+                mulai: Some(Utc::now()),
+                perkiraan_selesai: Some(Utc::now() - chrono::Duration::days(1)),
+                ..Default::default()
+            },
             GangguanReq { lat: Some(-6.2), lng: Some(106.8), ..Default::default() },
         ] {
             assert!(salah.periksa().is_err());

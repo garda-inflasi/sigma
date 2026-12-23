@@ -25,7 +25,20 @@ pub struct GangguanInput {
     pub radius_m: i32,
     pub keterangan: Option<String>,
     pub aktif: bool,
+    /// When it began; `None` is now. A past disruption may be recorded with its real start.
+    pub mulai: Option<DateTime<Utc>>,
     pub perkiraan_selesai: Option<DateTime<Utc>>,
+    /// `kalender_bencana` row that caused it.
+    pub bencana_id: Option<Uuid>,
+}
+
+/// A `bencana_id` that does not exist is the caller's mistake, not ours.
+pub(crate) fn map_gangguan(ctx: &str, e: sqlx::Error) -> KernelError {
+    let bencana = e.as_database_error().and_then(|d| d.constraint()) == Some("gangguan_jalan_bencana_id_fkey");
+    if bencana {
+        return KernelError::Validation("bencana_id tidak ditemukan di Kalender Aceh".into());
+    }
+    map_db(ctx, e)
 }
 
 #[derive(Debug, Clone)]
@@ -120,8 +133,8 @@ impl PgOps1116 {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO gangguan_jalan
                (kode, judul, jenis, tingkat, kabupaten_kode, ruas_jalan, lat, lng, radius_m, keterangan, aktif, mulai,
-                perkiraan_selesai)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12)
+                perkiraan_selesai, bencana_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($13, NOW()), $12, $14)
              RETURNING id",
         )
         .bind(&kode)
@@ -136,9 +149,11 @@ impl PgOps1116 {
         .bind(g.keterangan.as_deref().unwrap_or(""))
         .bind(g.aktif)
         .bind(g.perkiraan_selesai)
+        .bind(g.mulai)
+        .bind(g.bencana_id)
         .fetch_one(&mut *tx)
         .await
-        .map_err(|e| map_db("create_gangguan_insert", e))?;
+        .map_err(|e| map_gangguan("create_gangguan_insert", e))?;
         let event = AuditWriteEvent {
             aktor_id: Some(actor_id),
             aktor_nama: None,
@@ -152,7 +167,7 @@ impl PgOps1116 {
             user_agent: None,
             correlation_id: None,
             sebelum: None,
-            sesudah: Some(json!({ "judul": g.judul, "tingkat": g.tingkat })),
+            sesudah: Some(json!({ "judul": g.judul, "tingkat": g.tingkat, "mulai": g.mulai, "bencana_id": g.bencana_id })),
             metadata: None,
         }
         .with_principal(principal);

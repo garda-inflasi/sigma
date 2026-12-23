@@ -34,7 +34,6 @@ pub const LEVEL_RATIO_MIN: f64 = 0.6;
 pub const LEVEL_RATIO_MAX: f64 = 1.6;
 const MIN_OVERLAP_DAYS: usize = 5;
 pub const SOURCE_HISTORY_DAYS: i64 = 90;
-const HISTORY_DAYS: i64 = 400;
 const FIELD_SOURCE: &str = "LAPANGAN";
 
 /// Where the value of a grid day came from.
@@ -222,9 +221,10 @@ fn official_daily(rows: &[&SilverPriceRow]) -> (BTreeMap<NaiveDate, (f64, String
     (out, used, (*primary).to_string())
 }
 
-/// Build one fused daily series per commodity and regency, from rows dated up to `cycle_date`.
-pub fn build_fused_series(rows: &[SilverPriceRow], cycle_date: NaiveDate) -> FusedSet {
-    let earliest = cycle_date - TimeDelta::days(HISTORY_DAYS);
+/// Build one fused daily series per commodity and regency, from rows of the `history_days` days up to
+/// `cycle_date`.
+pub fn build_fused_series(rows: &[SilverPriceRow], cycle_date: NaiveDate, history_days: i64) -> FusedSet {
+    let earliest = cycle_date - TimeDelta::days(history_days);
     let mut grouped: BTreeMap<(&str, &str), Vec<&SilverPriceRow>> = BTreeMap::new();
     for r in rows
         .iter()
@@ -438,7 +438,7 @@ mod tests {
         // Field level 10% above official on every day: adjusted to the official level, so no jump.
         let mut rows: Vec<_> = (0..40).map(|i| row("PIHPS", i, 40_000.0, 1.0)).collect();
         rows.extend((0..45).map(|i| row("LAPANGAN", i, 44_000.0, 0.8)));
-        let set = build_fused_series(&rows, d(50));
+        let set = build_fused_series(&rows, d(50), 400);
         let f = &set.series[0];
         assert_eq!(f.sumber_harga(), "FUSI");
         assert!((f.level_ratio.unwrap() - 1.1).abs() < 1e-12);
@@ -463,7 +463,7 @@ mod tests {
     fn weighted_geometric_mean_on_shared_days_follows_field_moves() {
         let mut rows: Vec<_> = (0..30).map(|i| row("PIHPS", i, 10_000.0, 1.0)).collect();
         rows.extend((0..30).map(|i| row("LAPANGAN", i, if i == 20 { 11_000.0 } else { 10_000.0 }, 1.0)));
-        let f = &build_fused_series(&rows, d(30)).series[0];
+        let f = &build_fused_series(&rows, d(30), 400).series[0];
         let wf = FIELD_TRUST;
         let expected = ((10_000.0_f64).ln() + wf * (11_000.0_f64).ln()) / (1.0 + wf);
         assert!((f.series.log_prices[20] - expected).abs() < 1e-12);
@@ -489,7 +489,7 @@ mod tests {
         // Field quoted per ons (0.1 kg) against official per kg: ratio 0.1.
         let mut rows: Vec<_> = (0..40).map(|i| row("PIHPS", i, 40_000.0, 1.0)).collect();
         rows.extend((0..40).map(|i| row("LAPANGAN", i, 4_000.0, 1.0)));
-        let set = build_fused_series(&rows, d(40));
+        let set = build_fused_series(&rows, d(40), 400);
         let f = &set.series[0];
         assert!(f.field_excluded);
         assert_eq!(set.field_excluded, 1);
@@ -503,25 +503,25 @@ mod tests {
         assert_eq!(f.seri_sumber()["lapangan"].as_array().map(Vec::len), Some(40));
         // Out-of-bounds prices never enter.
         let bad: Vec<_> = (0..40).map(|i| row("PIHPS", i, 50.0, 1.0)).collect();
-        assert!(build_fused_series(&bad, d(40)).series.is_empty());
+        assert!(build_fused_series(&bad, d(40), 400).series.is_empty());
     }
 
     #[test]
     fn single_origin_series_still_work() {
         let field: Vec<_> = (0..30).map(|i| row("LAPANGAN", i, 20_000.0, 1.0)).collect();
-        let f = &build_fused_series(&field, d(30)).series[0];
+        let f = &build_fused_series(&field, d(30), 400).series[0];
         assert_eq!(f.sumber_harga(), "ENTRI");
         assert_eq!(f.proportions(), (0.0, 1.0));
         let official: Vec<_> = (0..30)
             .filter(|i| i % 7 < 5)
             .map(|i| row("PIHPS", i, 20_000.0, 1.0))
             .collect();
-        let f = &build_fused_series(&official, d(40)).series[0];
+        let f = &build_fused_series(&official, d(40), 400).series[0];
         assert_eq!(f.sumber_harga(), "RESMI");
         assert_eq!(f.cutoff, d(29));
         assert_eq!(f.series.ages.last(), Some(&0.0));
         let short: Vec<_> = (0..5).map(|i| row("PIHPS", i, 20_000.0, 1.0)).collect();
-        assert_eq!(build_fused_series(&short, d(40)).too_short, 1);
+        assert_eq!(build_fused_series(&short, d(40), 400).too_short, 1);
     }
 
     #[test]
@@ -531,7 +531,7 @@ mod tests {
             .map(|i| row("PIHPS", i, 10_000.0, 1.0))
             .collect();
         rows.extend((0..30).map(|i| row("SP2KP", i, 12_000.0, 1.0)));
-        let f = &build_fused_series(&rows, d(30)).series[0];
+        let f = &build_fused_series(&rows, d(30), 400).series[0];
         assert_eq!(f.primary_source, "SP2KP", "most days wins");
         // PIHPS (29 days) fills nothing because SP2KP has every day; the level stays SP2KP's.
         assert!(

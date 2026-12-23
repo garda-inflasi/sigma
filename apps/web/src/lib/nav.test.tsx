@@ -45,6 +45,7 @@ describe("activeNav", () => {
         "Validasi harga",
         "Sumber data & API",
         "Katalog indikator",
+        "Kalender Aceh",
         "Impor data resmi",
         "Pipeline & Crawler",
         "Master data",
@@ -91,6 +92,18 @@ describe("item nav Katalog indikator", () => {
     assert.ok(canAccessRoute("MANAJER_DATA", "/data/indikator"));
     assert.equal(canAccessRoute("MANAJER_KEBIJAKAN", "/data/indikator"), false);
     assert.equal(canAccessRoute("OPS_MAHASISWA", "/data/indikator"), false);
+  });
+});
+
+describe("item nav Kalender Aceh", () => {
+  it("ada di grup Data dan rutenya dijaga kalender.lihat", () => {
+    const item = NAV_FLAT.find((i) => i.href === "/data/kalender");
+    assert.equal(item?.label, "Kalender Aceh");
+    assert.equal(item?.perm, "kalender.lihat");
+    assert.deepEqual(remahRoti("/data/kalender"), ["Data", "Kalender Aceh"]);
+    assert.ok(canAccessRoute("MANAJER_DATA", "/data/kalender"));
+    assert.ok(canAccessRoute("STRATEGIS_BPS", "/data/kalender"));
+    assert.equal(canAccessRoute("OPS_MAHASISWA", "/data/kalender"), false);
   });
 });
 

@@ -13,9 +13,6 @@ use ml_domain::context::{
 };
 use sqlx::{PgPool, Row};
 
-/// Days of disruption and balance history read for training features.
-const CONTEXT_HISTORY_DAYS: i64 = 400;
-
 async fn edges(pool: &PgPool) -> Result<Vec<RegionEdge>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
@@ -40,7 +37,7 @@ async fn edges(pool: &PgPool) -> Result<Vec<RegionEdge>, sqlx::Error> {
         .collect()
 }
 
-async fn disruptions(pool: &PgPool, today: NaiveDate) -> Result<Vec<RoadDisruption>, sqlx::Error> {
+async fn disruptions(pool: &PgPool, since: NaiveDate) -> Result<Vec<RoadDisruption>, sqlx::Error> {
     // An active disruption is in force until it is closed; a closed one ended at its planned end or when closed.
     let rows = sqlx::query(
         r#"
@@ -55,7 +52,7 @@ async fn disruptions(pool: &PgPool, today: NaiveDate) -> Result<Vec<RoadDisrupti
           AND (aktif OR diperbarui_pada >= $1::date)
         "#,
     )
-    .bind(today - TimeDelta::days(CONTEXT_HISTORY_DAYS))
+    .bind(since)
     .fetch_all(pool)
     .await?;
     let mut out = Vec::with_capacity(rows.len());
@@ -78,7 +75,11 @@ async fn disruptions(pool: &PgPool, today: NaiveDate) -> Result<Vec<RoadDisrupti
     Ok(out)
 }
 
-async fn balances(pool: &PgPool, today: NaiveDate) -> Result<Vec<RegionBalance>, sqlx::Error> {
+async fn balances(
+    pool: &PgPool,
+    since: NaiveDate,
+    today: NaiveDate,
+) -> Result<Vec<RegionBalance>, sqlx::Error> {
     let rows = sqlx::query(
         r#"
         SELECT komoditas_kode, kabupaten_kode, periode, surplus_defisit_ton::float8 AS ton,
@@ -88,7 +89,7 @@ async fn balances(pool: &PgPool, today: NaiveDate) -> Result<Vec<RegionBalance>,
         ORDER BY komoditas_kode, kabupaten_kode, periode
         "#,
     )
-    .bind(today - TimeDelta::days(CONTEXT_HISTORY_DAYS))
+    .bind(since)
     .bind(today)
     .fetch_all(pool)
     .await?;
@@ -133,18 +134,19 @@ async fn cold_stock(pool: &PgPool) -> Result<Vec<ColdStock>, sqlx::Error> {
 }
 
 /// Read the regional context; each part that cannot be read is left empty and reported.
-pub async fn load_region_context(pool: &PgPool, today: NaiveDate) -> RegionContext {
+pub async fn load_region_context(pool: &PgPool, today: NaiveDate, history_days: i64) -> RegionContext {
+    let since = today - TimeDelta::days(history_days);
     let mut ctx = RegionContext::default();
     let mut warnings = Vec::new();
     match edges(pool).await {
         Ok(v) => ctx.edges = v,
         Err(e) => warnings.push(note("ketetanggaan", e)),
     }
-    match disruptions(pool, today).await {
+    match disruptions(pool, since).await {
         Ok(v) => ctx.disruptions = v,
         Err(e) => warnings.push(note("gangguan_jalan", e)),
     }
-    match balances(pool, today).await {
+    match balances(pool, since, today).await {
         Ok(v) => ctx.balances = v,
         Err(e) => warnings.push(note("neraca_wilayah", e)),
     }

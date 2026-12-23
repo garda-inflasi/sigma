@@ -156,6 +156,46 @@ Indeks semua koleksi hasil: `(cycle_id)`, `(cycle_timestamp)`, dan kunci bisnis 
 
 **Bobot input lapangan:** `DIPUBLIKASI` 1,0, `DIVALIDASI` 0,8, `DIAJUKAN` 0,3. Entri ditolak tidak pernah dipakai.
 
+### 4.1 Kalender Aceh dan data latih
+
+Hari besar, tradisi, libur, dan bencana dibaca dari tabel `kalender_*` di PostgreSQL, sekali per siklus (`ml_data::calendar::load_calendar`). Tidak ada lagi tanggal yang ditulis di kode.
+
+- **Yang dipakai:** hanya peristiwa berstatus `DISETUJUI`. DRAF hanya dibaca oleh `ml evaluasi`, untuk bencana.
+- **Tanpa kebocoran:** setiap fitur ditanyakan "per tanggal t" dan hanya melihat baris dengan `diketahui_pada <= t`. Libur yang sudah diumumkan boleh dipakai untuk target t+h. Bencana, perpanjangan, dan fase baru tidak terlihat sebelum diputuskan.
+- **Kalender tidak terbaca:** siklus tetap jalan dengan salinan terakhir di proses itu, atau tanpa fitur hari besar bila belum ada salinan. Peringatannya tercatat.
+- **Jejak:** `ml_training_cycles.kalender_versi`, `kalender_hash`, dan `model_metrics.kalender` (`sumber`, `peringatan`, `komponen`, `akurasi.peristiwa`, `akurasi.biasa`). Tab "Dampak ke model" di `/data/kalender` membacanya.
+- **Pembaruan:** perubahan kalender dipakai siklus berikutnya. Siklus yang diulang pada jam yang sama memakai `cycle_id` yang sama dan menimpa barisnya, termasuk versi kalendernya.
+
+Pengaruhnya pada pelatihan saat ini: fitur titik asal (`kal_*`: hari ke Idulfitri, Ramadan, Natal, tahun baru) dan bobot tiga kali untuk baris latih yang targetnya dalam 7 hari dari 1 Ramadan, Idulfitri, atau Iduladha.
+
+| Variabel                | Bawaan  | Arti                                                                                   |
+| ----------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `ML_HISTORY_DAYS`       | 1100    | Hari riwayat yang dibaca siklus. Satu-satunya pengaturan panjang riwayat               |
+| `ML_JENDELA_LATIH_HARI` | 900     | Umur tertua baris latih model gabungan                                                 |
+| `ML_PARUH_UMUR_HARI`    | 180     | Umur saat bobot baris tinggal setengah; 0 mematikan                                    |
+| `ML_BARIS_LATIH_MAKS`   | 3000    | Baris latih per komoditas dan horizon; dipilih menurut bobot                           |
+| `ML_BOBOT_PERISTIWA`    | 3       | Bobot baris di sekitar hari besar                                                      |
+| `ML_KALENDER_TARGET`    | false   | Fitur kalender hari target (`kal_t_*`) dan masukan masa depan SARIMAX                  |
+| `ML_BENCANA_PERLAKUAN`  | ABAIKAN | `FITUR` (fase bencana sebagai fitur `ben_*`) atau `BOBOT_RENDAH` (hari tanggap darurat)|
+
+**Hasil evaluasi 2026-12-23** (`ml evaluasi`, 247 deret, titik asal 2024-12-01 s.d. 2026-12-22, mencakup Ramadan–Idulfitri 2025 dan 2026; tiap titik asal hanya memakai data sebelum itu):
+
+| Varian                                 | MAPE semua | MAPE hari besar | Cakupan 80% | Deret mengalahkan baseline (semua/hari besar) | Keputusan    |
+| -------------------------------------- | ---------: | --------------: | ----------: | --------------------------------------------: | ------------ |
+| (a) sebelumnya                         |     5,651% |          5,409% |       79,8% |                                        9 / 11 | diganti      |
+| (b) riwayat panjang + bobot            | **5,537%** |      **5,108%** |       80,0% |                                       20 / 33 | **menyala**  |
+| (c) = b + kalender hari target         |     5,553% |          5,123% |       80,0% |                                       18 / 31 | mati         |
+| (d) = c + fase bencana sebagai fitur   |     5,578% |          5,140% |       79,9% |                                       16 / 37 | mati         |
+| (d) = c + bobot rendah tanggap darurat |     5,558% |          5,131% |       80,0% |                                       17 / 32 | mati         |
+| b + bobot rendah tanggap darurat       |     5,537% |          5,112% |       80,0% |                                       21 / 33 | mati         |
+| b + fase bencana sebagai fitur         |     5,558% |          5,133% |       79,9% |                                       20 / 31 | mati         |
+| a + kalender hari target saja          |     5,641% |          5,357% |       79,8% |                                       12 / 17 | kalah dari b |
+| Baseline terpilih                      |     5,393% |          4,989% |       80,7% |                                             – | pembanding   |
+
+Aturan menyalakan komponen: MAPE hari besar membaik **dan** MAPE semua hari tidak memburuk lebih dari 0,1 poin. Sistem masih kalah tipis dari baseline; sebabnya di [kritik-dan-prioritas.md](kritik-dan-prioritas.md).
+
+Keputusan dan angkanya memakai titik asal yang sama, jadi selisih kecil antarvarian (di bawah kira-kira 0,03 poin) belum meyakinkan. Pada titik asal sejak 2026-01-20 saja, (b) tetap lebih baik daripada (a): 4,417% banding 4,480% untuk semua hari, 4,808% banding 4,942% untuk hari besar.
+
 ## 5. API
 
 `apps/api` membaca kedua database dengan modul `internal/ml` (klien `pkg/platform/mongodb`). API tidak pernah menulis ke Mongo (dijaga tes). Semua waktu kejadian RFC3339 UTC; tanggal bisnis (`periode`, `tanggal` kurva, `last_available_date`, `tanggal_terakhir`) berbentuk `YYYY-MM-DD`.

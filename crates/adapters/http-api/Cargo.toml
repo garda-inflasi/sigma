@@ -18,6 +18,7 @@ futures-core = "0.3"
 geoip = { path = "../geoip" }
 ews = { path = "../../contexts/ews" }
 harga = { path = "../../contexts/harga" }
+kalender = { path = "../../contexts/kalender" }
 master = { path = "../../contexts/master" }
 http.workspace = true
 http-core = { path = "../http-core" }

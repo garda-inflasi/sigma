@@ -12,7 +12,7 @@ use chrono::{NaiveDate, TimeDelta};
 use ml_domain::constants::{MAX_LABEL_STALE_DAYS, WEATHER_AVAILABILITY_LAG_DAYS};
 use ml_domain::enums::FactorGroup;
 
-use crate::calendar_features::build_calendar_features;
+use crate::calendar_index::{CalendarIndex, CalendarView, TARGET_FEATURES};
 use crate::macro_features::{
     IHK_MAKANAN_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, PORSI_SUBSIDI_BANSOS, RUANG_FISKAL,
     SERAPAN_BELANJA, TPT, asof_release, indicator_points,
@@ -20,9 +20,10 @@ use crate::macro_features::{
 use crate::region_graph::RegionGraph;
 use crate::weather_features::WeatherObs;
 
-pub const N_FEATURES: usize = 31;
+pub const N_FEATURES: usize = 41;
 
-/// Feature names; the prefix names the evidence group (see [`feature_group`]).
+/// Feature names; the prefix names the evidence group (see [`feature_group`]). `kal_t_*` describe the target day and
+/// are only filled by [`CommodityPanel::row`].
 pub const FEATURE_NAMES: [&str; N_FEATURES] = [
     "tren_r1",
     "tren_r7",
@@ -55,6 +56,16 @@ pub const FEATURE_NAMES: [&str; N_FEATURES] = [
     "makro_serapan_belanja",
     "makro_ruang_fiskal",
     "makro_porsi_subsidi_bansos",
+    "ben_fase",
+    "ben_hari",
+    "ben_tetangga",
+    "kal_t_menjelang",
+    "kal_t_sesudah",
+    "kal_t_beda_menjelang",
+    "kal_t_ramadan",
+    "kal_t_meugang",
+    "kal_t_maulid",
+    "kal_t_libur",
 ];
 
 /// Macro features and the indicator (`MacroPoint::indicator`) each one reads, per regency with the province as
@@ -77,7 +88,7 @@ pub fn feature_index(name: &str) -> Option<usize> {
 /// Evidence group of a feature.
 pub fn feature_group(name: &str) -> FactorGroup {
     match name.split('_').next() {
-        Some("kal") => FactorGroup::Calendar,
+        Some("kal" | "ben") => FactorGroup::Calendar,
         Some("cuaca") => FactorGroup::Weather,
         Some("log") => FactorGroup::Logistics,
         Some("tet") => FactorGroup::Neighbours,
@@ -187,6 +198,10 @@ pub struct PanelContext<'a> {
     pub macro_points: &'a BTreeMap<String, Vec<MacroPoint>>,
     /// Production centres whose rain matters for horticulture.
     pub production_centres: &'a [&'a str],
+    /// Kalender Aceh; an empty index leaves the event features missing.
+    pub calendar: &'a CalendarIndex,
+    /// Every code the commodity is known under, for events that name commodities.
+    pub commodity_codes: &'a [&'a str],
 }
 
 /// Features of every series and day on a shared calendar.
@@ -201,6 +216,10 @@ pub struct CommodityPanel {
     pub features: Vec<Vec<[f64; N_FEATURES]>>,
     /// Price-carrying neighbours and their weights, per series and day.
     pub neighbours: Vec<Vec<Vec<(usize, f64)>>>,
+    /// Calendar of the commodity per regency.
+    pub calendar: Vec<CalendarView>,
+    /// Days of an emergency response per series, as known on the last day of the panel.
+    pub emergency: Vec<Vec<bool>>,
 }
 
 impl CommodityPanel {
@@ -211,6 +230,16 @@ impl CommodityPanel {
 
     pub fn date(&self, t: usize) -> NaiveDate {
         self.start + TimeDelta::days(t as i64)
+    }
+
+    /// Features of a forecast made on `t` for `t + h`: those of `t` and the calendar of the target day as known on `t`.
+    pub fn row(&self, s: usize, t: usize, h: usize) -> [f64; N_FEATURES] {
+        let mut f = self.features[s][t];
+        let origin = self.date(t);
+        let target = self.calendar[s].target(origin, origin + TimeDelta::days(h as i64));
+        let first = N_FEATURES - TARGET_FEATURES.len();
+        f[first..].copy_from_slice(&target);
+        f
     }
 
     /// Observed log return from `t` to `t + h`, only when `t + h` holds a fresh genuine observation.
@@ -250,7 +279,19 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
         ((end - start).num_days() + 1) as usize
     };
     let dates: Vec<NaiveDate> = (0..n_days).map(|t| start + TimeDelta::days(t as i64)).collect();
-    let calendar = build_calendar_features(&dates);
+    let calendar: Vec<CalendarView> = series
+        .iter()
+        .map(|s| ctx.calendar.view(s.regency, ctx.commodity_codes))
+        .collect();
+    let emergency: Vec<Vec<bool>> = series
+        .iter()
+        .map(|s| {
+            dates
+                .iter()
+                .map(|&d| ctx.calendar.emergency(s.regency, d, end))
+                .collect()
+        })
+        .collect();
 
     let place = |s: &SeriesInput<'_>, vals: &[f64]| -> Vec<Option<f64>> {
         let offset = (s.start - start).num_days() as usize;
@@ -345,13 +386,15 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
                 set(&mut f, "tren_vol14", Some(var.sqrt()));
             }
             set(&mut f, "tren_umur", age[s][t]);
-            if let Some(c) = calendar.get(t) {
-                set(&mut f, "kal_hari_minggu", Some(c.kal_hari_minggu));
-                set(&mut f, "kal_hari_ke_idulfitri", Some(c.kal_hari_ke_idulfitri));
-                set(&mut f, "kal_is_ramadan", Some(c.kal_is_ramadan));
-                set(&mut f, "kal_hari_ke_natal", Some(c.kal_hari_ke_natal));
-                set(&mut f, "kal_hari_ke_tahun_baru", Some(c.kal_hari_ke_tahun_baru));
-            }
+            let c = calendar[s].origin(d);
+            set(&mut f, "kal_hari_minggu", Some(c.hari_minggu));
+            set(&mut f, "kal_hari_ke_idulfitri", Some(c.hari_ke_idulfitri));
+            set(&mut f, "kal_is_ramadan", Some(c.is_ramadan));
+            set(&mut f, "kal_hari_ke_natal", Some(c.hari_ke_natal));
+            set(&mut f, "kal_hari_ke_tahun_baru", Some(c.hari_ke_tahun_baru));
+            let own = ctx.calendar.disaster(kab, d, d);
+            set(&mut f, "ben_fase", Some(own.map_or(0.0, |x| x.fase.weight())));
+            set(&mut f, "ben_hari", own.map(|x| x.hari));
             set(&mut f, "cuaca_hujan_7", ctx.weather.rain_7(kab, d));
             set(&mut f, "cuaca_hujan_anomali", ctx.weather.rain_anomaly(kab, d));
             set(&mut f, "cuaca_suhu_7", ctx.weather.temp_7(kab, d));
@@ -371,6 +414,13 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
                         .map(|(k, w)| w * ctx.graph.disruption_index(k, d))
                         .sum(),
                 ),
+            );
+
+            let affected = |k: &str| ctx.calendar.disaster(k, d, d).map_or(0.0, |x| x.fase.weight());
+            set(
+                &mut f,
+                "ben_tetangga",
+                Some(around.iter().map(|(k, w)| w * affected(k)).sum()),
             );
 
             // Neighbours with a price on `t` and a week before.
@@ -432,6 +482,8 @@ pub fn build_commodity_panel(series: &[SeriesInput<'_>], ctx: &PanelContext<'_>)
         age,
         features,
         neighbours,
+        calendar,
+        emergency,
     }
 }
 
@@ -479,6 +531,8 @@ mod tests {
             balances: &balances,
             macro_points: &macro_points,
             production_centres: &["1106"],
+            calendar: &CalendarIndex::default(),
+            commodity_codes: &[],
         };
 
         let a: Vec<f64> = (0..60).map(|i| (10_000.0 + 10.0 * i as f64).ln()).collect();
@@ -564,6 +618,8 @@ mod tests {
             balances: &balances,
             macro_points: &macro_points,
             production_centres: &[],
+            calendar: &CalendarIndex::default(),
+            commodity_codes: &[],
         };
         let prices: Vec<f64> = (0..60).map(|i| (10_000.0 + i as f64).ln()).collect();
         let zeros = vec![0.0; 60];

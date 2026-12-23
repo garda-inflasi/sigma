@@ -16,7 +16,7 @@ fn rust_permissions_match_contracts_permissions_json_exactly() {
         .iter()
         .map(|v| v.as_str().unwrap().to_string())
         .collect();
-    assert_eq!(perms.len(), 36);
+    assert_eq!(perms.len(), 39);
     assert!(verify_catalog(&perms).is_ok());
 }
 

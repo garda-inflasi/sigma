@@ -18,6 +18,7 @@ members = [
     "crates/testkit",
     "crates/contexts/identity",
     "crates/contexts/backoffice",
+    "crates/contexts/kalender",
     "crates/contexts/master",
     "crates/contexts/ingestion",
     "crates/contexts/harga",

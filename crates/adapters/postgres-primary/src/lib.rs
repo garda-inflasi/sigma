@@ -18,6 +18,7 @@ pub mod iam_master_ops;
 pub mod impor_data_ops;
 pub mod indikator_ops;
 pub mod intervensi_ops;
+pub mod kalender_ops;
 pub mod kpi_ops;
 pub mod lapangan_ops;
 pub mod master_ops;
@@ -57,6 +58,10 @@ pub use ews_ops::{
     AturanUpdate, EwsFilter, HasilAksiEws, HasilAturan, HasilEvaluasi, HasilKirim, MAKS_PERCOBAAN_NOTIFIKASI, PesanEws,
 };
 pub use harga_ops::{CreateHargaInput, HargaFilter, HasilBulkHarga, HasilKirimHarga, MAKS_LIMIT_HARGA};
+pub use kalender_ops::{
+    AKSI_IMPOR_KALENDER, FaseBaru, FaseUbah, ImporKalender, PgKalenderOps, Pelaku as PelakuKalender, Perpanjangan,
+    SaringKalender, hari_ini_wib,
+};
 pub use intervensi_ops::{AksiKartu, KartuBaru, Pelaku};
 pub use master_ops::{LokasiFilter, PedagangFilter, PerubahanFilter, UsulanBaru};
 pub use ops_05_10::{PgOps0510, redact_config_json};

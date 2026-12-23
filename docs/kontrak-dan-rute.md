@@ -78,6 +78,101 @@ penanda fakta. Narasi yang memuat angka sendiri ditolak, lalu brief memakai temp
 `ANTHROPIC_API_KEY`, brief selalu memakai templat. Brief yang sudah diajukan atau disetujui tidak bisa ditimpa, dan
 penyusun tidak bisa menyetujui brief-nya sendiri.
 
+## Kalender Aceh
+
+Semua jawaban memakai amplop `{ code, data }`; galat `{ code, message, detail }`. Tanggal `YYYY-MM-DD`, waktu RFC 3339.
+Izin: `kalender.lihat` untuk semua GET, `kalender.kelola` untuk menyusun dan mengajukan, `kalender.setujui` untuk memutuskan.
+
+| Rute                                              | Izin    | Isi                                                                                   |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `GET /v1/kalender`                                | lihat   | Daftar `Peristiwa`; kueri di bawah; total di header `X-Total-Count`                   |
+| `POST /v1/kalender`                               | kelola  | Buat DRAF → `201 Peristiwa`                                                           |
+| `GET /v1/kalender/{id}`                           | lihat   | `PeristiwaDetail`                                                                     |
+| `PATCH /v1/kalender/{id}`                         | kelola  | Isian sebagian + `versi` → `Peristiwa`. DISETUJUI tidak ditimpa: jawabannya **revisi** DRAF baru |
+| `DELETE /v1/kalender/{id}?versi=&alasan=`         | kelola  | `{ id, hasil: "DIHAPUS" \| "DIARSIPKAN" }`; yang pernah disetujui atau berasal dari referensi diarsipkan (alasan wajib) |
+| `GET /v1/kalender/{id}/riwayat`                   | lihat   | `[{ waktu, aksi, aktor_nama, aktor_peran, sebelum, sesudah, alasan }]`, terbaru dulu  |
+| `POST /v1/kalender/{id}/ajukan`                   | kelola  | `{ versi }` → `Peristiwa`                                                             |
+| `POST /v1/kalender/{id}/setujui`                  | setujui | `{ versi, alasan? }` → `Peristiwa`; pengaju tidak boleh (403)                         |
+| `POST /v1/kalender/{id}/tolak`                    | setujui | `{ versi, alasan }` → `Peristiwa`                                                     |
+| `GET /v1/kalender/regulasi`                       | lihat   | `Regulasi[]` (`q`, `jenis`, `tahun`)                                                  |
+| `POST /v1/kalender/regulasi`                      | kelola  | → `201 Regulasi`                                                                      |
+| `PATCH`, `DELETE /v1/kalender/regulasi/{id}`      | kelola  | PATCH dengan `versi`; DELETE 409 bila masih dirujuk                                   |
+| `GET /v1/kalender/bencana`                        | lihat   | `[Peristiwa & { fase: Fase[], gangguan_jalan: Gangguan[] }]`                          |
+| `POST /v1/kalender/{id}/fase`                     | kelola  | `{ kabupaten: ["1106"], fase, mulai, selesai?, diketahui_pada, regulasi_id?, catatan? }` → `201 Fase[]` |
+| `PATCH /v1/kalender/fase/{id}`                    | kelola  | `{ versi, selesai?, regulasi_id?, catatan? }` (menutup atau melengkapi) → `Fase`      |
+| `DELETE /v1/kalender/fase/{id}?versi=`            | kelola  | `{ id, hasil: "DIHAPUS" }`; hanya bila bencananya belum pernah disetujui              |
+| `POST /v1/kalender/fase/{id}/perpanjang`          | kelola  | `{ selesai, diketahui_pada, regulasi_id?, catatan? }` → `201 Fase` (baris baru)       |
+| `POST /v1/kalender/salin-tahun`                   | kelola  | `{ dari_tahun, pratinjau }` → `{ tahun, pratinjau, dibuat: PeristiwaRingkas[], dilewati: [{ kode, nama, alasan }] }` |
+| `POST /v1/kalender/impor`                         | kelola  | `{ nama_berkas, baris: [{…}], pratinjau }` → `{ jumlah_baris, valid, galat: [{ baris, kolom, pesan }], pratinjau: PeristiwaRingkas[], ditambah }`; `Idempotency-Key` wajib bila `pratinjau: false` |
+| `GET /v1/kalender/ekspor`                         | lihat   | CSV, kueri sama dengan daftar                                                         |
+| `GET /v1/kalender/kelengkapan?tahun=`             | lihat   | `Kelengkapan`                                                                         |
+| `GET /v1/kalender/dampak?seri=&komoditas=`        | lihat   | `Dampak`                                                                              |
+
+Kueri daftar: `tahun`, `dari`, `sampai` (peristiwa yang beririsan), `kategori` dan `status` (dipisah koma; tanpa `status`
+= semua kecuali DIARSIPKAN), `kabupaten` (termasuk peristiwa sewilayah provinsi), `regulasi_id`, `q`, `page`, `limit`
+(bawaan 100, maks 500). Urut `tanggal_mulai`.
+
+```ts
+type Kategori = "LIBUR_NASIONAL" | "CUTI_BERSAMA" | "LIBUR_DAERAH" | "KEAGAMAAN" | "TRADISI" | "PERINGATAN" | "EVENT" | "PANEN" | "BENCANA";
+type StatusKalender = "DRAF" | "DIAJUKAN" | "DISETUJUI" | "DITOLAK" | "DIARSIPKAN";
+interface Peristiwa {
+  id: string; kode: string; seri_kode: string; nama: string; deskripsi: string; kategori: Kategori;
+  hari_libur: boolean; tanggal_mulai: string; tanggal_selesai: string | null; tanggal_hijriah: string | null;
+  kepastian: "PERKIRAAN" | "DITETAPKAN"; diketahui_pada: string; cakupan: "PROVINSI" | "KABUPATEN";
+  kabupaten: { kode: string; nama: string }[]; komoditas: { kode: string; nama: string }[];
+  regulasi: { id: string; jenis: string; nomor: string; tahun: number; tentang: string; url_sumber: string | null; status: string } | null;
+  url_sumber: string | null; catatan: string; status: StatusKalender; versi: number;
+  asal: "MANUAL" | "REFERENSI" | "SALIN_TAHUN" | "IMPOR"; menggantikan_id: string | null; revisi_terbuka_id: string | null;
+  diajukan_oleh: { id: string; nama: string } | null; diajukan_pada: string | null;
+  diputuskan_oleh: { id: string; nama: string } | null; diputuskan_pada: string | null; alasan: string | null;
+  dibuat_pada: string; diperbarui_pada: string;
+  bencana: { jenis: string; keparahan: "RINGAN" | "SEDANG" | "BERAT" | "SANGAT_BERAT"; dampak_pasokan: string; sumber_data: string } | null;
+}
+interface PeristiwaDetail extends Peristiwa {
+  sebelumnya: Peristiwa | null; // baris yang digantikan revisi ini
+  fase: Fase[]; gangguan_jalan: Gangguan[];
+  siklus_ml: { jumlah: number; terakhir: { cycle_id: string; pada: string } | null };
+}
+interface Fase {
+  id: string; bencana_id: string; kabupaten: { kode: string; nama: string };
+  fase: "SIAGA" | "TANGGAP_DARURAT" | "TRANSISI_PEMULIHAN" | "REHAB_REKON" | "SELESAI";
+  mulai: string; selesai: string | null; diketahui_pada: string; regulasi: Peristiwa["regulasi"];
+  perpanjangan_dari: string | null; catatan: string; versi: number;
+}
+interface Gangguan { id: string; kode: string; judul: string; jenis: string; tingkat: string; kabupaten_kode: string | null; aktif: boolean; mulai: string; perkiraan_selesai: string | null }
+interface Regulasi {
+  id: string; jenis: "SKB_MENTERI" | "QANUN" | "PERGUB" | "KEPGUB" | "SE_GUBERNUR" | "PERBUP_PERWAL" | "KEPBUP_KEPWAL" | "LAINNYA";
+  nomor: string; tahun: number; tentang: string; tanggal_penetapan: string | null; tanggal_berlaku: string | null;
+  url_sumber: string | null; status: "BERLAKU" | "DIUBAH" | "DICABUT"; pengganti_id: string | null; catatan: string;
+  versi: number; jumlah_peristiwa: number;
+}
+interface PeristiwaRingkas { kode: string; seri_kode: string; nama: string; kategori: Kategori; tanggal_mulai: string; tanggal_selesai: string | null; kepastian: string; hari_libur: boolean }
+interface Kelengkapan {
+  tahun: number; perlu_perhatian: boolean; // true mulai Oktober tahun sebelumnya bila belum lengkap
+  belum_ada: { seri_kode: string; nama: string }[];
+  perkiraan: PeristiwaRingkas[]; tanpa_dasar_hukum: PeristiwaRingkas[]; belum_disetujui: PeristiwaRingkas[];
+  jumlah: { disetujui: number; libur_nasional: number; cuti_bersama: number };
+}
+interface Dampak {
+  versi: number;
+  siklus_terakhir: { cycle_id: string; pada: string; kalender_versi: number | null; kalender_hash: string | null; sumber: string | null; peringatan: string | null; komponen: Record<string, unknown> | null } | null;
+  akurasi: { peristiwa: { mape: number; n: number } | null; biasa: { mape: number; n: number } | null } | null;
+  seri: { seri_kode: string; nama: string; jumlah_kejadian: number }[]; // kejadian lampau yang punya data harga
+  pergerakan: { seri_kode: string; komoditas_kode: string; komoditas_nama: string; jumlah_kejadian: number; cukup: boolean; // >= 3 kejadian
+    titik: { hari: number; perubahan_pct: number }[] }[]; // hari -14..14 terhadap harga rata-rata provinsi pada H-14
+}
+```
+
+Isian `POST`/`PATCH` peristiwa: `seri_kode`, `nama`, `deskripsi?`, `kategori`, `hari_libur`, `tanggal_mulai`, `tanggal_selesai`,
+`tanggal_hijriah?`, `kepastian`, `diketahui_pada`, `cakupan`, `kabupaten?` (kode), `komoditas?` (kode), `regulasi_id?`,
+`url_sumber?`, `catatan?`, `bencana?` (`jenis`, `keparahan`, `dampak_pasokan?`, `sumber_data?`). `null` mengosongkan kolom.
+Kolom impor sama, dengan `kabupaten`/`komoditas` dipisah `;` dan regulasi sebagai `regulasi_jenis`, `regulasi_nomor`,
+`regulasi_tahun`.
+
+Kode galat khusus: `KALENDER_VERSI_BASI` (409, muat ulang), `KALENDER_DUPLIKAT` (409), `KALENDER_FASE_TUMPANG_TINDIH`
+(409), `KALENDER_DIRUJUK` (409), `KALENDER_STATUS` (409, aksi tidak berlaku pada status ini), `KALENDER_PENGAJU` (403,
+pengaju memutuskan usulannya sendiri), `KALENDER_REGULASI_WAJIB` (400).
+
 ## Rute multimoda
 
 `GET /v1/spasial/jarak` mengembalikan `rute_utama`, dan bila ruasnya terganggu juga `rute_terdampak` serta

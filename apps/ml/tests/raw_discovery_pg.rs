@@ -57,7 +57,7 @@ async fn only_fresh_non_synthetic_runs_are_listed_newest_first_pg() {
     }
     let today = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
     let ids: Vec<String> =
-        list_fresh_runs(&pool, &[SOURCE], today).await.unwrap().into_iter().map(|r| r.run_id).collect();
+        list_fresh_runs(&pool, &[SOURCE], today, 400).await.unwrap().into_iter().map(|r| r.run_id).collect();
     clear().await.unwrap();
     assert_eq!(ids, ["uji-temuan-baru", "uji-temuan-lama"]);
 }

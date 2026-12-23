@@ -86,6 +86,7 @@ pub struct MlConfig {
     pub mlflow_experiment: String,
     pub n_jobs: usize,
     pub max_train_rows: usize,
+    /// Days of prices, weather and regional context a cycle reads.
     pub history_days: u32,
     pub selection_interval_hours: u32,
     pub lease_seconds: u64,
@@ -152,7 +153,7 @@ impl MlConfig {
 
         let n_jobs = parse_usize(env, "ML_N_JOBS", 4, 1)?;
         let max_train_rows = parse_usize(env, "ML_MAX_TRAIN_ROWS", 150_000, 100)?;
-        let history_days = parse_u32(env, "ML_HISTORY_DAYS", 1_100, 30)?;
+        let history_days = parse_u32(env, "ML_HISTORY_DAYS", 400, 30)?;
         let selection_interval_hours = parse_u32(env, "ML_INTERVAL_SELEKSI_JAM", 24, 1)?;
         let lease_seconds = parse_u64(env, "ML_LEASE_SECONDS", 300, 30)?;
         let schedule_offset_minutes = parse_u32(env, "ML_SCHEDULE_OFFSET_MINUTES", 5, 0)?;

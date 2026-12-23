@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use clap::{Parser, Subcommand};
 use ml::config::MlConfig;
 use ml::ops::{ReadinessState, run_healthcheck, serve_ops};
-use ml::{control, inference, telemetry, worker};
+use ml::{control, evaluasi, inference, telemetry, worker};
 use tokio::sync::oneshot;
 
 #[derive(Debug, Parser)]
@@ -49,6 +49,15 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Bandingkan varian model sepanjang riwayat, termasuk jendela hari besar (hanya membaca).
+    Evaluasi {
+        /// Hari riwayat yang dibaca.
+        #[arg(long, default_value_t = 1100)]
+        riwayat_hari: i64,
+        /// Titik asal pertama yang dinilai.
+        #[arg(long, default_value = "2024-12-01")]
+        mulai: chrono::NaiveDate,
+    },
     /// Periksa `/readyz` pada ops port lokal (untuk Docker/K8s HEALTHCHECK).
     Healthcheck {
         /// Alamat ops port target (bawaan dari `ML_OPS_ADDR` atau `127.0.0.1:9093`).
@@ -78,6 +87,17 @@ async fn main() {
         return;
     }
 
+    if let Command::Evaluasi { riwayat_hari, mulai } = cmd {
+        match evaluasi::run(&cfg, evaluasi::EvalArgs { history_days: riwayat_hari, mulai }).await {
+            Ok(hasil) => println!("{}", serde_json::to_string_pretty(&hasil).unwrap_or_default()),
+            Err(err) => {
+                eprintln!("evaluasi gagal: {err}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     if let Command::CleanupSynthetic { dry_run, apply } = cmd {
         let do_apply = apply;
         let _ = dry_run;
@@ -100,7 +120,7 @@ async fn main() {
         Command::Inference => ("inference", false),
         Command::Control => ("control", false),
         Command::Worker { .. } => ("worker", false),
-        Command::Healthcheck { .. } | Command::CleanupSynthetic { .. } => unreachable!(),
+        Command::Healthcheck { .. } | Command::CleanupSynthetic { .. } | Command::Evaluasi { .. } => unreachable!(),
     };
 
     let readiness = ReadinessState::new(mode, require_infra);
@@ -140,7 +160,7 @@ async fn main() {
                 .await
             }
         }
-        Command::Healthcheck { .. } | Command::CleanupSynthetic { .. } => unreachable!(),
+        Command::Healthcheck { .. } | Command::CleanupSynthetic { .. } | Command::Evaluasi { .. } => unreachable!(),
     };
 
     readiness.shutting_down.store(true, Ordering::Release);

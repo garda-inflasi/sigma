@@ -20,8 +20,8 @@ use ml_post::tree_shap::booster_shap;
 use serde_json::{Value, json};
 
 use crate::backtest::{
-    Backtest, Candidate, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, PooledFit, Scores, Selection,
-    fit_pooled, local_paths_at, run_backtest, select,
+    Backtest, Candidate, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, ModelOptions, PooledFit, Scores,
+    Selection, fit_pooled, local_paths_at, run_backtest, select,
 };
 use crate::cards::{
     CardInput, HORTICULTURE_CENTRES, NeighbourFact, XAI_HORIZON_DAYS, build_cards, is_horticulture,
@@ -45,6 +45,7 @@ pub struct PipelineInput<'a> {
     pub cycle_date: NaiveDate,
     pub cycle_id: &'a str,
     pub trained_at: DateTime<Utc>,
+    pub options: ModelOptions,
 }
 
 /// One published forecast.
@@ -280,15 +281,14 @@ fn moran_entry(panel: &CommodityPanel, graph: &RegionGraph, anchor: usize, sar: 
     })
 }
 
-fn run_commodity(
+/// Panel of one commodity over the given series of `input.fused`.
+pub(crate) fn commodity_panel(
     input: &PipelineInput<'_>,
     graph: &RegionGraph,
     kode: &str,
     members: &[usize],
-    out: &mut PipelineOutput,
-) {
-    let shown = display_code(kode);
-    let codes = [kode, shown];
+) -> CommodityPanel {
+    let codes = [kode, display_code(kode)];
     let mut balances: BTreeMap<String, Vec<(NaiveDate, f64)>> = BTreeMap::new();
     for b in input
         .context
@@ -328,7 +328,20 @@ fn run_commodity(
             field_share: &f.field_share,
         })
         .collect();
-    let panel = build_commodity_panel(&inputs, &ctx);
+    build_commodity_panel(&inputs, &ctx)
+}
+
+fn run_commodity(
+    input: &PipelineInput<'_>,
+    graph: &RegionGraph,
+    kode: &str,
+    members: &[usize],
+    out: &mut PipelineOutput,
+) {
+    let shown = display_code(kode);
+    let codes = [kode, shown];
+    let series: Vec<&FusedSeries> = members.iter().map(|&i| &input.fused[i]).collect();
+    let panel = commodity_panel(input, graph, kode, members);
 
     // Series whose last real observation is too old still feed the pooled models and the neighbours.
     let fresh_from = input.cycle_date - TimeDelta::days(MAX_CUTOFF_AGE_DAYS);
@@ -346,10 +359,10 @@ fn run_commodity(
     else {
         return;
     };
-    let bt: Backtest = run_backtest(&panel, &publishable, anchor);
+    let bt: Backtest = run_backtest(&panel, &publishable, anchor, &input.options);
     let fits: BTreeMap<usize, PooledFit> = HORIZONS
         .iter()
-        .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true)?)))
+        .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true, &input.options)?)))
         .collect();
     let mut spatial = moran_entry(&panel, graph, anchor, fits.get(&XAI_HORIZON_DAYS));
     spatial["komoditas_siklus"] = json!(kode);
@@ -665,7 +678,7 @@ mod tests {
     #[test]
     fn pipeline_publishes_fresh_series_with_contract_fields() {
         let cycle = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-        let fused = build_fused_series(&rows(cycle), cycle);
+        let fused = build_fused_series(&rows(cycle), cycle, 400);
         let edge = |a: &str, b: &str| RegionEdge {
             asal: a.into(),
             tujuan: b.into(),
@@ -694,6 +707,7 @@ mod tests {
             cycle_date: cycle,
             cycle_id: "C20261221T10Z",
             trained_at: Utc::now(),
+            options: ModelOptions::default(),
         };
         let out = run_pipeline(&input);
         assert_eq!(out.rejected.get("DATA_BASI"), Some(&1));

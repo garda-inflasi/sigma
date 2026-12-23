@@ -4,6 +4,7 @@ pub mod backtest;
 pub mod cards;
 pub mod config;
 pub mod control;
+pub mod evaluasi;
 pub mod fusion;
 pub mod inference;
 pub mod macro_ihk;

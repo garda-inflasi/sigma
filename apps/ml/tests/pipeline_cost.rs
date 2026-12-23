@@ -104,7 +104,7 @@ fn forecasting_step_cost_on_a_realistic_cycle() {
     };
 
     let started = Instant::now();
-    let fused = build_fused_series(&rows, cycle);
+    let fused = build_fused_series(&rows, cycle, 400);
     let fusion_ms = started.elapsed().as_millis();
     let weather = WeatherIndex::new(&weather_obs);
     let macro_points = BTreeMap::new();
@@ -117,6 +117,7 @@ fn forecasting_step_cost_on_a_realistic_cycle() {
         cycle_date: cycle,
         cycle_id: "C20261222T10Z",
         trained_at: Utc::now(),
+        options: ml::backtest::ModelOptions::default(),
     });
     let pipeline_ms = started.elapsed().as_millis();
     eprintln!(

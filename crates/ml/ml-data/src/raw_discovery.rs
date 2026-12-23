@@ -22,7 +22,6 @@ pub const WEATHER_SOURCES: &[&str] = &["OPEN_METEO"];
 /// Each run of these sources stores a full snapshot, so only the newest one is needed.
 const SNAPSHOT_SOURCES: &[&str] = &["LAPANGAN"];
 
-const HISTORY_DAYS: i64 = 400;
 /// A run holds only the rows that were new to it, so a year of daily runs is needed to rebuild a year of prices.
 const MAX_RUNS_PER_DATASET: usize = 600;
 /// Averages of provinces and distances to a ceiling price: official figures, but no regency prices to train on. The
@@ -65,7 +64,7 @@ pub struct RawBatch {
     pub rejected: Vec<String>,
 }
 
-/// List `FRESH` runs with new rows about the last [`HISTORY_DAYS`] days, newest first, without synthetic shadow data.
+/// List `FRESH` runs with new rows about the last `history_days` days, newest first, without synthetic shadow data.
 ///
 /// What counts is the newest day a run has data for, not when it ran: a backfill of recent months is history the
 /// cycle needs, one of years ago is not. The limit is per dataset, so a large backfill never hides another dataset.
@@ -73,6 +72,7 @@ pub async fn list_fresh_runs(
     pool: &PgPool,
     sources: &[&str],
     today: NaiveDate,
+    history_days: i64,
 ) -> Result<Vec<RawRun>, DomainError> {
     let sources: Vec<String> = sources.iter().map(|s| (*s).to_string()).collect();
     let rows = sqlx::query(
@@ -96,7 +96,7 @@ pub async fn list_fresh_runs(
         "#,
     )
     .bind(&sources)
-    .bind(today - TimeDelta::days(HISTORY_DAYS))
+    .bind(today - TimeDelta::days(history_days))
     .bind(SHADOW_CRAWLER)
     .bind(SHADOW_MARKER)
     .bind(MAX_RUNS_PER_DATASET as i64)

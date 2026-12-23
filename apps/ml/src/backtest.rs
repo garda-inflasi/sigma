@@ -31,10 +31,6 @@ use ml_models::spatial::{SarNeighbour, SarRow, SpatialSarModel};
 pub const HORIZONS: [usize; 3] = [7, 14, 30];
 pub const MAX_HORIZON: usize = 30;
 pub const ORIGINS_PER_FOLD: usize = 7;
-/// Days of history a pooled model trains on.
-const POOLED_WINDOW_DAYS: usize = 150;
-/// Pooled training rows beyond this are thinned by a fixed stride (daily rows are strongly autocorrelated).
-const MAX_POOLED_ROWS: usize = 2_000;
 const RIDGE_LAMBDA: f64 = 0.1;
 const SAR_KAPPA: f64 = 1.0;
 const SAR_LAMBDA: f64 = 0.1;
@@ -48,6 +44,24 @@ pub const BOOSTER: BoosterParams = BoosterParams {
     min_samples_leaf: 15,
     n_bins: 32,
 };
+
+/// How the pooled models are trained.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelOptions {
+    /// Days of history a pooled model trains on.
+    pub window_days: usize,
+    /// Rows beyond this are thinned by a fixed stride (daily rows are strongly autocorrelated).
+    pub max_rows: usize,
+}
+
+impl Default for ModelOptions {
+    fn default() -> Self {
+        Self {
+            window_days: 150,
+            max_rows: 2_000,
+        }
+    }
+}
 
 /// Methods compared for every series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -505,9 +519,15 @@ impl PooledFit {
 }
 
 /// Fit the pooled models of horizon `h` on every series' rows whose target day is at most `train_end`.
-pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles: bool) -> Option<PooledFit> {
+pub fn fit_pooled(
+    panel: &CommodityPanel,
+    h: usize,
+    train_end: usize,
+    quantiles: bool,
+    opts: &ModelOptions,
+) -> Option<PooledFit> {
     let hi = train_end.checked_sub(h)?;
-    let lo = hi.saturating_sub(POOLED_WINDOW_DAYS).max(1);
+    let lo = hi.saturating_sub(opts.window_days).max(1);
     let mut rows = Vec::new();
     let mut targets = Vec::new();
     for s in 0..panel.regencies.len() {
@@ -518,7 +538,7 @@ pub fn fit_pooled(panel: &CommodityPanel, h: usize, train_end: usize, quantiles:
             }
         }
     }
-    let stride = rows.len().div_ceil(MAX_POOLED_ROWS).max(1);
+    let stride = rows.len().div_ceil(opts.max_rows).max(1);
     if stride > 1 {
         rows = rows.into_iter().step_by(stride).collect();
         targets = targets.into_iter().step_by(stride).collect();
@@ -633,7 +653,12 @@ fn ensemble_weights(ridge: &[&EvalPoint], hw: &[&EvalPoint]) -> (f64, f64) {
 }
 
 /// Backtest every candidate on the publishable series `evaluate` of the commodity.
-pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -> Backtest {
+pub fn run_backtest(
+    panel: &CommodityPanel,
+    evaluate: &[usize],
+    anchor: usize,
+    opts: &ModelOptions,
+) -> Backtest {
     let blocks = fold_blocks(anchor);
     let mut bt = Backtest::default();
     let mut local_cache: BTreeMap<(usize, usize), LocalPaths> = BTreeMap::new();
@@ -641,7 +666,7 @@ pub fn run_backtest(panel: &CommodityPanel, evaluate: &[usize], anchor: usize) -
         bt.points.entry(s).or_default().entry(c).or_default().push(p);
     };
     for block in &blocks {
-        let pooled = fit_pooled(panel, block.h, block.train_end, false);
+        let pooled = fit_pooled(panel, block.h, block.train_end, false, opts);
         for &s in evaluate {
             for &o in &block.origins {
                 let (Some(lp), Some(target)) = (panel.log_price[s][o], panel.target(s, o, block.h)) else {
@@ -787,7 +812,7 @@ mod tests {
     #[test]
     fn weekly_pattern_makes_a_seasonal_model_the_champion() {
         let panel = panel_of(&[("1171", weekly(160, 3))]);
-        let bt = run_backtest(&panel, &[0], 159);
+        let bt = run_backtest(&panel, &[0], 159, &ModelOptions::default());
         let sel = select(&bt.points[&0]);
         assert!(
             matches!(
@@ -882,7 +907,10 @@ mod tests {
             ("1171", changed.clone()),
             ("1108", changed.iter().map(|v| v + 0.1).collect()),
         ]);
-        let (pa, pb) = (run_backtest(&a, &[0], 159), run_backtest(&b, &[0], 159));
+        let (pa, pb) = (
+            run_backtest(&a, &[0], 159, &ModelOptions::default()),
+            run_backtest(&b, &[0], 159, &ModelOptions::default()),
+        );
         let mut compared = 0;
         for c in Candidate::ALL {
             let (xa, xb) = (pa.points[&0].get(&c), pb.points[&0].get(&c));

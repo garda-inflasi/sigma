@@ -45,7 +45,6 @@ import { exportCsv } from "@/lib/csv";
 import { formatAngka, formatPersen, formatRupiah } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import {
-  META_PREDIKSI,
   META_STATUS,
   type StatusWilayah,
   type TitikPeta,
@@ -53,9 +52,7 @@ import {
 import type { GarisUkurPeta } from "@/lib/peta/garis-rute";
 import {
   asalPrediksi,
-  horizonPrediksi,
-  lapisanBawaan,
-  markerPrediksi,
+  HORIZON_BAWAAN,
   type LapisanPeta,
 } from "@/lib/peta/prediksi";
 import {
@@ -64,16 +61,12 @@ import {
   useGangguanJalan,
   useGeometriWilayah,
   useKandidatColdStorage,
-  useMarkerWilayah,
   useMasterPasar,
   useRuteDistribusi,
   useTitikDesa,
 } from "@/lib/query/hooks";
-import {
-  useLampiranMl,
-  useMlAktif,
-  useSiklusMlTerpilih,
-} from "@/lib/query/ml-hooks";
+import { useSiklusMlTerpilih } from "@/lib/query/ml-hooks";
+import { usePetaWilayah } from "@/lib/query/peta-wilayah";
 import { cn } from "@/lib/utils";
 
 const TAB = [
@@ -100,7 +93,6 @@ const KETERANGAN_PREDIKSI: Record<StatusWilayah, string> = {
   surplus: "Turun lebih dari 6%",
   tanpa_data: "Model belum menerbitkan",
 };
-const HORIZON_BAWAAN = 7;
 const TONE_STATUS = {
   defisit: "defisit",
   waspada: "waspada",
@@ -114,39 +106,29 @@ export function PetaPage() {
   const [tab, setTab] = useTabHalaman(TAB, "peta");
   const [pilih, setPilih] = useState(params.get("wilayah") ?? undefined);
   const [saringStatus, setSaringStatus] = useState<StatusWilayah>();
-  const { data: markerNeraca, isLoading, error: galatMarker, refetch: muatMarker } = useMarkerWilayah();
   const [cycleId] = useSiklusMlTerpilih();
-  const lampiran = useLampiranMl("/v1/spasial/wilayah", {
-    cycleId,
-    enabled: useMlAktif(),
-  });
-  const wilayahMl = useMemo(
-    () => (lampiran.data?.wilayah?.tersedia ? lampiran.data.wilayah.items : []),
-    [lampiran.data],
-  );
-  const daftarHorizon = useMemo(() => horizonPrediksi(wilayahMl), [wilayahMl]);
   const [pilihanLapisan, setPilihanLapisan] = useState<LapisanPeta>();
   const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
-  const horizon = daftarHorizon.includes(pilihanHorizon)
-    ? pilihanHorizon
-    : (daftarHorizon[0] ?? HORIZON_BAWAAN);
-  const lapisan =
-    pilihanLapisan ?? lapisanBawaan(markerNeraca, daftarHorizon.length > 0);
-  const prediksiTampil = lapisan === "prediksi";
-  const metaStatus = prediksiTampil ? META_PREDIKSI : META_STATUS;
-  const markers = useMemo(
-    () =>
-      prediksiTampil && markerNeraca
-        ? markerPrediksi(markerNeraca, wilayahMl, horizon)
-        : markerNeraca,
-    [prediksiTampil, markerNeraca, wilayahMl, horizon],
-  );
+  const {
+    kueri: { isLoading, error: galatMarker, refetch: muatMarker },
+    markers,
+    markerNeraca,
+    metaStatus,
+    lapisan,
+    prediksiTampil,
+    horizon,
+    daftarHorizon,
+    wilayahMl,
+    memuat: petaMemuat,
+  } = usePetaWilayah({
+    cycleId,
+    lapisan: pilihanLapisan,
+    horizon: pilihanHorizon,
+  });
   const asal = useMemo(
     () => asalPrediksi(wilayahMl, horizon),
     [wilayahMl, horizon],
   );
-  // Peta menunggu lampiran ML supaya tidak berkedip dari "belum ada data" ke prediksi.
-  const petaMemuat = isLoading || (lampiran.isLoading && !pilihanLapisan);
   const { data: geometri } = useGeometriWilayah(ZOOM_GEOMETRI);
   const { data: rute, isLoading: ruteMemuat, error: galatRute, refetch: muatRute } = useRuteDistribusi();
   const { data: kandidat } = useKandidatColdStorage();

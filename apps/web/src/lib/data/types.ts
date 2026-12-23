@@ -627,11 +627,51 @@ export interface RingkasanEksekutif {
   dampakAgregat?: DampakAgregat | null;
   /** Ringkasan aliran redistribusi surplus → defisit. */
   pemerataanRingkas?: PemerataanRingkas | null;
+  /** Angka terbit BPS dan DJPK, ditampilkan selama neraca atau ruang fiskal resmi kosong. */
+  perkiraan?: PerkiraanEksekutif;
+}
+
+/** Produksi beras dibanding konsumsi rumah tangga; bukan neraca resmi. */
+export interface PerkiraanBeras {
+  tahun: number;
+  produksiGkgTon: number;
+  produksiBerasTon: number;
+  konsumsiKgPerKapitaMinggu: number;
+  penduduk: number;
+  tahunPenduduk: number;
+  konsumsiRumahTanggaTon: number;
+  /** Produksi dibagi konsumsi rumah tangga. */
+  rasio: number;
+  faktorBeras: number;
+}
+
+export interface ApbdRingkas {
+  tahun: number;
+  ruangFiskalPct: number | null;
+  serapanBelanjaPct: number | null;
+  /** Bulan pertama angka serapan ini muncul; DJPK mengulang laporan terakhir sampai ada yang baru. */
+  serapanSejak: string | null;
+  perKabupaten: {
+    kode: string;
+    nama: string;
+    ruangFiskalPct: number | null;
+    serapanBelanjaPct: number | null;
+  }[];
+}
+
+export interface PerkiraanEksekutif {
+  beras: PerkiraanBeras | null;
+  apbd: ApbdRingkas | null;
 }
 
 // ── Pemerataan inflasi antardaerah (analisis tetangga) ───────────────
 
-export type StatusNeracaDaerah = "SURPLUS" | "SEIMBANG" | "DEFISIT";
+/** `TANPA_DATA`: neraca pasokan belum diisi, jadi statusnya tidak diketahui (bukan "seimbang"). */
+export type StatusNeracaDaerah =
+  | "SURPLUS"
+  | "SEIMBANG"
+  | "DEFISIT"
+  | "TANPA_DATA";
 /** Peran spasial kab/kota menurut Moran's I lokal dan neraca. */
 export type KategoriSpasial =
   "EPICENTER" | "TERDAMPAK_RAMBATAN" | "PENYANGGA_SURPLUS" | "NETRAL";

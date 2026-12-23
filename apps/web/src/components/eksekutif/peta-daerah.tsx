@@ -13,19 +13,25 @@ import {
 } from "react";
 import { CountUp } from "@/components/motion/count-up";
 import { Segmented } from "@/components/garda/segmented";
+import type { PrediksiWilayahMl } from "@/lib/api/ml";
 import type { AliranPemerataan, DaerahEksekutif } from "@/lib/data/types";
 import { formatAngka } from "@/lib/format";
 import { heatCell } from "@/lib/motion/presets";
-import { URL_GEOJSON_ACEH } from "@/lib/peta/aceh";
+import {
+  META_PREDIKSI,
+  URL_GEOJSON_ACEH,
+  type StatusWilayah,
+} from "@/lib/peta/aceh";
 import {
   META_NERACA,
   SKALA_INFLASI,
   SKALA_RISIKO,
   formatPersenBertanda,
-  formatTonNeraca,
-  tekananTinggi,
+    tekananTinggi,
+  teksNeraca,
   warnaDaerah,
   type ModeWarna,
+  type PrediksiDaerah,
 } from "@/lib/peta/pemerataan";
 import {
   proyeksiKeSvg,
@@ -64,8 +70,29 @@ export function useGeometriSvgAceh() {
   });
 }
 
-const labelDaerah = (d: DaerahEksekutif) =>
-  `${d.nama}: inflasi m-t-m ${formatPersenBertanda(d.inflasiMtmPct)}, ${formatTonNeraca(d.surplusDefisitTon)}, skor risiko ${formatAngka(d.skorRisiko)}`;
+/** Perubahan harga terbesar yang diprediksi, mis. "+23,1% cabai merah keriting". */
+function teksPrediksi(p: PrediksiWilayahMl | undefined): string {
+  if (!p) return "belum ada prediksi";
+  return p.komoditas
+    ? `${formatPersenBertanda(p.perubahanPct, 1)} ${p.komoditas.toLowerCase()}`
+    : "harga diperkirakan tetap";
+}
+
+const labelDaerah = (d: DaerahEksekutif, prediksi?: PrediksiDaerah) =>
+  `${d.nama}: ${prediksi ? `prediksi ${teksPrediksi(prediksi.get(d.kode))}, ` : ""}inflasi m-t-m ${formatPersenBertanda(d.inflasiMtmPct)}, ${teksNeraca(d)}, skor risiko ${formatAngka(d.skorRisiko)}`;
+
+const LABEL_MODE: Record<ModeWarna, string> = {
+  prediksi: "Prediksi harga",
+  inflasi: "Inflasi m-t-m",
+  risiko: "Skor risiko",
+};
+const STATUS_PREDIKSI: StatusWilayah[] = [
+  "surplus",
+  "normal",
+  "waspada",
+  "defisit",
+  "tanpa_data",
+];
 
 function tekanTombol(e: KeyboardEvent, aksi: () => void) {
   if (e.key === "Enter" || e.key === " ") {
@@ -84,6 +111,10 @@ export function PetaDaerah({
   pilih,
   onPilih,
   aliran = [],
+  prediksi,
+  horizon,
+  daftarHorizon = [],
+  onHorizon,
   className,
 }: {
   daerah: DaerahEksekutif[];
@@ -91,11 +122,22 @@ export function PetaDaerah({
   onPilih: (kode: string) => void;
   /** Aliran yang digambar: hanya yang menyentuh daerah terpilih. */
   aliran?: AliranPemerataan[];
+  /** Prediksi model untuk `horizon`; kosong bila siklus ini tidak menerbitkannya. */
+  prediksi?: PrediksiDaerah;
+  horizon?: number;
+  daftarHorizon?: number[];
+  onHorizon?: (h: number) => void;
   className?: string;
 }) {
   const kurangiGerak = useReducedMotionConfig() ?? false;
   const geo = useGeometriSvgAceh();
-  const [mode, setMode] = useState<ModeWarna>("inflasi");
+  const adaNeraca = daerah.some((d) => d.statusNeraca !== "TANPA_DATA");
+  const [pilihanMode, setMode] = useState<ModeWarna>();
+  // Tanpa neraca, yang paling informatif adalah hasil model: kebanyakan kab/kota tidak punya inflasi resmi.
+  const mode: ModeWarna =
+    pilihanMode === "prediksi" && !prediksi
+      ? "inflasi"
+      : (pilihanMode ?? (prediksi && !adaNeraca ? "prediksi" : "inflasi"));
   const [tampilan, setTampilan] = useState<Tampilan>("peta");
   const [sorot, setSorot] = useState<string>();
 
@@ -109,7 +151,9 @@ export function PetaDaerah({
   const tampil: Tampilan = petaTersedia ? tampilan : "matriks";
 
   const ringkas = useMemo(() => {
-    const n = { SURPLUS: 0, SEIMBANG: 0, DEFISIT: 0 };
+    const n = { SURPLUS: 0, SEIMBANG: 0, DEFISIT: 0, TANPA_DATA: 0 };
+    const status = (s: StatusWilayah) =>
+      daerah.filter((d) => prediksi?.get(d.kode)?.status === s).length;
     let jumlah = 0;
     let total = 0;
     for (const d of daerah) {
@@ -123,10 +167,18 @@ export function PetaDaerah({
       ...n,
       rataMtm: jumlah ? total / jumlah : null,
       tinggi: daerah.filter(tekananTinggi).length,
+      proksi: daerah.filter((d) => d.metode === "PROKSI_HARGA_PANGAN").length,
+      naikTajam: status("defisit"),
+      naik: status("waspada"),
     };
-  }, [daerah]);
+  }, [daerah, prediksi]);
 
-  const skala = mode === "inflasi" ? SKALA_INFLASI : SKALA_RISIKO;
+  const skala =
+    mode === "prediksi"
+      ? STATUS_PREDIKSI.map((s) => META_PREDIKSI[s])
+      : mode === "inflasi"
+        ? SKALA_INFLASI
+        : SKALA_RISIKO;
 
   return (
     <section
@@ -146,10 +198,15 @@ export function PetaDaerah({
             Inflasi & neraca 23 kab/kota Aceh
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Warna ={" "}
-            {mode === "inflasi" ? "inflasi bulanan (m-t-m)" : "skor risiko"};
-            cincin = status neraca. Pilih daerah untuk melihat penyebab dan
-            rekomendasi.
+            {mode === "prediksi"
+              ? `Warna = perubahan harga terbesar yang diprediksi model, ${horizon} hari ke depan. `
+              : mode === "inflasi"
+                ? `Warna = inflasi bulanan (m-t-m). ${ringkas.proksi > 0 ? `${ringkas.proksi} kab/kota belum punya angka BPS dan memakai proksi harga pangan. ` : ""}`
+                : "Warna = skor risiko. "}
+            {adaNeraca
+              ? "Cincin = status neraca. "
+              : "Neraca pasokan belum diisi, jadi surplus dan defisit belum tampil. "}
+            Pilih daerah untuk melihat penyebab dan rekomendasi.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -158,11 +215,23 @@ export function PetaDaerah({
             size="sm"
             value={mode}
             onChange={setMode}
-            options={[
-              { value: "inflasi", label: "Inflasi m-t-m" },
-              { value: "risiko", label: "Skor risiko" },
-            ]}
+            options={(prediksi
+              ? (["prediksi", "inflasi", "risiko"] as const)
+              : (["inflasi", "risiko"] as const)
+            ).map((m) => ({ value: m, label: LABEL_MODE[m] }))}
           />
+          {mode === "prediksi" && horizon && onHorizon && (
+            <Segmented
+              layoutId="horizon-daerah"
+              size="sm"
+              value={String(horizon)}
+              onChange={(h) => onHorizon(Number(h))}
+              options={daftarHorizon.map((h) => ({
+                value: String(h),
+                label: `${h} hari`,
+              }))}
+            />
+          )}
           {petaTersedia && (
             <Segmented
               layoutId="tampilan-daerah"
@@ -193,16 +262,33 @@ export function PetaDaerah({
       </div>
 
       <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-        <Angka
-          label="Defisit"
-          nilai={ringkas.DEFISIT}
-          warna={META_NERACA.DEFISIT.warna}
-        />
-        <Angka
-          label="Surplus"
-          nilai={ringkas.SURPLUS}
-          warna={META_NERACA.SURPLUS.warna}
-        />
+        {prediksi && (mode === "prediksi" || !adaNeraca) ? (
+          <>
+            <Angka
+              label={`Naik tajam ${horizon} hari`}
+              nilai={ringkas.naikTajam}
+              warna={META_PREDIKSI.defisit.warna}
+            />
+            <Angka
+              label={`Naik ${horizon} hari`}
+              nilai={ringkas.naik}
+              warna={META_PREDIKSI.waspada.warna}
+            />
+          </>
+        ) : adaNeraca ? (
+          <>
+            <Angka
+              label="Defisit"
+              nilai={ringkas.DEFISIT}
+              warna={META_NERACA.DEFISIT.warna}
+            />
+            <Angka
+              label="Surplus"
+              nilai={ringkas.SURPLUS}
+              warna={META_NERACA.SURPLUS.warna}
+            />
+          </>
+        ) : null}
         <Angka label="Tekanan tinggi" nilai={ringkas.tinggi} warna="#ef4444" />
         <div className="rounded-md border border-border bg-card/60 px-2.5 py-1.5">
           <dt className="text-muted-foreground">Rata-rata m-t-m</dt>
@@ -225,6 +311,7 @@ export function PetaDaerah({
           peta={geo.data}
           daerah={daerah}
           mode={mode}
+          prediksi={prediksi}
           pilih={pilih}
           sorot={sorot}
           onSorot={setSorot}
@@ -248,6 +335,7 @@ export function PetaDaerah({
             <MatriksDaerah
               daerah={daerah}
               mode={mode}
+              prediksi={prediksi}
               pilih={pilih}
               onPilih={onPilih}
             />
@@ -257,7 +345,7 @@ export function PetaDaerah({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground">
         <ul
-          aria-label={`Legenda ${mode === "inflasi" ? "inflasi m-t-m" : "skor risiko"}`}
+          aria-label={`Legenda ${LABEL_MODE[mode].toLowerCase()}`}
           className="flex flex-wrap gap-x-2.5 gap-y-1"
         >
           {skala.map((l) => (
@@ -275,33 +363,37 @@ export function PetaDaerah({
           aria-label="Legenda neraca"
           className="flex flex-wrap gap-x-2.5 gap-y-1"
         >
-          <li className="inline-flex items-center gap-1">
-            <svg aria-hidden width="12" height="12" viewBox="0 0 12 12">
-              <circle
-                cx="6"
-                cy="6"
-                r="4.5"
-                fill="none"
-                stroke={META_NERACA.SURPLUS.warna}
-                strokeWidth="1.8"
-              />
-            </svg>
-            Surplus
-          </li>
-          <li className="inline-flex items-center gap-1">
-            <svg aria-hidden width="12" height="12" viewBox="0 0 12 12">
-              <circle
-                cx="6"
-                cy="6"
-                r="4.5"
-                fill="none"
-                stroke={META_NERACA.DEFISIT.warna}
-                strokeWidth="1.8"
-                strokeDasharray="2.5 2"
-              />
-            </svg>
-            Defisit
-          </li>
+          {adaNeraca && (
+            <>
+              <li className="inline-flex items-center gap-1">
+                <svg aria-hidden width="12" height="12" viewBox="0 0 12 12">
+                  <circle
+                    cx="6"
+                    cy="6"
+                    r="4.5"
+                    fill="none"
+                    stroke={META_NERACA.SURPLUS.warna}
+                    strokeWidth="1.8"
+                  />
+                </svg>
+                Surplus
+              </li>
+              <li className="inline-flex items-center gap-1">
+                <svg aria-hidden width="12" height="12" viewBox="0 0 12 12">
+                  <circle
+                    cx="6"
+                    cy="6"
+                    r="4.5"
+                    fill="none"
+                    stroke={META_NERACA.DEFISIT.warna}
+                    strokeWidth="1.8"
+                    strokeDasharray="2.5 2"
+                  />
+                </svg>
+                Defisit
+              </li>
+            </>
+          )}
           {!kurangiGerak && (
             <li className="inline-flex items-center gap-1">
               <span aria-hidden className="size-2 rounded-full bg-defisit" />{" "}
@@ -348,6 +440,7 @@ const DaerahPath = memo(function DaerahPath({
   w,
   d,
   warna,
+  label,
   terpilih,
   indeks,
   onPilih,
@@ -356,6 +449,7 @@ const DaerahPath = memo(function DaerahPath({
   w: WilayahSvg;
   d: DaerahEksekutif;
   warna: string;
+  label: string;
   terpilih: boolean;
   indeks: number;
   onPilih: (kode: string) => void;
@@ -366,7 +460,7 @@ const DaerahPath = memo(function DaerahPath({
       d={w.d}
       role="button"
       tabIndex={0}
-      aria-label={labelDaerah(d)}
+      aria-label={label}
       aria-pressed={terpilih}
       data-kode={w.kode}
       fill={warna}
@@ -395,6 +489,7 @@ function PetaSvgDaerah({
   peta,
   daerah,
   mode,
+  prediksi,
   pilih,
   sorot,
   onSorot,
@@ -405,6 +500,7 @@ function PetaSvgDaerah({
   peta: PetaSvg;
   daerah: DaerahEksekutif[];
   mode: ModeWarna;
+  prediksi?: PrediksiDaerah;
   pilih?: string;
   sorot?: string;
   onSorot: (kode: string | undefined) => void;
@@ -494,7 +590,8 @@ function PetaSvgDaerah({
               key={w.kode}
               w={w}
               d={d}
-              warna={warnaDaerah(d, mode)}
+              warna={warnaDaerah(d, mode, prediksi)}
+              label={labelDaerah(d, prediksi)}
               terpilih={pilih === w.kode}
               indeks={i}
               onPilih={onPilih}
@@ -517,7 +614,12 @@ function PetaSvgDaerah({
       <g aria-hidden pointerEvents="none">
         {peta.wilayah.map((w) => {
           const d = perKode.get(w.kode);
-          if (!d || d.statusNeraca === "SEIMBANG") return null;
+          if (
+            !d ||
+            d.statusNeraca === "SEIMBANG" ||
+            d.statusNeraca === "TANPA_DATA"
+          )
+            return null;
           const r = 4 + 9 * Math.sqrt(Math.abs(d.surplusDefisitTon) / maksTon);
           return (
             <circle
@@ -597,11 +699,13 @@ function PetaSvgDaerah({
 function MatriksDaerah({
   daerah,
   mode,
+  prediksi,
   pilih,
   onPilih,
 }: {
   daerah: DaerahEksekutif[];
   mode: ModeWarna;
+  prediksi?: PrediksiDaerah;
   pilih?: string;
   onPilih: (kode: string) => void;
 }) {
@@ -624,11 +728,11 @@ function MatriksDaerah({
         >
           <button
             type="button"
-            aria-label={labelDaerah(d)}
+            aria-label={labelDaerah(d, prediksi)}
             aria-pressed={pilih === d.kode}
             onClick={() => onPilih(d.kode)}
             style={{
-              backgroundColor: warnaDaerah(d, mode),
+              backgroundColor: warnaDaerah(d, mode, prediksi),
               transition:
                 "background-color 700ms cubic-bezier(0.22, 1, 0.36, 1)",
             }}
@@ -646,10 +750,15 @@ function MatriksDaerah({
               {d.nama}
             </span>
             <span className="num text-sm font-bold">
-              {formatPersenBertanda(d.inflasiMtmPct)}
+              {mode === "prediksi"
+                ? formatPersenBertanda(prediksi?.get(d.kode)?.perubahanPct, 1)
+                : formatPersenBertanda(d.inflasiMtmPct)}
             </span>
             <span className="text-[10px] opacity-80">
-              {META_NERACA[d.statusNeraca].label} · risiko{" "}
+              {mode === "prediksi"
+                ? (prediksi?.get(d.kode)?.komoditas ?? "Tetap")
+                : META_NERACA[d.statusNeraca].label}{" "}
+              · risiko{" "}
               {formatAngka(d.skorRisiko)}
             </span>
           </button>

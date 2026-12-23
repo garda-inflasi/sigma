@@ -7,6 +7,7 @@ pub mod feri;
 pub mod geometri;
 pub mod graf;
 pub mod moran;
+pub mod neraca_beras;
 pub mod optimasi;
 pub mod pemerataan;
 pub mod rute;

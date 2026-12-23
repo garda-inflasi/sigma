@@ -8,25 +8,32 @@ import { PanelGalat } from "@/components/garda/panel-galat";
 import { Shimmer } from "@/components/garda/shimmer";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { formatPersen } from "@/lib/format";
-import { META_STATUS } from "@/lib/peta/aceh";
-import { useMarkerWilayah } from "@/lib/query/hooks";
+import { usePetaWilayah } from "@/lib/query/peta-wilayah";
 
 /** Wilayah berstatus defisit atau waspada, yang paling tertekan di atas; memakai data penanda yang sama dengan peta. */
 export function OpsWilayahPrioritas({ className }: { className?: string }) {
-  const { data, isLoading, error, refetch } = useMarkerWilayah();
+  const {
+    kueri: { error, refetch },
+    markers: data,
+    metaStatus,
+    memuat,
+    prediksiTampil,
+    horizon,
+  } = usePetaWilayah();
   const urut = useMemo(
     () =>
       (data ?? [])
         .filter(
           (m) =>
-            m.punyaPasar && (m.status === "defisit" || m.status === "waspada"),
+            (prediksiTampil || m.punyaPasar) &&
+            (m.status === "defisit" || m.status === "waspada"),
         )
         .sort(
           (a, b) =>
-            META_STATUS[a.status].urutan - META_STATUS[b.status].urutan ||
+            metaStatus[a.status].urutan - metaStatus[b.status].urutan ||
             b.delta - a.delta,
         ),
-    [data],
+    [data, metaStatus, prediksiTampil],
   );
   const tanpaData = (data ?? []).filter(
     (m) => m.punyaPasar && m.status === "tanpa_data",
@@ -35,7 +42,11 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
   return (
     <PanelPas
       judul="Wilayah prioritas"
-      deskripsi="Urut dari yang paling tertekan"
+      deskripsi={
+        prediksiTampil
+          ? `Diprediksi naik lebih dari 5% dalam ${horizon} hari`
+          : "Urut dari yang paling tertekan"
+      }
       aksi={
         urut.length > 0 && (
           <StatusBadge tone="defisit" dot={false} className="num">
@@ -47,7 +58,7 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
       className={className}
       isiClassName="max-h-[50dvh] overflow-y-auto lg:max-h-none"
     >
-      {isLoading ? (
+      {memuat ? (
         <div className="space-y-2 p-3.5" aria-busy="true">
           {Array.from({ length: 6 }).map((_, i) => (
             <Shimmer key={i} className="h-10 w-full" />
@@ -61,7 +72,12 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
         />
       ) : urut.length === 0 ? (
         <EmptyState
-          {...(tanpaData > 0
+          {...(prediksiTampil
+            ? {
+                title: "Tidak ada kenaikan besar",
+                description: `Tidak ada wilayah yang diprediksi naik lebih dari 5% dalam ${horizon} hari.`,
+              }
+            : tanpaData > 0
             ? {
                 title: "Status wilayah belum lengkap",
                 description: `Neraca pasokan ${tanpaData} wilayah belum terisi, jadi tekanannya belum bisa dinilai.`,
@@ -84,14 +100,14 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
                 <span
                   aria-hidden
                   className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: META_STATUS[m.status].warna }}
+                  style={{ backgroundColor: metaStatus[m.status].warna }}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium">
                     {m.nama}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {META_STATUS[m.status].label} · {m.komoditas}
+                    {metaStatus[m.status].label} · {m.komoditas}
                   </span>
                 </span>
                 <span className="num text-[13px] font-semibold">

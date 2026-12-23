@@ -9,7 +9,9 @@ import {
   renderHalaman,
   type FetchPalsu,
 } from "@/test/render";
+import { useUi } from "@/lib/stores/ui-store";
 import { OpsMap } from "./ops-map";
+import { OpsWilayahPrioritas } from "./ops-wilayah-prioritas";
 
 const WILAYAH = "/v1/spasial/wilayah";
 
@@ -87,5 +89,38 @@ describe("OpsMap", () => {
     await user.click(within(alert).getByRole("button", { name: /Coba lagi/ }));
     assert.ok(await screen.findByRole("button", { name: /Kota Banda Aceh/ }));
     assert.equal(screen.queryByRole("alert"), null);
+  });
+
+  it("neraca kosong: peta dan daftar prioritas memakai prediksi model", async () => {
+    useUi.setState({ lingkunganData: "prod" });
+    const kosong = { delta: 0, komoditas: "", status: "tanpa_data", punya_pasar: false } as const;
+    api = pasangFetchPalsu({
+      [`GET ${WILAYAH}`]: {
+        ...amplop([marker(kosong), marker({ ...kosong, kode: "1172", nama: "KOTA SABANG" })]),
+        ml: {
+          tersedia: true,
+          data_utama: "DATASAFE",
+          wilayah: {
+            tersedia: true,
+            items: [
+              {
+                wilayah_kode: "1171",
+                tingkat: "KABUPATEN",
+                komoditas_forecast: ["BWM"],
+                prediksi: [
+                  { horizon: 30, tanggal: "2027-01-21", perubahan_pct: 15.2, status: "defisit", komoditas_nama: "Bawang merah", jumlah_komoditas: 10, dari_model: 2 },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    renderHalaman(<><OpsMap /><OpsWilayahPrioritas /></>, { url: "/operasional" });
+    assert.ok(await screen.findByText("Prediksi perubahan harga terbesar, 30 hari ke depan"));
+    const baris = await screen.findByRole("link", { name: /Kota Banda Aceh/ });
+    assert.match(baris.textContent ?? "", /Naik tajam · Bawang merah.*\+15,2%/);
+    assert.equal(screen.queryByRole("link", { name: /Kota Sabang/ }), null);
+    assert.equal(screen.queryByText("Status wilayah belum lengkap"), null);
   });
 });

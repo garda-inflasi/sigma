@@ -9880,6 +9880,52 @@ components:
         siklus_dominan:
           type: string
           enum: [normal, tekanan, surplus]
+        pemerataan_ringkas:
+          type: object
+          properties:
+            neraca_tersedia:
+              type: boolean
+              description: False bila neraca wilayah kosong; `status_neraca` pada `daerah` dan `prioritas` lalu tidak diketahui, bukan seimbang
+        perkiraan:
+          type: object
+          description: Angka terbit yang ditampilkan selama `neraca` atau `fiskal` kosong. Bukan neraca resmi.
+          properties:
+            beras:
+              type: object
+              nullable: true
+              description: Produksi beras (BPS) dibanding konsumsi rumah tangga saja (Susenas)
+              properties:
+                tahun: { type: integer }
+                produksi_gkg_ton: { type: number }
+                produksi_beras_ton: { type: number }
+                konsumsi_kg_per_kapita_minggu: { type: number }
+                penduduk: { type: integer, format: int64 }
+                tahun_penduduk: { type: integer }
+                konsumsi_rumah_tangga_ton: { type: number }
+                rasio: { type: number, description: Produksi dibagi konsumsi rumah tangga }
+                faktor_beras: { type: number, description: Ton beras per ton gabah kering giling }
+            apbd:
+              type: object
+              nullable: true
+              description: Rasio APBD dari DJPK; null untuk peran tanpa `fiskal.lihat`
+              properties:
+                tahun: { type: integer }
+                ruang_fiskal_pct: { type: number, nullable: true }
+                serapan_belanja_pct: { type: number, nullable: true }
+                serapan_sejak:
+                  type: string
+                  format: date
+                  nullable: true
+                  description: Bulan pertama angka serapan ini muncul
+                per_kabupaten:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      kode: { type: string }
+                      nama: { type: string }
+                      ruang_fiskal_pct: { type: number, nullable: true }
+                      serapan_belanja_pct: { type: number, nullable: true }
 
     RingkasanEksekutifResponse:
       type: object

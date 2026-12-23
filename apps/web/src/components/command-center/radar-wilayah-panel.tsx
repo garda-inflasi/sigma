@@ -4,11 +4,14 @@ import { memo, useMemo, useState } from "react";
 import { CloudRain, MapPin, Search, X } from "lucide-react";
 import type { CuacaWilayah, Heatmap } from "@/lib/api/dashboard";
 import { StatusBadge } from "@/components/garda/status-badge";
-import { META_STATUS, formatDelta, teksDeltaWilayah, type MarkerWilayah } from "@/lib/peta/aceh";
+import { META_STATUS, formatDelta, teksDeltaWilayah, type MarkerWilayah, type MetaStatus } from "@/lib/peta/aceh";
 import { cn } from "@/lib/utils";
 
 export interface RadarWilayahPanelProps {
   markers?: MarkerWilayah[];
+  metaStatus?: MetaStatus;
+  /** Diisi bila angkanya prediksi model, bukan status neraca. */
+  horizonPrediksi?: number;
   heatmap?: Heatmap;
   cuaca?: CuacaWilayah[];
   selectedKab?: string;
@@ -17,6 +20,8 @@ export interface RadarWilayahPanelProps {
 
 export const RadarWilayahPanel = memo(function RadarWilayahPanel({
   markers,
+  metaStatus = META_STATUS,
+  horizonPrediksi,
   heatmap,
   cuaca,
   selectedKab,
@@ -70,7 +75,9 @@ export const RadarWilayahPanel = memo(function RadarWilayahPanel({
             Radar Wilayah Aceh
           </h2>
           <p className="truncate text-[11px] text-muted-foreground">
-            Klik kabupaten/kota untuk mengunci peta &amp; tren
+            {horizonPrediksi
+              ? `Prediksi perubahan harga ${horizonPrediksi} hari ke depan`
+              : "Klik kabupaten/kota untuk mengunci peta & tren"}
           </p>
         </div>
         {selectedKab && (
@@ -108,7 +115,7 @@ export const RadarWilayahPanel = memo(function RadarWilayahPanel({
         ) : (
           wilayahUrut.map((m) => {
             const aktif = selectedKab === m.kode;
-            const meta = META_STATUS[m.status] ?? META_STATUS.normal;
+            const meta = metaStatus[m.status];
             return (
               <button
                 key={m.kode}

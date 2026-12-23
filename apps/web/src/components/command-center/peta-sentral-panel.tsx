@@ -17,7 +17,7 @@ import type { GeometriWilayah } from "@/lib/api/spasial";
 import type { TitikDesa } from "@/lib/api/spasial-jarak";
 import { KOMODITAS, kabupatenByKode } from "@/lib/data/reference";
 import type { MasterPasarRow, FasilitasColdStorage } from "@/lib/data/types";
-import { META_STATUS, teksDeltaWilayah, type MarkerWilayah, type TitikPeta } from "@/lib/peta/aceh";
+import { META_STATUS, teksDeltaWilayah, type MarkerWilayah, type MetaStatus, type TitikPeta } from "@/lib/peta/aceh";
 import type { TitikTrenHarga } from "./tren-mini-chart";
 
 const TrenMiniChart = dynamic(() => import("./tren-mini-chart"), {
@@ -27,6 +27,7 @@ const TrenMiniChart = dynamic(() => import("./tren-mini-chart"), {
 
 export interface PetaSentralPanelProps {
   markers?: MarkerWilayah[];
+  metaStatus?: MetaStatus;
   geometri?: GeometriWilayah[];
   pasar?: MasterPasarRow[];
   coldFasilitas?: FasilitasColdStorage[];
@@ -43,6 +44,7 @@ export interface PetaSentralPanelProps {
 
 export const PetaSentralPanel = memo(function PetaSentralPanel({
   markers,
+  metaStatus = META_STATUS,
   geometri,
   pasar,
   coldFasilitas,
@@ -109,6 +111,7 @@ export const PetaSentralPanel = memo(function PetaSentralPanel({
       <div className="glass relative min-h-[280px] flex-1 overflow-hidden rounded-xl lg:min-h-0">
         <RegionMap
           markers={markers}
+          metaStatus={metaStatus}
           geometri={geometri}
           titikLain={titikLain}
           isLoading={isLoadingMap}
@@ -140,14 +143,14 @@ export const PetaSentralPanel = memo(function PetaSentralPanel({
                             : "normal"
                   }
                 >
-                  {META_STATUS[markerAktif.status]?.label ?? markerAktif.status}{" "}
+                  {metaStatus[markerAktif.status].label}{" "}
                   {teksDeltaWilayah(markerAktif)}
                 </StatusBadge>
               </div>
               <p className="truncate text-[11px] text-muted-foreground">
                 {markerAktif.komoditas
                   ? `Pemicu: ${markerAktif.komoditas}`
-                  : META_STATUS[markerAktif.status].arti}
+                  : metaStatus[markerAktif.status].arti}
               </p>
             </div>
             <button

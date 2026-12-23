@@ -430,6 +430,8 @@ pub struct HasilPemerataan {
     pub periode: NaiveDate,
     pub dibuat_pada: DateTime<Utc>,
     pub cakupan_komoditas: Vec<String>,
+    /// False when no supply balance is loaded: every `status_neraca` is then unknown, not balanced.
+    pub neraca_tersedia: bool,
     pub metode: Metode,
     pub asumsi: Vec<String>,
     pub moran_global: MoranRingkas,
@@ -1004,10 +1006,11 @@ pub fn analisis(input: &InputPemerataan, p: &Parameter) -> Result<HasilPemerataa
                     jenis: JenisLangkah::OperasiPasar,
                     judul: format!("Pasar murah {nama_c}"),
                     rincian: format!(
-                        "Harga {} di {} naik {}% tanpa defisit neraca; gelar pasar murah dan pantau rantai pasok untuk meredam ekspektasi.",
+                        "Harga {} di {} naik {}% {}; gelar pasar murah dan pantau rantai pasok untuk meredam ekspektasi.",
                         nama_c,
                         nama_kab(i),
-                        desimal(t, 1)
+                        desimal(t, 1),
+                        if tanpa_neraca { "(neraca pasokan belum diisi)" } else { "tanpa defisit neraca" }
                     ),
                     volume_ton: None,
                     asal_kode: None,
@@ -1423,6 +1426,7 @@ pub fn analisis(input: &InputPemerataan, p: &Parameter) -> Result<HasilPemerataa
             nasional_bps: bulat(nasional_bps, 3),
             catatan,
         },
+        neraca_tersedia: !tanpa_neraca,
         ringkasan: Ringkasan {
             total_volume_ton: bulat(total_volume, 1),
             total_biaya_rp: total_biaya,
@@ -2078,6 +2082,7 @@ mod tests {
         input.sumber_neraca.clear();
         let h = analisis(&input, &Parameter::default()).unwrap();
         assert_eq!(h.wilayah.len(), 4);
+        assert!(!h.neraca_tersedia, "tanpa neraca, status seimbang bukan hasil ukur");
         assert!(h.aliran.is_empty() && h.paket.is_empty());
         assert_eq!((h.dampak.provinsi_pp, h.moran_global.p_kira), (0.0, 1.0));
         assert!(

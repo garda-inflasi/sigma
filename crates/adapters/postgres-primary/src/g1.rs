@@ -19,6 +19,8 @@ use spasial::pemerataan::{
 };
 use sqlx::{PgPool, Row};
 
+use crate::perkiraan_ops::PerkiraanEksekutif;
+
 const WIB_SECS: i32 = 7 * 3600;
 const SUMBER_DEMO: &str = "DEMO";
 
@@ -660,6 +662,11 @@ impl PgG1Repo {
         // 7. Regencies, spillover and equalisation plan (all 23 regencies of the province).
         let pemerataan = self.ringkasan_pemerataan(wilayah, tanpa_demo).await;
 
+        // 8. Published figures that stand in for an empty balance or fiscal block.
+        let perkiraan =
+            crate::perkiraan_ops::muat(&self.pool, wilayah, neraca.is_none(), include_fiskal && fiskal.is_none())
+                .await;
+
         Ok(EksekutifResponse {
             demo,
             inflasi,
@@ -672,6 +679,7 @@ impl PgG1Repo {
             daerah: pemerataan.daerah,
             dampak_agregat: pemerataan.dampak_agregat,
             pemerataan_ringkas: pemerataan.pemerataan_ringkas,
+            perkiraan,
         })
     }
 
@@ -785,6 +793,7 @@ fn susun_pemerataan_eksekutif(h: &HasilPemerataan, wilayah: &str) -> PemerataanE
             total_volume_ton: h.ringkasan.total_volume_ton,
             total_biaya_rp: h.ringkasan.total_biaya_rp,
             periode: Some(h.periode.format("%Y-%m-%d").to_string()),
+            neraca_tersedia: h.neraca_tersedia,
         },
     }
 }
@@ -908,6 +917,9 @@ pub struct EksekutifResponse {
     pub dampak_agregat: DampakAgregat,
     #[serde(default)]
     pub pemerataan_ringkas: PemerataanRingkas,
+    /// Published figures shown while `neraca` or `fiskal` is empty; never official balances.
+    #[serde(default)]
+    pub perkiraan: PerkiraanEksekutif,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -968,6 +980,9 @@ pub struct PemerataanRingkas {
     pub total_biaya_rp: i64,
     /// Period of the supply balance behind the plan.
     pub periode: Option<String>,
+    /// False when no supply balance is loaded; `status_neraca` is then unknown.
+    #[serde(default)]
+    pub neraca_tersedia: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

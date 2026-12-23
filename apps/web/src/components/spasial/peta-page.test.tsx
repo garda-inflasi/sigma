@@ -79,13 +79,13 @@ describe("PetaPage: lapisan prediksi", () => {
     const { user } = renderHalaman(<PetaPage />, { url: "/peta" });
 
     const peta = await screen.findByRole("list", { name: "Daftar wilayah di peta" });
-    assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik · \+5,5%/));
+    assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik tajam · \+15,2%/));
     // Tanpa prediksi tetap jujur: bukan "stabil".
     assert.ok(within(peta).getByText(/Kota Sabang · Belum ada prediksi · –/));
     assert.ok(screen.getByText(/2 dari 10 deret harga memakai model/));
 
-    await user.click(screen.getByRole("button", { name: "30 hari" }));
-    assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik tajam · \+15,2%/));
+    await user.click(screen.getByRole("button", { name: "7 hari" }));
+    assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik · \+5,5%/));
 
     await user.click(screen.getByRole("button", { name: "Neraca pasokan" }));
     assert.ok(within(peta).getByText(/Kota Banda Aceh · Belum ada data · –/));

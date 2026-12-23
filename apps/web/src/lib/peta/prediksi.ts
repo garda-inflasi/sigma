@@ -4,6 +4,9 @@ import type { MarkerWilayah } from "./aceh";
 /** `prediksi`: hasil model per horizon. `neraca`: status pasokan dari neraca pangan yang diimpor. */
 export type LapisanPeta = "prediksi" | "neraca";
 
+/** Sama dengan jangka proyeksi di analisis per daerah, supaya semua peta bercerita hal yang sama. */
+export const HORIZON_BAWAAN = 30;
+
 /** Penanda peta dari prediksi model; wilayah tanpa prediksi pada horizon itu tetap "tanpa_data". */
 export function markerPrediksi(
   markers: MarkerWilayah[],

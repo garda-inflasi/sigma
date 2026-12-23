@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 import { Shimmer } from "@/components/garda/shimmer";
 import { PanelTitle } from "@/components/garda/page-header";
 import { useCan } from "@/lib/auth/session-context";
+import type { WilayahMl } from "@/lib/api/ml";
 import type { RingkasanEksekutif } from "@/lib/data/types";
 import { aliranTersedia, detailDaerah } from "@/lib/peta/pemerataan";
+import { HORIZON_BAWAAN, horizonPrediksi } from "@/lib/peta/prediksi";
 import { usePemerataanInflasi } from "@/lib/query/hooks";
 import { AnalisisTetanggaPanel } from "./analisis-tetangga";
 import { DampakAgregatPanel } from "./dampak-agregat";
@@ -22,10 +24,13 @@ import { PrioritasPerbaikan } from "./prioritas-perbaikan";
  */
 export function RingkasanDewan({
   data,
+  wilayahMl,
   isLoading,
   awal,
 }: {
   data?: RingkasanEksekutif;
+  /** Prediksi model per wilayah dari siklus pilihan. */
+  wilayahMl?: WilayahMl[];
   isLoading?: boolean;
   /** Kab/kota yang dipilih saat pertama tampil; bawaan prioritas teratas. */
   awal?: string;
@@ -45,6 +50,27 @@ export function RingkasanDewan({
   const aliran = useMemo(
     () => aliranTersedia(data, analisis.data),
     [data, analisis.data],
+  );
+
+  const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
+  const daftarHorizon = useMemo(
+    () => horizonPrediksi(wilayahMl ?? []),
+    [wilayahMl],
+  );
+  const horizon = daftarHorizon.includes(pilihanHorizon)
+    ? pilihanHorizon
+    : daftarHorizon[0];
+  const prediksi = useMemo(
+    () =>
+      horizon === undefined
+        ? undefined
+        : new Map(
+            (wilayahMl ?? []).flatMap((w) => {
+              const p = w.prediksi.find((x) => x.horizon === horizon);
+              return p ? [[w.wilayahKode, p] as const] : [];
+            }),
+          ),
+    [wilayahMl, horizon],
   );
 
   if (isLoading || !data)
@@ -73,10 +99,15 @@ export function RingkasanDewan({
           pilih={pilih}
           onPilih={setPilihan}
           aliran={aliran}
+          prediksi={prediksi}
+          horizon={horizon}
+          daftarHorizon={daftarHorizon}
+          onHorizon={setPilihanHorizon}
           className="lg:col-span-7"
         />
         <DetailDaerahPanel
           detail={detail}
+          prediksi={pilih ? prediksi?.get(pilih) : undefined}
           bolehSpasial={bolehSpasial}
           memuatSpasial={analisis.isLoading}
           galatSpasial={analisis.isError}

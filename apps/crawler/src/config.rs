@@ -5,12 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use chrono::NaiveDate;
 use crawler_core::domain::CrawlerError;
 use kernel::{S3Env, SecretString};
 
 pub const DEFAULT_USER_AGENT: &str = "garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)";
 pub const DEFAULT_BAPANAS_URL: &str = "https://panelharga.badanpangan.go.id/api/front";
 pub const DEFAULT_DJPK_URL: &str = "https://djpk.kemenkeu.go.id/portal/csv_apbd";
+/// Workbook and view behind the public page Statistik > Tabulasi of SP2KP.
+pub const DEFAULT_SP2KP_TABLEAU_VIEW: &str = "TabulasiHargaSP2KP_17708080966730/TabulasiHarga";
 /// Read-only report API behind the public pages of sp2kp.kemendag.go.id.
 pub const DEFAULT_SP2KP_URL: &str = "https://api-sp2kp.kemendag.go.id";
 pub const DEFAULT_ML_PIPELINE_URL: &str = "http://ml-worker:8092";
@@ -34,6 +37,12 @@ pub struct CrawlerConfig {
     pub sp2kp_api_key: Option<SecretString>,
     /// Public report API, or the address Kemendag gives with `SP2KP_API_KEY`.
     pub sp2kp_base_url: String,
+    /// `SP2KP_TIPE_KOMODITAS`: commodity type of the statistics datasets (1 = Barang Kebutuhan Pokok).
+    pub sp2kp_commodity_type: u32,
+    /// `SP2KP_STATISTIK_SEJAK`: earliest day a backfill of the statistics asks for.
+    pub sp2kp_statistics_since: NaiveDate,
+    /// `SP2KP_TABLEAU_VIEW`: `<workbook>/<view>` of the public price tabulation.
+    pub sp2kp_tableau_view: String,
     pub djpk_base_url: String,
     /// `false` limits DJPK to Aceh (`DJPK_CAKUPAN=aceh`).
     pub djpk_nationwide: bool,
@@ -65,6 +74,9 @@ impl std::fmt::Debug for CrawlerConfig {
             .field("bps_api_key", &self.bps_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("bapanas_api_key", &self.bapanas_api_key.as_ref().map(|_| "[REDACTED]"))
             .field("sp2kp_api_key", &self.sp2kp_api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("sp2kp_commodity_type", &self.sp2kp_commodity_type)
+            .field("sp2kp_statistics_since", &self.sp2kp_statistics_since)
+            .field("sp2kp_tableau_view", &self.sp2kp_tableau_view)
             .field("max_workers", &self.max_workers)
             .field("database_url", &self.database_url.as_ref().map(|_| "[REDACTED]"))
             .field("s3_endpoint", &self.s3_endpoint)
@@ -211,6 +223,29 @@ fn parse_djpk_scope(raw: Option<&str>) -> Result<bool, CrawlerError> {
     }
 }
 
+pub fn parse_commodity_type(raw: Option<&str>) -> Result<u32, CrawlerError> {
+    raw.map_or(Ok(1), |v| v.trim().parse().map_err(|_| ())).ok().filter(|n| *n > 0).ok_or_else(|| {
+        CrawlerError::Config(format!("SP2KP_TIPE_KOMODITAS harus satu id angka, bukan '{}'", raw.unwrap_or_default()))
+    })
+}
+
+fn parse_statistics_since(raw: Option<&str>) -> Result<NaiveDate, CrawlerError> {
+    let raw = raw.unwrap_or("2020-01-01");
+    NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d")
+        .map_err(|_| CrawlerError::Config(format!("SP2KP_STATISTIK_SEJAK harus YYYY-MM-DD, bukan '{raw}'")))
+}
+
+/// Only names: the view can move to another workbook, never to another host or path.
+pub fn parse_tableau_view(raw: Option<&str>) -> Result<String, CrawlerError> {
+    let view = raw.unwrap_or(DEFAULT_SP2KP_TABLEAU_VIEW).trim();
+    let is_name =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    match view.split_once('/') {
+        Some((workbook, sheet)) if is_name(workbook) && is_name(sheet) => Ok(view.to_string()),
+        _ => Err(CrawlerError::Config(format!("SP2KP_TABLEAU_VIEW harus <workbook>/<view>, bukan '{view}'"))),
+    }
+}
+
 /// `CRAWLER_MAX_WORKERS`: a number from 1 to [`MAX_WORKERS`], which is also the default.
 pub fn parse_max_workers(raw: Option<&str>) -> Result<usize, CrawlerError> {
     let Some(raw) = raw else {
@@ -281,6 +316,9 @@ impl CrawlerConfig {
             sp2kp_api_key: env_nonempty(&["SP2KP_API_KEY"]).map(SecretString::new),
             sp2kp_base_url: env_nonempty(&["SP2KP_API_BASE_URL"])
                 .unwrap_or_else(|| DEFAULT_SP2KP_URL.into()),
+            sp2kp_commodity_type: parse_commodity_type(env_nonempty(&["SP2KP_TIPE_KOMODITAS"]).as_deref())?,
+            sp2kp_statistics_since: parse_statistics_since(env_nonempty(&["SP2KP_STATISTIK_SEJAK"]).as_deref())?,
+            sp2kp_tableau_view: parse_tableau_view(env_nonempty(&["SP2KP_TABLEAU_VIEW"]).as_deref())?,
             djpk_base_url: env_nonempty(&["DJPK_BASE_URL"])
                 .unwrap_or_else(|| DEFAULT_DJPK_URL.into()),
             djpk_nationwide: parse_djpk_scope(env_nonempty(&["DJPK_CAKUPAN"]).as_deref())?,

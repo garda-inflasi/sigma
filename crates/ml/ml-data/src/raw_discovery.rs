@@ -25,8 +25,15 @@ const SNAPSHOT_SOURCES: &[&str] = &["LAPANGAN"];
 const HISTORY_DAYS: i64 = 400;
 /// A run holds only the rows that were new to it, so a year of daily runs is needed to rebuild a year of prices.
 const MAX_RUNS_PER_DATASET: usize = 600;
-/// Averages of provinces and distances to a ceiling price: official figures, but no regency prices to train on.
-const NON_PRICE_DATASETS: &[&str] = &["sp2kp_peta_provinsi", "sp2kp_het_ha_aceh"];
+/// Averages of provinces and distances to a ceiling price: official figures, but no regency prices to train on. The
+/// last three repeat the prices of `sp2kp_kemendag_harian` per market, variant and ceiling price.
+pub const NON_PRICE_DATASETS: &[&str] = &[
+    "sp2kp_peta_provinsi",
+    "sp2kp_het_ha_aceh",
+    "sp2kp_harga_pasar_aceh",
+    "sp2kp_harga_variant_aceh",
+    "sp2kp_tabulasi_harga_aceh",
+];
 /// Isolated prefix of synthetic `--seed-shadow` data; never valid input for a live cycle.
 const SHADOW_MARKER: &str = "_shadow/";
 const SHADOW_CRAWLER: &str = "mlv2-shadow-seed";

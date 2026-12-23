@@ -213,6 +213,10 @@ services:
       BAPANAS_API_KEY: "${BAPANAS_API_KEY:-}"
       SP2KP_API_KEY: "${SP2KP_API_KEY:-}"
       SP2KP_API_BASE_URL: "${SP2KP_API_BASE_URL:-}"
+      # Statistik SP2KP: tipe komoditas (1 = Barang Kebutuhan Pokok), batas awal backfill, workbook/view Tableau.
+      SP2KP_TIPE_KOMODITAS: "${SP2KP_TIPE_KOMODITAS:-1}"
+      SP2KP_STATISTIK_SEJAK: "${SP2KP_STATISTIK_SEJAK:-}"
+      SP2KP_TABLEAU_VIEW: "${SP2KP_TABLEAU_VIEW:-}"
       DJPK_CAKUPAN: "${DJPK_CAKUPAN:-nasional}"
       INGEST_USER_AGENT: "${INGEST_USER_AGENT:-garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)}"
       INGEST_JEDA_MS: "${INGEST_JEDA_MS:-2000}"

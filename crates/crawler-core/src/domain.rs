@@ -14,4 +14,4 @@ pub use enums::{
     validation_status_weight,
 };
 pub use errors::CrawlerError;
-pub use ports::{HttpTransport, SourceAdapter};
+pub use ports::{HttpSession, HttpTransport, SourceAdapter};

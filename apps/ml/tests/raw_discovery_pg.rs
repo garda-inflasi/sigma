@@ -40,6 +40,21 @@ async fn only_fresh_non_synthetic_runs_are_listed_newest_first_pg() {
         .await
         .unwrap();
     }
+    // The SP2KP statistics repeat prices that training already reads.
+    for name in ["sp2kp_harga_pasar_aceh", "sp2kp_harga_variant_aceh", "sp2kp_tabulasi_harga_aceh"] {
+        sqlx::query(
+            "INSERT INTO public.crawl_runs (run_id, crawler, sumber, dataset, crawl_date, mulai, selesai,
+                                            status, jumlah_baru, s3_prefix, pemicu)
+             VALUES ($1, 'garda-crawler', $2, $3, '2026-12-21', now(), now(), 'FRESH', 5, $4, 'MANUAL')",
+        )
+        .bind(format!("uji-temuan-{name}"))
+        .bind(SOURCE)
+        .bind(name)
+        .bind(format!("s3://b/raw/{name}/"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     let today = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
     let ids: Vec<String> =
         list_fresh_runs(&pool, &[SOURCE], today).await.unwrap().into_iter().map(|r| r.run_id).collect();

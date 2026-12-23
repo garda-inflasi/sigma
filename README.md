@@ -116,6 +116,21 @@ tidak mengirim permintaan apa pun. Sumber lain (PIHPS, SP2KP, BMKG, Open-Meteo, 
   tombol "Backfill riwayat" (superadmin) di Pipeline & Crawler, atau `POST /v1/ml/crawler/run` dengan
   `{"sumber":["DJPK"],"mode":"full_backfill","from":"2011-01-01"}`. Bila terputus, jalankan lagi: potongan yang selesai
   tercatat di `crawl_backfill_checkpoint` dan dilewati.
+- **Statistik SP2KP Aceh:** tiga dataset arsip di samping `sp2kp_kemendag_harian`. Ketiganya hanya masuk Zona 1: tidak
+  ditulis ke `harga_eksternal`, tidak memicu pelatihan, dan tidak dibaca ML. Harga 0 dari SP2KP berarti tidak ada
+  laporan dan disimpan sebagai NULL.
+
+  | Dataset | Isi | Backfill sejak |
+  | --- | --- | --- |
+  | `sp2kp_harga_pasar_aceh` | Harga tiap variant di tiap pasar | `SP2KP_STATISTIK_SEJAK` (bawaan 2020-01-01; data ada sejak Februari 2024) |
+  | `sp2kp_harga_variant_aceh` | Harga tiap variant per kab/kota | sama |
+  | `sp2kp_tabulasi_harga_aceh` | Harga dan HET/HA per kab/kota, dari CSV Tableau publik `analitik.kemendag.go.id` | Januari 2026 |
+
+  Daftar pasar, variant, dan kab/kota dibaca dari master SP2KP di setiap run. `SP2KP_TIPE_KOMODITAS` (bawaan `1`,
+  Barang Kebutuhan Pokok) memilih tipe komoditasnya. Bila tabulasi gagal dengan pesan "view Tableau … tidak terbaca",
+  cari workbook baru di halaman Statistik > Tabulasi dan isi `SP2KP_TABLEAU_VIEW`. **Kode kab/kota SP2KP bukan kode
+  BPS** (1101 = Aceh Selatan di SP2KP, Simeulue di BPS): kode aslinya ada di atribut `wilayah_kode`, sedangkan
+  `kabupaten_kode` berisi kode BPS yang dicocokkan lewat nama.
 - **Ukuran:** backfill DJPK nasional sekitar 105 ribu permintaan dan 10 juta kunci (beberapa GB di PostgreSQL). Pakai
   `DJPK_CAKUPAN=aceh` bila hanya Aceh yang diperlukan. Backfill SP2KP sekitar 11 ribu permintaan.
 

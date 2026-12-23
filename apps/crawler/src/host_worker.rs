@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use crawler_core::domain::{
-    CrawlerError, DatasetDefinition, HttpTransport, RunSummary, SourceAdapter, SourceStatus, TriggerType,
+    CrawlerError, DatasetDefinition, HttpSession, HttpTransport, RunSummary, SourceAdapter, SourceStatus, TriggerType,
 };
 use crawler_core::incremental::CrawlChunk;
 use pg_shared::HostLocks;
@@ -76,16 +76,23 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
 pub(crate) struct HostClient {
     inner: PoliteHttpClient,
     host: String,
+    /// Hosts only the current dataset uses (`SourceAdapter::companion_hosts`).
+    companions: Vec<String>,
 }
 
 impl HostClient {
     pub(crate) fn new(inner: PoliteHttpClient, host: String) -> Self {
-        Self { inner, host }
+        Self { inner, host, companions: Vec::new() }
+    }
+
+    /// The same client for a dataset that also reads `companions`.
+    fn with_companions(&self, companions: Vec<String>) -> Self {
+        Self { companions, ..self.clone() }
     }
 
     fn check(&self, url: &str) -> Result<(), CrawlerError> {
         match host_of(url) {
-            Some(host) if host == self.host => Ok(()),
+            Some(host) if host == self.host || self.companions.contains(&host) => Ok(()),
             other => Err(CrawlerError::Config(format!(
                 "permintaan ke host '{}' ditolak: worker ini hanya untuk '{}'",
                 other.unwrap_or_default(),
@@ -108,6 +115,20 @@ impl HttpTransport for HostClient {
     async fn post_form_json(&self, url: &str, form: &[(&str, String)]) -> Result<Value, CrawlerError> {
         self.check(url)?;
         self.inner.post_form_json(url, form).await
+    }
+    async fn open_session(&self, url: &str) -> Result<HttpSession, CrawlerError> {
+        self.check(url)?;
+        self.inner.open_session(url).await
+    }
+    async fn get_text_in_session(
+        &self,
+        session: &HttpSession,
+        url: &str,
+        params: &[(&str, String)],
+        timeout: Duration,
+    ) -> Result<String, CrawlerError> {
+        self.check(url)?;
+        self.inner.get_text_in_session(session, url, params, timeout).await
     }
     fn redact_secrets(&self, text: &str) -> String {
         self.inner.redact_secrets(text)
@@ -302,7 +323,10 @@ impl CrawlOrchestrator {
                 Entry::Cancelled => break,
             };
             if run.locks.is_some() {
-                run.client.assume_just_visited(&host).await;
+                let companions = queue.iter().flat_map(|p| p.adapter.companion_hosts(&p.dataset)).collect::<BTreeSet<_>>();
+                for visited in std::iter::once(host.clone()).chain(companions) {
+                    run.client.assume_just_visited(&visited).await;
+                }
             }
             // Read again under the lock: whoever had the host until now may have done some of these pieces.
             match self.finished_pieces(run.ctx, &queue).await {
@@ -423,6 +447,7 @@ impl CrawlOrchestrator {
         piece: &PlannedChunk,
     ) -> Option<RunSummary> {
         let (adapter, ds, chunk) = (piece.adapter.as_ref(), &piece.dataset, piece.chunk.as_ref());
+        let client = &client.with_companions(adapter.companion_hosts(ds));
         let fetched = Self::fetch_piece(adapter, ds, client, run.ctx, chunk).await;
         if run.cancel.is_cancelled()
             && fetched

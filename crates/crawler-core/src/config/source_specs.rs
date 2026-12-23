@@ -23,6 +23,15 @@ pub const SP2KP_PROVINCE_DATASET: (&str, &str, &str, u32, u32) =
 /// Ceiling (HET) and reference (HA) prices of Aceh, and how far each regency is from them.
 pub const SP2KP_HET_DATASET: (&str, &str, &str, u32, u32) =
     ("sp2kp_het_ha_aceh", "raw_pangan_harian", "daily", 2, 0);
+/// Daily prices of every variant in every market of Aceh (Statistik > Wilayah).
+pub const SP2KP_MARKET_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_harga_pasar_aceh", "raw_pangan_harian", "daily", 2, 0);
+/// Daily prices of every variant per regency of Aceh (Statistik > Komoditas).
+pub const SP2KP_VARIANT_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_harga_variant_aceh", "raw_pangan_harian", "daily", 2, 0);
+/// Prices next to their HET/HA per regency of Aceh (Statistik > Tabulasi).
+pub const SP2KP_TABULATION_DATASET: (&str, &str, &str, u32, u32) =
+    ("sp2kp_tabulasi_harga_aceh", "raw_pangan_harian", "daily", 2, 0);
 pub const FIELD_ENTRIES_DATASET: (&str, &str, &str, u32, u32) =
     ("entri_harga", "raw_pangan_harian", "hourly", 1, 0);
 pub const DJPK_APBD_DATASET: (&str, &str, &str, u32, u32) =
@@ -31,6 +40,12 @@ pub const DJPK_APBD_DATASET: (&str, &str, &str, u32, u32) =
 pub const DJPK_FIRST_YEAR: i32 = 2011;
 /// First year requested from SP2KP; its published prices start on 2024-02-01.
 pub const SP2KP_FIRST_YEAR: i32 = 2024;
+
+/// The SP2KP statistics repeat prices that `sp2kp_kemendag_harian` already carries. They are an archive only: not
+/// published to the price tables and no reason to train. `ml_data::raw_discovery` leaves out the same datasets.
+pub fn is_archive_only(dataset: &str) -> bool {
+    [SP2KP_MARKET_DATASET.0, SP2KP_VARIANT_DATASET.0, SP2KP_TABULATION_DATASET.0].contains(&dataset)
+}
 
 pub fn to_dataset(spec: (&str, &str, &str, u32, u32)) -> DatasetDefinition {
     DatasetDefinition::new(spec.0, spec.1, spec.2, spec.3, spec.4)

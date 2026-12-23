@@ -4,7 +4,7 @@
 use crawler_core::config::source_specs::{
     BAPANAS_DATASET, BMKG_FORECAST_DATASET, BMKG_WARNINGS_DATASET, DJPK_APBD_DATASET, FIELD_ENTRIES_DATASET,
     OPEN_METEO_ARCHIVE_DATASET, PIHPS_DAILY_DATASET, SP2KP_DATASET, SP2KP_HET_DATASET,
-    SP2KP_PROVINCE_DATASET, bps_70_dataset_defs, bps_datasets, to_dataset,
+    SP2KP_MARKET_DATASET, SP2KP_PROVINCE_DATASET, SP2KP_TABULATION_DATASET, SP2KP_VARIANT_DATASET, bps_70_dataset_defs, bps_datasets, to_dataset,
 };
 use crawler_core::domain::entities::DatasetDefinition;
 use ingestion::jadwal_rilis::info_dataset;
@@ -17,6 +17,9 @@ fn schedule_slas_match_the_crawler_dataset_definitions() {
         ("SP2KP", to_dataset(SP2KP_DATASET)),
         ("SP2KP", to_dataset(SP2KP_HET_DATASET)),
         ("SP2KP", to_dataset(SP2KP_PROVINCE_DATASET)),
+        ("SP2KP", to_dataset(SP2KP_MARKET_DATASET)),
+        ("SP2KP", to_dataset(SP2KP_VARIANT_DATASET)),
+        ("SP2KP", to_dataset(SP2KP_TABULATION_DATASET)),
         ("BMKG", to_dataset(BMKG_FORECAST_DATASET)),
         ("BMKG", to_dataset(BMKG_WARNINGS_DATASET)),
         ("OPEN_METEO", to_dataset(OPEN_METEO_ARCHIVE_DATASET)),

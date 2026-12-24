@@ -103,6 +103,7 @@ fn openapi_covers_siklus_ml_profile_and_impersonation_routes() {
         "/v1/siklus/aturan",
         "/v1/siklus/evaluasi",
         "/v1/ml/cycles",
+        "/v1/ml/riwayat",
         "/v1/ml/freshness",
         "/v1/ml/jobs/stream",
         "/v1/ml/pipeline/run",

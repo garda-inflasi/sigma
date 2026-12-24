@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import {
   AlertTriangle,
+  Info,
   CalendarClock,
   ChevronDown,
   Cpu,
@@ -152,6 +153,11 @@ export function LencanaModelTerbaik({
   const idDaftar = useId();
   const nama = model ? namaModel(model.nama) : cadangan?.nama;
   if (!nama) return null;
+  // Gabungan model dipakai justru karena belum ada model yang terbukti terbaik.
+  const label =
+    model?.family === "gabungan_model"
+      ? "Model Dipakai"
+      : "Model Terbaik Aktif";
   const versi = model?.versi ?? cadangan?.versi ?? null;
   const mape = model ? model.mapePct : (cadangan?.mape ?? null);
   const proporsi = model?.proporsiSumber ?? null;
@@ -170,7 +176,7 @@ export function LencanaModelTerbaik({
     <div
       className={cn("min-w-0", className)}
       role="group"
-      aria-label="Model Terbaik Aktif"
+      aria-label={label}
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <StatusBadge
@@ -179,7 +185,7 @@ export function LencanaModelTerbaik({
         >
           <Cpu className="size-3.5 shrink-0" aria-hidden />
           <span>
-            Model Terbaik Aktif: <span className="font-semibold">{nama}</span>
+            {label}: <span className="font-semibold">{nama}</span>
             {versi && <span className="num"> · {versi}</span>}
             <span className="num"> · MAPE {persen(mape)}</span>
           </span>
@@ -302,7 +308,14 @@ export function BannerPeringatan({
       <ul className="space-y-0.5">
         {urut.map((p) => (
           <li key={p.kode} className="flex gap-1.5" data-kode={p.kode}>
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            {PERINGATAN_PENTING.has(p.kode) ? (
+              <AlertTriangle
+                className="mt-0.5 size-3.5 shrink-0"
+                aria-hidden
+              />
+            ) : (
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            )}
             <span>{p.pesan}</span>
           </li>
         ))}

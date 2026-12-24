@@ -106,6 +106,7 @@ pub const DAILY_SOURCE_ORDER: &[&str] = &[
     "PIHPS",
     "BMKG",
     "OPEN_METEO",
+    "BPS",
     "BPS_TABLES",
     "DJPK",
     "SP2KP",

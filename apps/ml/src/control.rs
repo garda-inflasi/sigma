@@ -12,7 +12,8 @@ use tokio::net::TcpListener;
 
 use crate::config::MlConfig;
 use crate::inference::wait_for_shutdown_signal;
-use crate::worker::{CycleRun, WorkerOptions, run_cycle_once};
+use crate::riwayat::run_cycle_logged;
+use crate::worker::{CycleRun, WorkerOptions};
 
 fn describe_trigger(request: &CycleRequest) -> String {
     match (&request.sumber, &request.dataset) {
@@ -31,7 +32,7 @@ pub fn build_control_state(cfg: MlConfig, opts: WorkerOptions) -> PipelineContro
             if request.raw_key.is_some() {
                 opts.raw_key = request.raw_key.clone();
             }
-            match run_cycle_once(&cfg, &opts).await {
+            match run_cycle_logged(&cfg, &opts, &request).await {
                 Ok(CycleRun::Completed(outputs)) => {
                     let cycle_id = outputs.summary.cycle_id.as_str();
                     progress("SELESAI", 100, &outputs.summary.message, Some(cycle_id));

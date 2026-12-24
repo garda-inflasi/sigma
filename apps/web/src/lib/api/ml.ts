@@ -76,6 +76,13 @@ interface InflasiWilayahMentah {
   bukan_inflasi_resmi?: boolean;
   proyeksi?: Nilai3Mentah | null;
   aktual?: (Nilai3Mentah & { periode?: string | null }) | null;
+  tekanan_harga?: {
+    perubahan_pct: number;
+    jendela_hari: number;
+    sejak?: string | null;
+    jumlah_komoditas: number;
+    status: TekananHargaMl["status"];
+  } | null;
   penyumbang?:
     { komoditas_kode: string; nama: string; andil: number | null }[] | null;
   kalibrasi?: { metode: string | null; brier: number | null } | null;
@@ -252,15 +259,14 @@ export interface LampiranMlMentah {
           wilayah_kode: string;
           tingkat?: string;
           komoditas_forecast?: string[] | null;
-          prediksi?:
+          perubahan?:
             | {
-                horizon: number;
-                tanggal?: string | null;
+                jendela_hari: number;
+                sejak?: string | null;
                 perubahan_pct: number;
                 status: MarkerWilayah["status"];
                 komoditas_nama?: string | null;
                 jumlah_komoditas: number;
-                dari_model: number;
               }[]
             | null;
           inflasi?: {
@@ -379,6 +385,14 @@ export interface Nilai3Ml {
   ytd: number | null;
 }
 
+export interface TekananHargaMl {
+  perubahanPct: number;
+  jendelaHari: number;
+  sejak: string | null;
+  jumlahKomoditas: number;
+  status: "defisit" | "waspada" | "normal" | "surplus";
+}
+
 export interface InflasiWilayahMl {
   wilayahKode: string;
   tingkat: string;
@@ -397,6 +411,8 @@ export interface InflasiWilayahMl {
   proyeksi: Nilai3Ml;
   aktual: Nilai3Ml & { periode: string | null };
   penyumbang: { komoditasKode: string; nama: string; andil: number | null }[];
+  /** Perubahan indeks harga pangan dari harga terbit (bukan prediksi dan bukan inflasi resmi). */
+  tekananHarga: TekananHargaMl | null;
   kalibrasi: { metode: string | null; brier: number | null };
   penjelasan: PenjelasanMl | null;
 }
@@ -546,8 +562,8 @@ export interface WilayahMl {
   wilayahKode: string;
   tingkat: string;
   komoditasForecast: string[];
-  /** Perubahan harga terbesar yang diprediksi, satu baris per horizon. */
-  prediksi: PrediksiWilayahMl[];
+  /** Perubahan harga terbit yang paling perlu dilihat, satu baris per jendela hari. */
+  perubahan: PerubahanHargaWilayah[];
   inflasi: {
     kelas: string | null;
     kelayakan: KelayakanMl;
@@ -561,16 +577,16 @@ export interface WilayahMl {
   sinyalAktif: RingkasanEwsMl;
 }
 
-export interface PrediksiWilayahMl {
-  horizon: number;
-  tanggal: string | null;
+export interface PerubahanHargaWilayah {
+  /** Panjang jendela dalam hari. */
+  jendela: number;
+  /** Tanggal harga pembandingnya. */
+  sejak: string | null;
   perubahanPct: number;
   status: MarkerWilayah["status"];
-  /** Kosong bila semua komoditas diprediksi tetap. */
+  /** Kosong bila harga semua komoditas tetap. */
   komoditas: string | null;
   jumlahKomoditas: number;
-  /** Komoditas yang prediksinya bukan sekadar harga terakhir yang dipertahankan. */
-  dariModel: number;
 }
 
 export interface KlasterWilayahMl {
@@ -787,6 +803,15 @@ export function toInflasiWilayahMl(w: InflasiWilayahMentah): InflasiWilayahMl {
     bukanInflasiResmi: w.bukan_inflasi_resmi ?? w.target !== "RESMI_BPS",
     proyeksi: toNilai3(w.proyeksi),
     aktual: { ...toNilai3(w.aktual), periode: str(w.aktual?.periode) },
+    tekananHarga: w.tekanan_harga
+      ? {
+          perubahanPct: w.tekanan_harga.perubahan_pct,
+          jendelaHari: w.tekanan_harga.jendela_hari,
+          sejak: str(w.tekanan_harga.sejak),
+          jumlahKomoditas: w.tekanan_harga.jumlah_komoditas,
+          status: w.tekanan_harga.status,
+        }
+      : null,
     penyumbang: (w.penyumbang ?? []).map((p) => ({
       komoditasKode: p.komoditas_kode,
       nama: p.nama,
@@ -1020,14 +1045,13 @@ export function toLampiranMl(
         tingkat:
           w.tingkat ?? (w.wilayah_kode.length <= 2 ? "PROVINSI" : "KABUPATEN"),
         komoditasForecast: [...(w.komoditas_forecast ?? [])],
-        prediksi: (w.prediksi ?? []).map((p) => ({
-          horizon: p.horizon,
-          tanggal: str(p.tanggal),
+        perubahan: (w.perubahan ?? []).map((p) => ({
+          jendela: p.jendela_hari,
+          sejak: str(p.sejak),
           perubahanPct: p.perubahan_pct,
           status: p.status,
           komoditas: str(p.komoditas_nama),
           jumlahKomoditas: p.jumlah_komoditas,
-          dariModel: p.dari_model,
         })),
         inflasi: w.inflasi
           ? {

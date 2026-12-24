@@ -1,11 +1,11 @@
-//! Background scheduler: every source at 06:00 WIB except the official ones, those (`DJPK`, `SP2KP`) at 08:00 WIB
+//! Background scheduler: every source at 06:00 WIB except `DJPK`, that one at 08:00 WIB
 //! from Monday to Saturday, and the hourly field entries (`LAPANGAN` via `ml.v_raw_harga`).
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, Timelike, Utc};
-use crawler_core::domain::{CrawlerError, TriggerType};
+use crawler_core::domain::{CrawlerError, RunSummary, TriggerType};
 use crawler_core::incremental::{OFFICIAL_SLOT_SOURCES, official_slot_due, to_wib};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -17,6 +17,8 @@ use crate::state::CrawlerState;
 
 pub const DAILY_RUN_HOUR_WIB: u32 = 6;
 pub const SCHEDULER_TICK_SECONDS: u64 = 30;
+/// Dataset with the daily prices of every regency.
+const SP2KP_DAILY_PRICES: &str = "sp2kp_kemendag_harian";
 
 /// A daily slot of the scheduler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,9 +67,16 @@ async fn run_slot(state: &CrawlerState, slot: Slot, cancel: &CancellationToken) 
         return Ok(true);
     }
     tracing::info!(slot = slot.name(), ?sources, "crawl terjadwal dimulai");
+    // Training starts when the daily prices are in, not minutes later when the last statistic is.
+    let on_progress = |_: &str, dataset: &str, _: usize, _: usize, summary: Option<&RunSummary>| {
+        if let Some(s) = summary.filter(|s| dataset == SP2KP_DAILY_PRICES && s.has_new_data()) {
+            let (url, summary) = (state.config.ml_pipeline_url.clone(), s.clone());
+            tokio::spawn(async move { notify_ml_pipeline(&url, std::slice::from_ref(&summary)).await });
+        }
+    };
     let report = state
         .orchestrator
-        .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), None)
+        .run_sources(&sources, TriggerType::Scheduled, None, None, None, cancel.clone(), Some(&on_progress))
         .await?;
     notify_ml_pipeline(&state.config.ml_pipeline_url, &report.summaries).await;
     if !report.postponed_hosts.is_empty() {
@@ -168,7 +177,11 @@ mod tests {
         for source in DAILY_SOURCE_ORDER {
             assert_eq!(Slot::ALL.iter().filter(|s| s.runs(source)).count(), 1, "{source}");
         }
-        assert!(Slot::Resmi.runs("DJPK") && Slot::Resmi.runs("SP2KP") && Slot::Harian.runs("PIHPS"));
+        assert!(Slot::Resmi.runs("DJPK"));
+        // Prices and the monthly BPS figures are fetched before the morning training.
+        for source in ["PIHPS", "SP2KP", "BPS"] {
+            assert!(DAILY_SOURCE_ORDER.contains(&source) && Slot::Harian.runs(source), "{source}");
+        }
     }
 
     #[test]

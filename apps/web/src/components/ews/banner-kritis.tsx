@@ -3,20 +3,22 @@
 import { ArrowRight, Siren } from "lucide-react";
 import Link from "next/link";
 import { useSession } from "@/lib/auth/session-context";
+import { usePeringatanTampil } from "@/lib/ews/tampil-peringatan";
 import { useKritisBaru } from "@/lib/query/hooks";
 import { can } from "@/lib/rbac/permissions";
 import { PengelolaToastKritis } from "./ews-toast";
 
 /**
  * Banner global peringatan KRITIS yang belum ditindaklanjuti, untuk semua pemegang `ews.lihat`. Tidak punya tombol
- * tutup: hilang hanya bila server menyatakan tidak ada lagi KRITIS berstatus BARU. Menempel di bawah topbar saat
+ * tutup: hilang bila server menyatakan tidak ada lagi KRITIS berstatus BARU, atau bila sakelar di topbar dimatikan. Menempel di bawah topbar saat
  * dokumen digulir (mobile). Toast KRITIS dikelola dari data yang sama.
  */
 export function BannerKritis() {
   const sesi = useSession();
   const bolehLihat = can(sesi, "ews.lihat");
+  const tampil = usePeringatanTampil();
   const { data } = useKritisBaru(bolehLihat);
-  if (!bolehLihat || !data) return null;
+  if (!bolehLihat || !tampil || !data) return null;
 
   return (
     <>

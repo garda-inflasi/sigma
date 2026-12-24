@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 export interface RadarWilayahPanelProps {
   markers?: MarkerWilayah[];
   metaStatus?: MetaStatus;
-  /** Diisi bila angkanya prediksi model, bukan status neraca. */
-  horizonPrediksi?: number;
+  /** Diisi bila angkanya perubahan harga terbit, bukan status neraca. */
+  jendelaHarga?: number;
   heatmap?: Heatmap;
   cuaca?: CuacaWilayah[];
   selectedKab?: string;
@@ -21,7 +21,7 @@ export interface RadarWilayahPanelProps {
 export const RadarWilayahPanel = memo(function RadarWilayahPanel({
   markers,
   metaStatus = META_STATUS,
-  horizonPrediksi,
+  jendelaHarga,
   heatmap,
   cuaca,
   selectedKab,
@@ -75,8 +75,8 @@ export const RadarWilayahPanel = memo(function RadarWilayahPanel({
             Radar Wilayah Aceh
           </h2>
           <p className="truncate text-[11px] text-muted-foreground">
-            {horizonPrediksi
-              ? `Prediksi perubahan harga ${horizonPrediksi} hari ke depan`
+            {jendelaHarga
+              ? `Perubahan harga ${jendelaHarga} hari terakhir`
               : "Klik kabupaten/kota untuk mengunci peta & tren"}
           </p>
         </div>

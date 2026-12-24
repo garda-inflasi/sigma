@@ -61,6 +61,11 @@ impl PgOps1116 {
         crate::PgMlTerbitOps::new(self.pool.clone())
     }
 
+    /// Training runs and crawls in one history.
+    pub fn riwayat(&self) -> crate::riwayat_ops::PgRiwayatOps {
+        crate::riwayat_ops::PgRiwayatOps::new(self.pool.clone())
+    }
+
     // ── 12: Peta Spasial ────────────────────────────────────────────────────
 
     /// Regencies with the commodity of the largest price change in the newest balance; with `tanpa_demo` seed

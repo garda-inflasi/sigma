@@ -171,7 +171,7 @@ impl CrawlerControlState {
     pub fn snapshot(&self) -> ControlSnapshot {
         let mut jadwal = BTreeMap::new();
         jadwal.insert("harian".into(), "Setiap hari 06:00 WIB".into());
-        jadwal.insert("resmi".into(), "Senin–Sabtu 08:00 WIB (DJPK, SP2KP)".into());
+        jadwal.insert("resmi".into(), "Senin–Sabtu 08:00 WIB (DJPK)".into());
         jadwal.insert("lapangan".into(), "Tiap 1 jam (xx:00 WIB)".into());
 
         let Ok(guard) = self.inner.lock() else {

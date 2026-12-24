@@ -880,7 +880,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
 pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), String> {
     cfg.validate_production()?;
     if opts.once {
-        match run_cycle_once(cfg, &opts).await? {
+        match crate::riwayat::run_cycle_logged(cfg, &opts, &CycleRequest::default()).await? {
             CycleRun::Completed(outputs) => {
                 println!(
                     "{}",
@@ -934,7 +934,7 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
             _ = tokio::time::sleep(std::time::Duration::from_secs_f64(wait_secs.max(1.0))) => {
                 // Same path as `POST /run`, so /status shows scheduled cycles and runs never overlap.
                 let job_id = format!("JADWAL-{}", Utc::now().timestamp_millis());
-                match scheduler_state.start(Some(job_id), CycleRequest::default()) {
+                match scheduler_state.start(Some(job_id), CycleRequest { terjadwal: true, ..CycleRequest::default() }) {
                     (Some(task), _) => {
                         if let Err(err) = task.await {
                             tracing::error!(error = %err, "siklus terjadwal berhenti tidak wajar");

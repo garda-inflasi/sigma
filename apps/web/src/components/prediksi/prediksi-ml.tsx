@@ -182,7 +182,7 @@ export function itemRingkasanMl(
       onClick: opsi.bukaKomoditas,
     },
     {
-      label: "Model pemenang",
+      label: item?.model.fallback ? "Model dipakai" : "Model pemenang",
       nilai: !item
         ? "–"
         : item.model.adalahBaseline

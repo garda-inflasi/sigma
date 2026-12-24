@@ -5,7 +5,9 @@ use ml_domain::constants::INFERENCE_Z_80;
 use ml_domain::entities::QuantilePoint;
 use serde_json::{Value, json};
 
-use crate::backtest::{EvalPoint, MAX_HORIZON};
+use ml_features::panel::CommodityPanel;
+
+use crate::backtest::{EvalPoint, HORIZONS, MAX_HORIZON};
 
 /// A series whose last real observation is older than this many days before the cycle date is not published.
 pub const MAX_CUTOFF_AGE_DAYS: i64 = 7;
@@ -89,6 +91,63 @@ pub fn sigma_path(own: &[(usize, f64)], pooled: &[(usize, f64)], daily_vol: Opti
         out.push(running);
     }
     out
+}
+
+/// Days of history the interval around a held price is measured on.
+const BAND_WINDOW_DAYS: usize = 365;
+const BAND_MIN_POINTS: usize = 20;
+
+/// The 10% and 90% points of what prices really did over each horizon (`h`, log change).
+pub type ChangeBand = Vec<(usize, f64, f64)>;
+
+fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
+    let at = q * sorted.len().checked_sub(1)? as f64;
+    let (lo, hi) = (*sorted.get(at.floor() as usize)?, *sorted.get(at.ceil() as usize)?);
+    Some(lo + (hi - lo) * at.fract())
+}
+
+/// Observed changes of the given series over the year before day `end`; only targets seen by `end` count.
+pub fn change_band(panel: &CommodityPanel, series: impl Iterator<Item = usize> + Clone, end: usize) -> ChangeBand {
+    HORIZONS
+        .iter()
+        .filter_map(|&h| {
+            let last = end.checked_sub(h)?;
+            let from = (last + 1).saturating_sub(BAND_WINDOW_DAYS);
+            let mut moves: Vec<f64> = series
+                .clone()
+                .flat_map(|s| (from..=last).filter_map(move |t| panel.target(s, t, h)))
+                .collect();
+            if moves.len() < BAND_MIN_POINTS {
+                return None;
+            }
+            moves.sort_by(f64::total_cmp);
+            Some((h, quantile(&moves, 0.1)?, quantile(&moves, 0.9)?))
+        })
+        .collect()
+}
+
+/// Half-widths below and above a held price for steps 1..=30: the mean of the series' own band and the commodity's.
+/// `None` until the commodity has a year-window band.
+pub fn band_widths(own: &ChangeBand, commodity: &ChangeBand) -> Option<(Vec<f64>, Vec<f64>)> {
+    if commodity.is_empty() {
+        return None;
+    }
+    let (mut below, mut above) = (Vec::new(), Vec::new());
+    for &(h, lo, hi) in commodity {
+        let (lo, hi) = own
+            .iter()
+            .find(|b| b.0 == h)
+            .map_or((lo, hi), |b| (0.5 * (lo + b.1), 0.5 * (hi + b.2)));
+        below.push((h, (-lo).max(0.0) / INFERENCE_Z_80));
+        above.push((h, hi.max(0.0) / INFERENCE_Z_80));
+    }
+    let widths = |anchors: &[(usize, f64)]| {
+        sigma_path(anchors, &[], None)
+            .into_iter()
+            .map(|s| s * INFERENCE_Z_80)
+            .collect()
+    };
+    Some((widths(&below), widths(&above)))
 }
 
 /// Quantile path from a median log path and half-widths below/above (already including the z factor).
@@ -209,6 +268,25 @@ mod tests {
         assert!((vol[29] - 0.01 * 30f64.sqrt()).abs() < 1e-12);
         let floor = sigma_path(&[], &[], None);
         assert!(floor[0] > 0.0);
+    }
+
+    #[test]
+    fn held_price_interval_follows_the_changes_seen_before() {
+        assert_eq!(quantile(&[0.0, 1.0, 2.0, 3.0, 4.0], 0.1), Some(0.4));
+        assert_eq!(quantile(&[], 0.1), None);
+        // Rises are larger than falls in the commodity; this series moved half as much.
+        let commodity = vec![(7, -0.04, 0.10), (14, -0.06, 0.16), (30, -0.08, 0.24)];
+        let own = vec![(7, -0.02, 0.05), (14, -0.03, 0.08), (30, -0.04, 0.12)];
+        let (below, above) = band_widths(&own, &commodity).unwrap();
+        assert!((below[6] - 0.03).abs() < 1e-12 && (above[6] - 0.075).abs() < 1e-12);
+        assert!((above[29] - 0.18).abs() < 1e-12);
+        assert!(above.windows(2).all(|w| w[1] >= w[0]));
+        // Without own history the commodity's band is used; without any, the caller falls back to model errors.
+        assert!((band_widths(&vec![], &commodity).unwrap().1[29] - 0.24).abs() < 1e-12);
+        assert!(band_widths(&own, &vec![]).is_none());
+        // A price that never moved still gets a visible interval.
+        let (flat, _) = band_widths(&vec![], &vec![(7, 0.0, 0.0), (30, 0.0, 0.0)]).unwrap();
+        assert!(flat[0] > 0.0);
     }
 
     #[test]

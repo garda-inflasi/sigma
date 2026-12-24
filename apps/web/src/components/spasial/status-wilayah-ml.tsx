@@ -38,7 +38,7 @@ const TINGKAT: { s: Severity; k: "kritis" | "siaga" | "waspada" | "info" }[] = [
 /**
  * Status hasil training per wilayah (blok `wilayah` dari `/v1/spasial/wilayah`) untuk siklus di URL: sinyal EWS
  * aktif, komoditas ber-forecast, dan sinyal indeks pangan (jujur soal kelayakan). Wilayah tanpa hasil tidak diberi
- * angka. Warna peta dipilih terpisah (`PilihLapisan`): prediksi harga atau neraca pasokan.
+ * angka. Warna peta dipilih terpisah (`PilihLapisan`): perubahan harga atau neraca pasokan.
  */
 export function PanelStatusWilayahMl({
   pilih,

@@ -29,6 +29,20 @@ fn region(code: &str) -> String {
     }
 }
 
+const MONTHS: [&str; 12] = [
+    "januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november",
+    "desember",
+];
+
+/// Name of the sub-index without the month that older raw files append to it (`…_tembakau_januari`). With the month
+/// in the name every month is a series of its own and no change can be computed.
+fn sub_index(indicator: &str) -> &str {
+    match indicator.rsplit_once('_') {
+        Some((name, month)) if MONTHS.contains(&month) => name,
+        _ => indicator,
+    }
+}
+
 /// Month-on-month change (%) of the food CPI per regency (province rows under `"11"`).
 pub fn macro_points_from_records(records: &[RawPriceRecord]) -> BTreeMap<String, Vec<MacroPoint>> {
     // (region, indicator) -> month -> index value
@@ -43,7 +57,7 @@ pub fn macro_points_from_records(records: &[RawPriceRecord]) -> BTreeMap<String,
         };
         if v.is_finite() && v > 0.0 {
             levels
-                .entry((region(kab), r.indikator.as_str()))
+                .entry((region(kab), sub_index(&r.indikator)))
                 .or_default()
                 .insert(end, v);
         }
@@ -111,6 +125,17 @@ mod tests {
             jenis_data: "AKTUAL".into(),
             status_validasi: None,
         }
+    }
+
+    #[test]
+    fn a_month_in_the_name_of_a_series_is_not_part_of_it() {
+        let points = macro_points_from_records(&[
+            rec("1171", "ihk_01_makanan_makanan_september", 2026, 9, 100.0),
+            rec("1171", "ihk_01_makanan_makanan_oktober", 2026, 10, 102.0),
+            rec("1171", "ihk_01_makanan_makanan", 2026, 11, 102.0),
+        ]);
+        let values: Vec<f64> = points["1171"].iter().map(|p| (p.value * 1e6).round() / 1e6).collect();
+        assert_eq!(values, [2.0, 0.0]);
     }
 
     #[test]

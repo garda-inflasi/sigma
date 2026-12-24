@@ -160,6 +160,33 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     assert!(a["petugas"].as_array().unwrap().iter().all(|p| p["kabupaten_kode"] == KAB && p["tugas_aktif"].is_i64()));
     assert_eq!((&a["tanggal"], &a["jendela_hari"]), (&json!("2032-03-10"), &json!(7)));
 
+    // Real price change for the maps: within one source only. PIHPS has no price a week earlier in Banda Aceh, so
+    // SP2KP is used there; in Sabang PIHPS has the pair and wins over SP2KP.
+    let sp2kp: Vec<_> = [(KAB, 0, 11_000.0), (KAB, 7, 10_000.0), (KAB, 31, 8_000.0), ("1172", 9, 10_000.0)]
+        .into_iter()
+        .map(|(kab, n, harga)| pg_shared::HargaEksternalRow {
+            komoditas_kode: KODE.into(),
+            kabupaten_kode: kab.into(),
+            tanggal: hari - Duration::days(n),
+            harga,
+        })
+        .collect();
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-SP2KP", &sp2kp).await.unwrap();
+    let lama = [pg_shared::HargaEksternalRow {
+        komoditas_kode: KODE.into(),
+        kabupaten_kode: "1172".into(),
+        tanggal: hari - Duration::days(10),
+        harga: 28_000.0,
+    }];
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-BI", &lama).await.unwrap();
+    let ubah = postgres_primary::PgMlTerbitOps::new(pool.clone()).perubahan_harga(hari).await.unwrap();
+    let ubah: Vec<_> = ubah
+        .iter()
+        .filter(|p| p.komoditas_kode == KODE)
+        .map(|p| (p.kabupaten_kode.as_str(), p.jendela_hari, (hari - p.sejak).num_days(), p.perubahan_pct))
+        .collect();
+    assert_eq!(ubah, [(KAB, 7, 7, 10.0), (KAB, 30, 31, 37.5), ("1172", 7, 10, -25.0)]);
+
     bersihkan(&pool).await;
     worker.run_dashboard_refresh(postgres_primary::derive_lock_key("uji_dashboard_refresh")).await.unwrap();
 }

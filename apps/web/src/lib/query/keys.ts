@@ -1,3 +1,4 @@
+import type { FilterRiwayat } from "@/lib/api/riwayat-pipeline";
 import type { AuditFilter } from "@/lib/api/audit";
 import type { FilterOperasional, SaringanOperasional } from "@/lib/api/dashboard";
 import type { HargaParams } from "@/lib/api/harga";
@@ -107,6 +108,8 @@ export const qk = {
     freshness: () => ["crawler", "freshness", env()] as const,
     cycles: (limit = 24) => ["crawler", "cycles", limit, env()] as const,
     jobs: () => ["crawler", "jobs", env()] as const,
+    /** Riwayat pelatihan ML dan crawl. */
+    riwayat: (filter: FilterRiwayat, page: number) => ["crawler", "riwayat", filter, page, env()] as const,
     /** Dataset viewer: daftar run berarsip Parquet dan pratinjau isi satu run. */
     datasets: (params: ParamDaftarDataset = {}) => ["crawler", "datasets", params, env()] as const,
     pratinjau: (runId: string, saring: SaringPratinjau, page: number, limit: number) =>

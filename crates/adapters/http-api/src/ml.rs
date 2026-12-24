@@ -1,4 +1,4 @@
-//! ML integration HTTP routes (8 `/v1/ml/*` endpoints; ZERO MongoDB, PG hot serving + SSE).
+//! ML integration HTTP routes (9 `/v1/ml/*` endpoints; ZERO MongoDB, PG hot serving + SSE).
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -9,11 +9,13 @@ use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::NaiveDate;
 use futures_core::Stream;
 use http::{HeaderValue, Method, StatusCode, header};
 use http_core::{ApiError, ProblemCode, RoutePolicy, RouteTable};
 use kernel::Principal;
 use postgres_primary::PgMlTerbitOps;
+use postgres_primary::riwayat_ops::FilterRiwayat;
 pub use redis_adapter::ML_JOBS_REDIS_CHANNEL;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +28,7 @@ use crate::ml_lampiran::{cycle_id_valid, kesegaran, siklus_json};
 pub const ML_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, bool, &str)] = &[
     (Method::GET, "/v1/ml/cycles", "prediksi.lihat", 64 * 1024, 10, false, "Daftar siklus ML (Redis -> PG hot serving)"),
     (Method::GET, "/v1/ml/cycles/{cycle_id}", "prediksi.lihat", 64 * 1024, 10, false, "Detail siklus pipeline ML"),
+    (Method::GET, "/v1/ml/riwayat", "sumber.lihat", 64 * 1024, 10, false, "Riwayat pelatihan ML dan crawl"),
     (Method::GET, "/v1/ml/freshness", "sumber.lihat", 64 * 1024, 10, false, "Kesegaran crawler & pipeline"),
     (Method::GET, "/v1/ml/jobs", "sumber.lihat", 64 * 1024, 10, false, "Daftar job crawler/pipeline"),
     (Method::GET, "/v1/ml/jobs/stream", "sumber.lihat", 64 * 1024, 0, true, "SSE stream progres job ML (tanpa timeout L3)"),
@@ -204,6 +207,75 @@ async fn list_cycles(
     }
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct RiwayatQuery {
+    page: Option<i64>,
+    limit: Option<i64>,
+    jenis: Option<String>,
+    status: Option<String>,
+    pemicu: Option<String>,
+    sumber: Option<String>,
+    dari: Option<String>,
+    sampai: Option<String>,
+    cari: Option<String>,
+}
+
+/// Turn the query of `/v1/ml/riwayat` into filters; an unknown value is an error, not an empty list.
+fn filter_riwayat(q: &RiwayatQuery) -> Result<FilterRiwayat, String> {
+    let isi = |v: &Option<String>| v.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let daftar = |nama: &str, v: &Option<String>, sah: &[&str]| -> Result<Vec<String>, String> {
+        let hasil: Vec<String> = v
+            .iter()
+            .flat_map(|s| s.split(','))
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        match hasil.iter().find(|s| !sah.contains(&s.as_str())) {
+            Some(asing) => Err(format!("{nama} tidak dikenal: {asing}")),
+            None => Ok(hasil),
+        }
+    };
+    let tanggal = |nama: &str, v: &Option<String>| match isi(v) {
+        Some(s) => NaiveDate::parse_from_str(&s, "%Y-%m-%d")
+            .map(Some)
+            .map_err(|_| format!("{nama} harus berformat YYYY-MM-DD")),
+        None => Ok(None),
+    };
+    let f = FilterRiwayat {
+        jenis: daftar("jenis", &q.jenis, &["LATIH", "CRAWL"])?.into_iter().next(),
+        status: daftar("status", &q.status, &["BERHASIL", "SEBAGIAN", "DILEWATI", "GAGAL", "BERJALAN"])?,
+        pemicu: daftar("pemicu", &q.pemicu, &["JADWAL", "CRAWLER", "MANUAL", "BACKFILL", "TIDAK_TERCATAT"])?,
+        sumber: isi(&q.sumber).map(|s| s.to_ascii_uppercase()),
+        dari: tanggal("dari", &q.dari)?,
+        sampai: tanggal("sampai", &q.sampai)?,
+        cari: isi(&q.cari).map(|s| s.chars().take(100).collect()),
+    };
+    if f.dari.zip(f.sampai).is_some_and(|(a, b)| a > b) {
+        return Err("dari tidak boleh sesudah sampai".into());
+    }
+    Ok(f)
+}
+
+async fn list_riwayat(deps: Option<Extension<G1LiveDeps>>, Query(q): Query<RiwayatQuery>) -> Response {
+    let Some(ops) = deps.and_then(|Extension(d)| d.ops_11_16.map(|o| o.riwayat())) else {
+        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter ML belum di-wire").into_response();
+    };
+    let filter = match filter_riwayat(&q) {
+        Ok(f) => f,
+        Err(pesan) => return ApiError::new(ProblemCode::ValidationFailed, pesan).into_response(),
+    };
+    let page = q.page.unwrap_or(1).clamp(1, 1_000_000);
+    let limit = q.limit.unwrap_or(25).clamp(1, MAKS_SIKLUS);
+    match ops.daftar(&filter, page, limit).await {
+        Ok((items, total)) => Json(json!({
+            "code": "OK",
+            "data": { "items": items, "total": total, "page": page, "limit": limit },
+        }))
+        .into_response(),
+        Err(e) => http_core::internal_error("ml", e),
+    }
+}
+
 async fn get_cycle(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
@@ -288,7 +360,7 @@ async fn jobs_snapshot(live: &G1LiveDeps) -> Result<Value, Response> {
             "logs": [],
             "jadwal": {
                 "harian": "Setiap hari 06:00 WIB",
-                "resmi": "Senin–Sabtu 08:00 WIB (DJPK, SP2KP)",
+                "resmi": "Senin–Sabtu 08:00 WIB (DJPK)",
                 "lapangan": "Tiap 1 jam (xx:00 WIB)"
             },
             "slot_terakhir": {}
@@ -498,6 +570,7 @@ pub fn routes() -> Router {
     Router::new()
         .route("/v1/ml/cycles", get(list_cycles))
         .route("/v1/ml/cycles/{cycle_id}", get(get_cycle))
+        .route("/v1/ml/riwayat", get(list_riwayat))
         .route("/v1/ml/freshness", get(list_freshness))
         .route("/v1/ml/jobs", get(list_jobs))
         .route("/v1/ml/jobs/stream", get(ml_jobs_stream))
@@ -516,6 +589,31 @@ mod tests {
             gagal_saja,
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn history_filters_accept_known_values_only() {
+        let q = |f: fn(&mut RiwayatQuery)| {
+            let mut q = RiwayatQuery::default();
+            f(&mut q);
+            filter_riwayat(&q)
+        };
+        let f = q(|q| {
+            q.jenis = Some("latih".into());
+            q.status = Some("gagal, berhasil".into());
+            q.cari = Some("  ".into());
+            q.dari = Some("2026-12-24".into());
+            q.sampai = Some("2026-12-24".into());
+        })
+        .unwrap();
+        assert_eq!((f.jenis.as_deref(), f.status.len(), f.cari), (Some("LATIH"), 2, None));
+        assert!(q(|q| q.status = Some("ANEH".into())).is_err());
+        assert!(q(|q| q.sampai = Some("24-12-2026".into())).is_err());
+        assert!(q(|q| {
+            q.dari = Some("2026-12-24".into());
+            q.sampai = Some("2026-12-23".into());
+        })
+        .is_err());
     }
 
     #[test]

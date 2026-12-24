@@ -6,7 +6,7 @@
 //! days.
 //!
 //! For every week the pooled models are fitted on targets observed by the first origin of the week, the champion of
-//! each series is chosen by the production rule ([`select`]) from the 28 origins whose targets were known by then,
+//! each series is chosen by the production rule ([`select`]) from the 84 origins whose targets were known by then,
 //! and the seven daily origins of the week are scored. Nothing is written to the database or the bucket.
 
 use std::collections::BTreeMap;
@@ -31,19 +31,19 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 
 use crate::backtest::{
-    Candidate, DisasterTreatment, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, ModelOptions,
-    ORIGINS_PER_FOLD, PooledFit, fit_pooled, local_paths_at, select,
+    BLENDED, Candidate, DisasterTreatment, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, ModelOptions,
+    N_FOLDS, ORIGINS_PER_FOLD, PooledFit, blend, commodity_ratios, fit_pooled, local_paths_at, select,
 };
 use crate::config::MlConfig;
 use crate::fusion::build_fused_series;
 use crate::macro_ihk::macro_points_from_records;
 use crate::pipeline::{PipelineInput, commodity_panel};
-use crate::publish::{error_sigma, sigma_path};
+use crate::publish::{band_widths, change_band, error_sigma, sigma_path};
 use crate::series::build_weather_history;
 use crate::worker::{load_live_inputs, load_macro_records};
 
-/// Origins a selection looks back on, as in a cycle: four folds of seven days.
-const SELECTION_ORIGINS: usize = 28;
+/// Origins a selection looks back on, as in a cycle: twelve folds of seven days.
+const SELECTION_ORIGINS: usize = N_FOLDS * ORIGINS_PER_FOLD;
 const THREADS: usize = 4;
 
 #[derive(Debug, Clone)]
@@ -126,19 +126,23 @@ pub fn variants() -> Vec<Variant> {
 struct Acc {
     ape: f64,
     hit: usize,
+    /// Interval score of the 80% interval, in % of the price: its width plus ten times any miss.
+    skor: f64,
     n: usize,
 }
 
 impl Acc {
-    fn add(&mut self, ape: f64, hit: bool) {
+    fn add(&mut self, ape: f64, (hit, skor): (bool, f64)) {
         self.ape += ape;
         self.hit += usize::from(hit);
+        self.skor += skor;
         self.n += 1;
     }
 
     fn merge(&mut self, o: &Self) {
         self.ape += o.ape;
         self.hit += o.hit;
+        self.skor += o.skor;
         self.n += o.n;
     }
 
@@ -155,7 +159,7 @@ struct Split {
 }
 
 impl Split {
-    fn add(&mut self, h: usize, event: bool, ape: f64, hit: bool) {
+    fn add(&mut self, h: usize, event: bool, ape: f64, hit: (bool, f64)) {
         self.all.entry(h).or_default().add(ape, hit);
         if event {
             self.event.entry(h).or_default().add(ape, hit);
@@ -180,6 +184,7 @@ impl Split {
             "mape": round(part.values().map(Acc::mape).sum::<f64>() / k),
             "per_h": part.iter().map(|(h, a)| (h.to_string(), json!(round(a.mape())))).collect::<serde_json::Map<_, _>>(),
             "cakupan_80_pct": round(hit as f64 / n.max(1) as f64 * 100.0),
+            "skor_rentang": round(part.values().map(|a| a.skor / a.n.max(1) as f64).sum::<f64>() / k),
             "n": n,
         })
     }
@@ -358,6 +363,16 @@ fn evaluate_commodity(
         }
     }
     preds.insert(Candidate::RidgeEts, ensemble);
+    let blended: BTreeMap<Key, EvalPoint> = preds
+        .get(&Candidate::Naive)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, p)| {
+            let parts = BLENDED.map(|c| preds.get(&c)?.get(k).map(|q| q.pred_log));
+            Some((*k, EvalPoint { pred_log: blend(p.pred_log, parts)?, ..*p }))
+        })
+        .collect();
+    preds.insert(Candidate::Gabungan, blended);
 
     for (c, points) in &preds {
         let split = out.per_candidate.entry(*c).or_default();
@@ -366,7 +381,7 @@ fn evaluate_commodity(
                 h,
                 panel.calendar[s].near_big_day(panel.date(o + h), EVENT_WINDOW_DAYS),
                 ape(p),
-                false,
+                (false, 0.0),
             );
         }
     }
@@ -403,11 +418,13 @@ fn evaluate_commodity(
             let all: Vec<&EvalPoint> = table.iter().filter_map(|m| m.get(&c)).flatten().collect();
             pooled_sigma.insert(c, error_sigma(&all));
         }
+        let ratios = commodity_ratios(table.iter());
+        let band = change_band(panel, 0..n_s, week);
         for (s, points) in table.iter().enumerate() {
             if points.is_empty() {
                 continue;
             }
-            let sel = select(points);
+            let sel = select(points, &ratios);
             let empty = Vec::new();
             let sigma_of = |c: Candidate| {
                 let mine: Vec<&EvalPoint> = points.get(&c).unwrap_or(&empty).iter().collect();
@@ -417,7 +434,16 @@ fn evaluate_commodity(
                     None,
                 )
             };
-            let (sig, sig_base) = (sigma_of(sel.champion), sigma_of(sel.baseline));
+            let of_errors = |c: Candidate| {
+                let w: Vec<f64> = sigma_of(c).iter().map(|s| s * INFERENCE_Z_80).collect();
+                (w.clone(), w)
+            };
+            // The system as published; the baseline keeps the interval of its recent errors, for comparison.
+            let widths = (sel.champion == Candidate::Naive)
+                .then(|| band_widths(&change_band(panel, std::iter::once(s), week), &band))
+                .flatten()
+                .unwrap_or_else(|| of_errors(sel.champion));
+            let widths_base = of_errors(sel.baseline);
             let mut scored = false;
             for h in HORIZONS {
                 for o in week..(week + ORIGINS_PER_FOLD).min(panel.n_days) {
@@ -425,17 +451,22 @@ fn evaluate_commodity(
                     let Some(base) = get(sel.baseline).or_else(|| get(Candidate::Naive)) else {
                         continue;
                     };
-                    let sys = get(sel.champion).unwrap_or(base);
+                    // As published: the blend stands in for a baseline that won.
+                    let blended = sel.champion.is_baseline().then(|| get(Candidate::Gabungan)).flatten();
+                    let sys = blended.or_else(|| get(sel.champion)).unwrap_or(base);
                     let event = panel.calendar[s].near_big_day(panel.date(o + h), EVENT_WINDOW_DAYS);
-                    let hit = |p: &EvalPoint, sg: &[f64]| {
-                        (p.pred_log - p.actual_log).abs()
-                            <= INFERENCE_Z_80 * sg.get(h - 1).copied().unwrap_or(0.0)
+                    let hit = |p: &EvalPoint, (below, above): &(Vec<f64>, Vec<f64>)| {
+                        let at = |w: &[f64]| w.get(h - 1).copied().unwrap_or(0.0);
+                        let (lo, hi) = (p.pred_log - at(below), p.pred_log + at(above));
+                        let pct = |x: f64| (x - p.pred_log).exp() * 100.0;
+                        let miss = (pct(lo) - pct(p.actual_log)).max(pct(p.actual_log) - pct(hi)).max(0.0);
+                        (miss <= 0.0, pct(hi) - pct(lo) + 10.0 * miss)
                     };
                     let (a, b) = (ape(sys), ape(base));
-                    out.system.add(h, event, a, hit(sys, &sig));
-                    out.baseline.add(h, event, b, hit(base, &sig_base));
-                    own[s].0.add(h, event, a, false);
-                    own[s].1.add(h, event, b, false);
+                    out.system.add(h, event, a, hit(sys, &widths));
+                    out.baseline.add(h, event, b, hit(base, &widths_base));
+                    own[s].0.add(h, event, a, (false, 0.0));
+                    own[s].1.add(h, event, b, (false, 0.0));
                     scored = true;
                 }
             }
@@ -627,9 +658,9 @@ mod tests {
     #[test]
     fn splits_are_balanced_over_horizons() {
         let mut s = Split::default();
-        s.add(7, false, 2.0, true);
-        s.add(7, true, 4.0, false);
-        s.add(30, false, 9.0, true);
+        s.add(7, false, 2.0, (true, 1.0));
+        s.add(7, true, 4.0, (false, 1.0));
+        s.add(30, false, 9.0, (true, 1.0));
         assert!((Split::balanced(&s.all) - 6.0).abs() < 1e-9);
         assert!((Split::balanced(&s.event) - 4.0).abs() < 1e-9);
         assert_eq!(Split::json(&s.all)["n"], 3);

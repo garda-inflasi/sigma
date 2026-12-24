@@ -17,15 +17,15 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
     markers: data,
     metaStatus,
     memuat,
-    prediksiTampil,
-    horizon,
+    hargaTampil,
+    jendela,
   } = usePetaWilayah();
   const urut = useMemo(
     () =>
       (data ?? [])
         .filter(
           (m) =>
-            (prediksiTampil || m.punyaPasar) &&
+            (hargaTampil || m.punyaPasar) &&
             (m.status === "defisit" || m.status === "waspada"),
         )
         .sort(
@@ -33,7 +33,7 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
             metaStatus[a.status].urutan - metaStatus[b.status].urutan ||
             b.delta - a.delta,
         ),
-    [data, metaStatus, prediksiTampil],
+    [data, metaStatus, hargaTampil],
   );
   const tanpaData = (data ?? []).filter(
     (m) => m.punyaPasar && m.status === "tanpa_data",
@@ -43,8 +43,8 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
     <PanelPas
       judul="Wilayah prioritas"
       deskripsi={
-        prediksiTampil
-          ? `Diprediksi naik lebih dari 5% dalam ${horizon} hari`
+        hargaTampil
+          ? `Harga naik lebih dari 5% dalam ${jendela} hari terakhir`
           : "Urut dari yang paling tertekan"
       }
       aksi={
@@ -72,10 +72,10 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
         />
       ) : urut.length === 0 ? (
         <EmptyState
-          {...(prediksiTampil
+          {...(hargaTampil
             ? {
                 title: "Tidak ada kenaikan besar",
-                description: `Tidak ada wilayah yang diprediksi naik lebih dari 5% dalam ${horizon} hari.`,
+                description: `Tidak ada wilayah dengan harga naik lebih dari 5% dalam ${jendela} hari terakhir.`,
               }
             : tanpaData > 0
             ? {

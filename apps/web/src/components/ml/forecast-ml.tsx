@@ -631,7 +631,9 @@ export function PanelPenjelasanMl({
     >
       <div className="space-y-4">
         <div>
-          <p className="text-xs text-muted-foreground">Model pemenang</p>
+          <p className="text-xs text-muted-foreground">
+            {item.model.fallback ? "Model dipakai" : "Model pemenang"}
+          </p>
           <p className="mt-0.5 text-[13px] font-semibold">
             {item.model.adalahBaseline ? (
               <Istilah kunci="persistensi">
@@ -829,7 +831,7 @@ export function PanelModelSiklusMl({
               <tr className="text-left text-xs text-muted-foreground">
                 {[
                   "Komoditas",
-                  "Model pemenang",
+                  "Model dipakai",
                   "MAPE",
                   "MAPE baseline",
                   "RMSE",

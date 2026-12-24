@@ -6,7 +6,7 @@ import {
   mockAnalisisPemerataan,
   mockTambahanEksekutif,
 } from "@/lib/api/pemerataan-mock";
-import { META_PREDIKSI } from "./aceh";
+import { META_HARGA } from "./aceh";
 import {
   META_NERACA,
   SKALA_INFLASI,
@@ -140,7 +140,7 @@ describe("kelompokKategori & markerDariPemerataan", () => {
 describe("markerDaerah", () => {
   const daerah = ringkasan.daerah ?? [];
   const p = (perubahanPct: number, status: "defisit" | "waspada") => ({
-    horizon: 30, tanggal: null, perubahanPct, status, komoditas: "Cabai merah keriting", jumlahKomoditas: 10, dariModel: 2,
+    jendela: 30, sejak: null, perubahanPct, status, komoditas: "Cabai merah keriting", jumlahKomoditas: 10,
   });
 
   it("warna dan angka mengikuti mode", () => {
@@ -167,15 +167,15 @@ describe("markerDaerah", () => {
     assert.ok(markers.some((m) => m.tampilan!.denyut));
   });
 
-  it("mode prediksi: warna sama dengan /peta dan tanpa prediksi abu-abu, bukan stabil", () => {
-    const markers = markerDaerah(daerah, "prediksi", new Map([["1171", p(23.1, "defisit")]]));
+  it("mode harga: warna sama dengan /peta dan tanpa harga abu-abu, bukan stabil", () => {
+    const markers = markerDaerah(daerah, "harga", new Map([["1171", p(23.1, "defisit")]]));
     const ada = markers.find((m) => m.kode === "1171")!;
     assert.equal(ada.status, "defisit");
-    assert.equal(ada.tampilan!.warna, META_PREDIKSI.defisit.warna);
+    assert.equal(ada.tampilan!.warna, META_HARGA.defisit.warna);
     assert.equal(ada.tampilan!.nilai, "+23,1%");
     const kosong = markers.find((m) => m.kode !== "1171")!;
     assert.equal(kosong.status, "tanpa_data");
-    assert.equal(kosong.tampilan!.warna, META_PREDIKSI.tanpa_data.warna);
+    assert.equal(kosong.tampilan!.warna, META_HARGA.tanpa_data.warna);
     assert.equal(kosong.tampilan!.nilai, "–");
   });
 });

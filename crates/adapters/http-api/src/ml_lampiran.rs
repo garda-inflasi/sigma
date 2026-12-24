@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use kernel::{KernelError, Principal};
-use postgres_primary::ml_terbit_ops::{BlokSiklus, ForecastTerbit, SiklusMl};
+use postgres_primary::ml_terbit_ops::{BlokSiklus, ForecastTerbit, InflasiBps, PerubahanHarga, SiklusMl};
 use postgres_primary::{CakupanPeran, PgMlTerbitOps};
 use prediksi::kesegaran::{Asal, KonteksProyeksi, Peringatan, rapikan_jalur};
 use prediksi::proyeksi::{KABUPATEN_BAWAAN, TitikProyeksi, perubahan_pct};
@@ -347,31 +347,32 @@ fn forecast_ringkas_json(f: &ForecastTerbit, s: &SiklusMl, hari_ini: NaiveDate) 
     v
 }
 
-/// Map layer of one region: per horizon the commodity with the largest predicted price change. `dari_model` counts
-/// the series whose forecast is not simply the last price carried forward.
-fn prediksi_wilayah(milik: &[&ForecastTerbit]) -> Vec<Value> {
-    let mut per: BTreeMap<i64, Vec<(f64, Value, &ForecastTerbit)>> = BTreeMap::new();
-    for f in milik {
-        for t in kurva_aman(f).0 {
-            if let (Some(h), Some(d)) = (t["horizon"].as_i64(), t["perubahan_p50_pct"].as_f64()) {
-                per.entry(h).or_default().push((d, t["tanggal"].clone(), f));
-            }
-        }
+/// Map layer of one region: per window one commodity whose published price moved, the largest rise above 5% first and
+/// otherwise the largest move either way. Real prices, not forecasts: most forecasts hold the last price, so a map of
+/// them would call a volatile region stable.
+fn perubahan_wilayah(milik: &[&PerubahanHarga]) -> Vec<Value> {
+    let mut per: BTreeMap<i32, Vec<&PerubahanHarga>> = BTreeMap::new();
+    for p in milik {
+        per.entry(p.jendela_hari).or_default().push(p);
     }
+    let urutan = |p: &PerubahanHarga| {
+        let naik = matches!(spasial::kelas_perubahan_harga(Some(p.perubahan_pct)), "defisit" | "waspada");
+        (naik, p.perubahan_pct.abs())
+    };
     per.into_iter()
-        .filter_map(|(horizon, mut isi)| {
+        .filter_map(|(jendela, mut isi)| {
             isi.sort_by(|a, b| {
-                b.0.abs().total_cmp(&a.0.abs()).then_with(|| a.2.komoditas_kode.cmp(&b.2.komoditas_kode))
+                let ((na, da), (nb, db)) = (urutan(a), urutan(b));
+                nb.cmp(&na).then_with(|| db.total_cmp(&da)).then_with(|| a.komoditas_kode.cmp(&b.komoditas_kode))
             });
-            let (delta, tanggal, f) = isi.first()?;
-            let bergerak = *delta != 0.0;
+            let p = isi.first()?;
+            let bergerak = p.perubahan_pct != 0.0;
             Some(json!({
-                "horizon": horizon, "tanggal": tanggal, "perubahan_pct": delta,
-                "status": spasial::kelas_perubahan_harga(Some(*delta)),
-                "komoditas_kode": bergerak.then_some(&f.komoditas_kode),
-                "komoditas_nama": bergerak.then_some(&f.komoditas_nama),
+                "jendela_hari": jendela, "sejak": p.sejak, "perubahan_pct": p.perubahan_pct,
+                "status": spasial::kelas_perubahan_harga(Some(p.perubahan_pct)),
+                "komoditas_kode": bergerak.then_some(&p.komoditas_kode),
+                "komoditas_nama": bergerak.then_some(&p.komoditas_nama),
                 "jumlah_komoditas": isi.len(),
-                "dari_model": isi.iter().filter(|x| !x.2.is_baseline() && !x.2.is_fallback).count(),
             }))
         })
         .collect()
@@ -446,6 +447,74 @@ fn inflasi_wilayah(s: &Value, xai: &[Value]) -> Value {
     })
 }
 
+/// Region code of the whole province.
+const PROVINSI: &str = "11";
+/// Window of the price pressure per region.
+const JENDELA_TEKANAN: i32 = 30;
+
+/// Food price index change of one region over [`JENDELA_TEKANAN`] days and what each commodity adds to it (points):
+/// real published prices weighted by the assumed CPI weights. `None` when nothing could be compared.
+fn tekanan_harga(milik: &[&PerubahanHarga]) -> Option<(Value, Value)> {
+    let isi: Vec<(&PerubahanHarga, f64)> = milik
+        .iter()
+        .filter(|p| p.jendela_hari == JENDELA_TEKANAN && p.perubahan_pct.is_finite())
+        .map(|p| (*p, spasial::pemerataan::bobot_ihk(&p.komoditas_kode)))
+        .collect();
+    let total: f64 = isi.iter().map(|(_, w)| w).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let bulat = |v: f64| (v * 100.0).round() / 100.0;
+    let mut andil: Vec<(&PerubahanHarga, f64)> =
+        isi.iter().map(|(p, w)| (*p, w * p.perubahan_pct / total)).collect();
+    let indeks: f64 = andil.iter().map(|(_, a)| a).sum();
+    andil.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()).then_with(|| a.0.komoditas_kode.cmp(&b.0.komoditas_kode)));
+    let penyumbang: Vec<Value> = andil
+        .iter()
+        .filter(|(_, a)| bulat(*a) != 0.0)
+        .map(|(p, a)| json!({ "komoditas_kode": p.komoditas_kode, "nama": p.komoditas_nama, "andil": bulat(*a) }))
+        .collect();
+    let ringkas = json!({
+        "perubahan_pct": bulat(indeks), "jendela_hari": JENDELA_TEKANAN,
+        "sejak": isi.iter().map(|(p, _)| p.sejak).min(), "jumlah_komoditas": isi.len(),
+        "status": spasial::kelas_perubahan_harga(Some(indeks)),
+    });
+    Some((ringkas, json!(penyumbang)))
+}
+
+/// Mean change per commodity over the regencies: the prices of the province.
+fn perubahan_provinsi(semua: &[PerubahanHarga]) -> Vec<PerubahanHarga> {
+    let mut per: BTreeMap<&str, Vec<&PerubahanHarga>> = BTreeMap::new();
+    for p in semua.iter().filter(|p| p.jendela_hari == JENDELA_TEKANAN && p.perubahan_pct.is_finite()) {
+        per.entry(p.komoditas_kode.as_str()).or_default().push(p);
+    }
+    per.into_values()
+        .filter_map(|isi| {
+            let rata = isi.iter().map(|p| p.perubahan_pct).sum::<f64>() / isi.len() as f64;
+            Some(PerubahanHarga { kabupaten_kode: PROVINSI.into(), perubahan_pct: rata, ..(*isi.first()?).clone() })
+        })
+        .collect()
+}
+
+/// Fill what the cycle leaves empty with facts: the newest BPS inflation of the region and its price pressure.
+fn lengkapi_tekanan(w: &mut Value, bps: Option<&InflasiBps>, harga: &[&PerubahanHarga]) {
+    if let Some(i) = bps
+        && w["aktual"]["mtm"].is_null()
+    {
+        w["aktual"] = json!({ "periode": i.periode, "mtm": i.mtm, "yoy": i.yoy, "ytd": i.ytd });
+        w["target"] = json!("RESMI_BPS");
+        w["label_target"] = json!(label_target(Some("RESMI_BPS")));
+        w["bukan_inflasi_resmi"] = json!(false);
+    }
+    w["tekanan_harga"] = Value::Null;
+    if let Some((ringkas, penyumbang)) = tekanan_harga(harga) {
+        w["tekanan_harga"] = ringkas;
+        if w["penyumbang"].as_array().is_none_or(Vec::is_empty) {
+            w["penyumbang"] = penyumbang;
+        }
+    }
+}
+
 struct Perakit<'a> {
     ops: PgMlTerbitOps,
     req: &'a Permintaan,
@@ -505,16 +574,27 @@ impl Perakit<'_> {
         };
         let filter = self.req.query("kabupaten_kode");
         let xai = self.ops.blok(&s.cycle_id, BlokSiklus::Penjelasan).await?;
-        let wilayah: Vec<Value> = self
-            .ops
-            .blok(&s.cycle_id, BlokSiklus::Inflasi)
-            .await?
+        let cutoff = s.data_cutoff.unwrap_or_else(hari_ini_wib);
+        let bps = self.ops.inflasi_bps(cutoff).await?;
+        let mut perubahan = self.ops.perubahan_harga(cutoff).await?;
+        perubahan.extend(perubahan_provinsi(&perubahan));
+        let mut baris = self.ops.blok(&s.cycle_id, BlokSiklus::Inflasi).await?;
+        if !baris.is_empty() && baris.iter().all(|w| w["wilayah_kode"] != PROVINSI) {
+            baris.insert(0, json!({ "wilayah_kode": PROVINSI, "target": s.target_inflasi, "layak": false }));
+        }
+        let wilayah: Vec<Value> = baris
             .iter()
             .filter(|w| {
                 let kode = w["wilayah_kode"].as_str().unwrap_or_default();
                 self.boleh_wilayah(kode) && filter.is_none_or(|f| f == kode)
             })
-            .map(|w| inflasi_wilayah(w, &xai))
+            .map(|w| {
+                let mut v = inflasi_wilayah(w, &xai);
+                let kode = w["wilayah_kode"].as_str().unwrap_or_default();
+                let harga: Vec<&PerubahanHarga> = perubahan.iter().filter(|p| p.kabupaten_kode == kode).collect();
+                lengkapi_tekanan(&mut v, bps.get(kode), &harga);
+                v
+            })
             .collect();
         let klasifikasi = &s.model_metrics["klasifikasi"];
         let mut v = Value::Object(meta);
@@ -678,6 +758,8 @@ impl Perakit<'_> {
             Err(v) => return Ok(v),
         };
         let forecast = self.ops.forecast(&s.cycle_id, None, None).await?;
+        let cutoff = s.data_cutoff.unwrap_or_else(hari_ini_wib);
+        let perubahan = self.ops.perubahan_harga(cutoff).await?;
         let inflasi = self.ops.blok(&s.cycle_id, BlokSiklus::Inflasi).await?;
         let klaster = self.ops.blok(&s.cycle_id, BlokSiklus::Klaster).await?;
         let sinyal = self.ops.blok(&s.cycle_id, BlokSiklus::Sinyal).await?;
@@ -687,7 +769,7 @@ impl Perakit<'_> {
             if self.boleh_wilayah(kode) {
                 per.entry(kode.to_string()).or_insert_with(|| {
                     json!({
-                        "wilayah_kode": kode, "tingkat": tingkat(kode), "komoditas_forecast": [], "prediksi": [], "inflasi": null,
+                        "wilayah_kode": kode, "tingkat": tingkat(kode), "komoditas_forecast": [], "perubahan": [], "inflasi": null,
                         "klaster": null, "sinyal_aktif": ringkasan_sinyal(std::iter::empty()),
                     })
                 })[kunci] = isi;
@@ -697,8 +779,14 @@ impl Perakit<'_> {
             let milik: Vec<&ForecastTerbit> = forecast.iter().filter(|f| f.kabupaten_kode == kode).collect();
             let mut komoditas: Vec<&str> = milik.iter().map(|f| f.komoditas_kode.as_str()).collect();
             komoditas.sort_unstable();
-            ambil(&kode, "prediksi", json!(prediksi_wilayah(&milik)));
             ambil(&kode, "komoditas_forecast", json!(komoditas));
+        }
+        let mut harga: BTreeMap<&str, Vec<&PerubahanHarga>> = BTreeMap::new();
+        for p in &perubahan {
+            harga.entry(p.kabupaten_kode.as_str()).or_default().push(p);
+        }
+        for (kode, milik) in harga {
+            ambil(kode, "perubahan", json!(perubahan_wilayah(&milik)));
         }
         for i in &inflasi {
             let target = i["target"].as_str();
@@ -880,27 +968,70 @@ mod tests {
     }
 
     #[test]
-    fn a_region_shows_its_largest_predicted_change_per_horizon() {
-        let titik = |h: i32, tgl: &str, p50: f64| json!({ "horizon": h, "tanggal": tgl, "p10": null, "p50": p50, "p90": null });
-        let naik = forecast_uji(
-            "2026-12-22",
-            json!([titik(7, "2026-12-29", 60_000.0), titik(30, "2027-01-21", 72_000.0)]),
-        );
-        let mut tetap = forecast_uji(
-            "2026-12-22",
-            json!([titik(7, "2026-12-29", 60_000.0), titik(30, "2027-01-21", 60_000.0)]),
-        );
-        tetap.komoditas_kode = "BRS-MED".into();
-        tetap.model_nama = "naive".into();
-        tetap.is_fallback = true;
-        let p = prediksi_wilayah(&[&tetap, &naik]);
-        assert_eq!(p.len(), 2);
-        // Nothing moves in 7 days: no commodity is named as the driver.
-        assert_eq!((&p[0]["status"], &p[0]["komoditas_kode"]), (&json!("normal"), &Value::Null));
-        assert_eq!((&p[1]["status"], &p[1]["komoditas_kode"]), (&json!("defisit"), &json!("CBM-KRT")));
-        assert_eq!((&p[1]["perubahan_pct"], &p[1]["horizon"]), (&json!(20.0), &json!(30)));
-        assert_eq!((&p[1]["jumlah_komoditas"], &p[1]["dari_model"]), (&json!(2), &json!(1)));
-        assert!(prediksi_wilayah(&[]).is_empty());
+    fn price_pressure_adds_up_and_official_inflation_fills_the_gap() {
+        let p = |kab: &str, kode: &str, perubahan_pct: f64| PerubahanHarga {
+            kabupaten_kode: kab.into(),
+            komoditas_kode: kode.into(),
+            komoditas_nama: kode.into(),
+            jendela_hari: 30,
+            sejak: NaiveDate::from_ymd_opt(2026, 11, 23).unwrap(),
+            perubahan_pct,
+        };
+        let isi = [p("1171", "BRS-MED", 0.0), p("1171", "CBM-KRT", -10.0), p("1171", "BWM", 20.0)];
+        let kosong = inflasi_wilayah(&json!({ "wilayah_kode": "1171", "layak": false, "target": "INDEKS_PANGAN" }), &[]);
+        let bps = InflasiBps {
+            periode: NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
+            mtm: -0.3,
+            yoy: Some(4.58),
+            ytd: None,
+        };
+        let mut w = kosong.clone();
+        lengkapi_tekanan(&mut w, Some(&bps), &isi.iter().collect::<Vec<_>>());
+        assert_eq!((&w["aktual"]["mtm"], &w["bukan_inflasi_resmi"]), (&json!(-0.3), &json!(false)));
+        let andil: Vec<f64> = w["penyumbang"].as_array().unwrap().iter().map(|x| x["andil"].as_f64().unwrap()).collect();
+        // An unchanged price is no contributor; the others add up to the index.
+        assert_eq!(andil.len(), 2);
+        let indeks = w["tekanan_harga"]["perubahan_pct"].as_f64().unwrap();
+        assert!((andil.iter().sum::<f64>() - indeks).abs() < 0.011, "{andil:?} {indeks}");
+
+        // Without BPS inflation the region is never called official, and without prices there is no pressure.
+        let mut w = kosong;
+        lengkapi_tekanan(&mut w, None, &[]);
+        assert!(w["tekanan_harga"].is_null() && w["aktual"]["mtm"].is_null());
+        assert_eq!(w["bukan_inflasi_resmi"], true);
+
+        let rata = perubahan_provinsi(&[p("1171", "BWM", 20.0), p("1106", "BWM", 10.0)]);
+        assert_eq!((rata.len(), rata[0].kabupaten_kode.as_str(), rata[0].perubahan_pct), (1, "11", 15.0));
+    }
+
+    #[test]
+    fn a_region_shows_its_largest_rise_and_otherwise_its_largest_move() {
+        let p = |kode: &str, jendela_hari: i32, perubahan_pct: f64| PerubahanHarga {
+            kabupaten_kode: "1171".into(),
+            komoditas_kode: kode.into(),
+            komoditas_nama: kode.into(),
+            jendela_hari,
+            sejak: NaiveDate::from_ymd_opt(2026, 11, 22).unwrap(),
+            perubahan_pct,
+        };
+        let isi = [
+            p("BRS-MED", 7, 0.0),
+            p("CBM-KRT", 7, 0.0),
+            p("BWM", 14, 3.0),
+            p("CBM-KRT", 14, -8.0),
+            p("BWM", 30, 12.5),
+            p("CBM-KRT", 30, -30.0),
+        ];
+        let v = perubahan_wilayah(&isi.iter().collect::<Vec<_>>());
+        assert_eq!(v.len(), 3);
+        // Nothing moved in 7 days: no commodity is named as the driver.
+        assert_eq!((&v[0]["status"], &v[0]["komoditas_kode"]), (&json!("normal"), &Value::Null));
+        assert_eq!((&v[1]["status"], &v[1]["komoditas_kode"]), (&json!("surplus"), &json!("CBM-KRT")));
+        // A rise that needs attention is not hidden behind a larger fall.
+        assert_eq!((&v[2]["status"], &v[2]["komoditas_kode"]), (&json!("defisit"), &json!("BWM")));
+        assert_eq!((&v[2]["perubahan_pct"], &v[2]["jendela_hari"]), (&json!(12.5), &json!(30)));
+        assert_eq!((&v[2]["jumlah_komoditas"], &v[2]["sejak"]), (&json!(2), &json!("2026-11-22")));
+        assert!(perubahan_wilayah(&[]).is_empty());
     }
 
     fn forecast_uji(cutoff: &str, kurva: Value) -> ForecastTerbit {

@@ -20,7 +20,12 @@ pub const SERI_SUMBER_HARI: u64 = 90;
 
 pub const DATA_BASI: &str = "DATA_BASI";
 pub const DATA_DEMO: &str = "DATA_DEMO";
+/// The chosen model could not be used, so the last price replaced it.
 pub const FALLBACK_BASELINE: &str = "FALLBACK_BASELINE";
+/// Holding the last price is the method that tested best.
+pub const HARGA_TERAKHIR: &str = "HARGA_TERAKHIR";
+/// The line follows the blend of all models, because none of them beat the last price.
+pub const MODEL_GABUNGAN: &str = "MODEL_GABUNGAN";
 pub const MODEL_TERTINGGAL: &str = "MODEL_TERTINGGAL";
 pub const INTERVAL_DIPERBAIKI: &str = "INTERVAL_DIPERBAIKI";
 pub const NILAI_TIDAK_VALID: &str = "NILAI_TIDAK_VALID";

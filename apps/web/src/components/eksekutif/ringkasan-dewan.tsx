@@ -7,7 +7,7 @@ import { useCan } from "@/lib/auth/session-context";
 import type { WilayahMl } from "@/lib/api/ml";
 import type { RingkasanEksekutif } from "@/lib/data/types";
 import { aliranTersedia, detailDaerah } from "@/lib/peta/pemerataan";
-import { HORIZON_BAWAAN, horizonPrediksi } from "@/lib/peta/prediksi";
+import { JENDELA_BAWAAN, jendelaHarga } from "@/lib/peta/perubahan-harga";
 import { usePemerataanInflasi } from "@/lib/query/hooks";
 import { AnalisisTetanggaPanel } from "./analisis-tetangga";
 import { DampakAgregatPanel } from "./dampak-agregat";
@@ -29,7 +29,7 @@ export function RingkasanDewan({
   awal,
 }: {
   data?: RingkasanEksekutif;
-  /** Prediksi model per wilayah dari siklus pilihan. */
+  /** Perubahan harga terbit per wilayah sampai siklus pilihan. */
   wilayahMl?: WilayahMl[];
   isLoading?: boolean;
   /** Kab/kota yang dipilih saat pertama tampil; bawaan prioritas teratas. */
@@ -52,25 +52,25 @@ export function RingkasanDewan({
     [data, analisis.data],
   );
 
-  const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
-  const daftarHorizon = useMemo(
-    () => horizonPrediksi(wilayahMl ?? []),
+  const [pilihanJendela, setPilihanJendela] = useState(JENDELA_BAWAAN);
+  const daftarJendela = useMemo(
+    () => jendelaHarga(wilayahMl ?? []),
     [wilayahMl],
   );
-  const horizon = daftarHorizon.includes(pilihanHorizon)
-    ? pilihanHorizon
-    : daftarHorizon[0];
-  const prediksi = useMemo(
+  const jendela = daftarJendela.includes(pilihanJendela)
+    ? pilihanJendela
+    : daftarJendela[0];
+  const perubahan = useMemo(
     () =>
-      horizon === undefined
+      jendela === undefined
         ? undefined
         : new Map(
             (wilayahMl ?? []).flatMap((w) => {
-              const p = w.prediksi.find((x) => x.horizon === horizon);
+              const p = w.perubahan.find((x) => x.jendela === jendela);
               return p ? [[w.wilayahKode, p] as const] : [];
             }),
           ),
-    [wilayahMl, horizon],
+    [wilayahMl, jendela],
   );
 
   if (isLoading || !data)
@@ -99,15 +99,15 @@ export function RingkasanDewan({
           pilih={pilih}
           onPilih={setPilihan}
           aliran={aliran}
-          prediksi={prediksi}
-          horizon={horizon}
-          daftarHorizon={daftarHorizon}
-          onHorizon={setPilihanHorizon}
+          perubahan={perubahan}
+          jendela={jendela}
+          daftarJendela={daftarJendela}
+          onJendela={setPilihanJendela}
           className="lg:col-span-7"
         />
         <DetailDaerahPanel
           detail={detail}
-          prediksi={pilih ? prediksi?.get(pilih) : undefined}
+          perubahan={pilih ? perubahan?.get(pilih) : undefined}
           bolehSpasial={bolehSpasial}
           memuatSpasial={analisis.isLoading}
           galatSpasial={analisis.isError}

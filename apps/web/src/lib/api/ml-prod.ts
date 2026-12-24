@@ -83,6 +83,13 @@ export interface InflasiWilayahMlResponse {
     ytd: number | null;
     periode: string | null;
   };
+  tekanan_harga?: {
+    perubahan_pct: number;
+    jendela_hari: number;
+    sejak?: string | null;
+    jumlah_komoditas: number;
+    status: "defisit" | "waspada" | "normal" | "surplus";
+  } | null;
   penyumbang: PenyumbangMlResponse[];
   penjelasan: PenjelasanMlResponse | null;
 }
@@ -336,7 +343,8 @@ export function toRingkasanEksekutifProd(
     const yoy = prov.aktual.yoy ?? prov.proyeksi.yoy;
     // Kartu "inflasi" hanya untuk inflasi resmi BPS: indeks harga pangan (INDEKS_PANGAN) tidak pernah tampil sebagai
     // inflasi (docs/PIPELINE-DATA-ML.md §3), dan ditampilkan terpisah di panel tekanan harga.
-    if (periode && yoy !== null && inflasiResmi(prov)) {
+    // Angka resmi dari basis data diutamakan: hanya itu yang punya riwayat 12 bulan dan andil inflasi yang benar.
+    if (!base.inflasi && periode && yoy !== null && inflasiResmi(prov)) {
       const sumber: SumberAngka = prov.target === "RESMI_BPS" ? "BPS" : "BI";
       base.inflasi = {
         periode: tanggalLokal(periode),
@@ -352,7 +360,8 @@ export function toRingkasanEksekutifProd(
             yoy,
           },
         ],
-        penyumbang: prov.penyumbang.map((p) => ({
+        // Andil di samping `tekanan_harga` adalah andil indeks harga pangan, bukan andil inflasi.
+        penyumbang: (prov.tekanan_harga ? [] : prov.penyumbang).map((p) => ({
           nama: p.nama || namaKomoditasMl(p.komoditas_kode),
           andil: p.andil ?? 0,
         })),

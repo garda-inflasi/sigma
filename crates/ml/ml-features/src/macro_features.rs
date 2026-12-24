@@ -11,6 +11,8 @@ use ml_domain::indicators::MacroObservation;
 pub const IHK_MAKANAN_MTM: &str = "ihk_makanan_mtm";
 /// Year-on-year CPI inflation (%), BPS key `inflasi_yoy`.
 pub const INFLASI_YOY: &str = "inflasi_yoy";
+/// Month-on-month CPI inflation (%), BPS key `inflasi_mtm`.
+pub const INFLASI_MTM: &str = "inflasi_mtm";
 /// Open unemployment rate (%), BPS key `tpt`.
 pub const TPT: &str = "tpt";
 /// Real regional GDP growth (%), BPS key `pertumbuhan_ekonomi`.
@@ -123,7 +125,7 @@ fn is_aceh_region(code: &str) -> bool {
 }
 
 /// Panel points of the BPS indicators per region (`"11"` = province, `"11xx"` = regency), as published and each
-/// released on its calendar date: inflation y-on-y, open unemployment, real GDP growth and the DJPK budget ratios.
+/// released on its calendar date: inflation m-to-m and y-on-y, open unemployment, real GDP growth and the DJPK budget ratios.
 ///
 /// The farmer terms of trade (NTP) is deliberately not a feature: it exists for the province only, so in a model
 /// pooled over regencies its monthly value marks the month rather than the place, and in walk-forward A/B runs it
@@ -135,6 +137,7 @@ pub fn bps_macro_points(observations: &[MacroObservation]) -> BTreeMap<String, V
         .filter(|o| o.nilai.is_finite() && is_aceh_region(&o.wilayah_kode))
     {
         let indicator = match (o.kunci.as_str(), o.frekuensi.as_str()) {
+            ("inflasi_mtm", "BULANAN") => INFLASI_MTM,
             ("inflasi_yoy", "BULANAN") => INFLASI_YOY,
             ("tpt", "TAHUNAN") => TPT,
             ("pertumbuhan_ekonomi", "TAHUNAN") => PERTUMBUHAN_EKONOMI,

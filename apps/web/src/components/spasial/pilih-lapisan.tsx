@@ -9,30 +9,30 @@ import {
 } from "@/components/ui/select";
 import { komoditasByKode } from "@/lib/data/reference";
 import { KOMODITAS_PERKIRAAN } from "@/lib/peta/neraca-perkiraan";
-import type { LapisanPeta } from "@/lib/peta/prediksi";
+import type { LapisanPeta } from "@/lib/peta/perubahan-harga";
 import { cn } from "@/lib/utils";
 
 const LABEL: Record<LapisanPeta, string> = {
-  prediksi: "Prediksi harga",
+  harga: "Perubahan harga",
   neraca: "Neraca pasokan",
 };
 
-/** Memilih data yang mewarnai peta, dan horizonnya bila yang dipilih adalah prediksi. */
+/** Memilih data yang mewarnai peta, dan jendela harinya bila yang dipilih perubahan harga. */
 export function PilihLapisan({
   lapisan,
   onLapisan,
-  horizon,
-  daftarHorizon,
-  onHorizon,
+  jendela,
+  daftarJendela,
+  onJendela,
   komoditas,
   onKomoditas,
   keterangan,
 }: {
   lapisan: LapisanPeta;
   onLapisan: (l: LapisanPeta) => void;
-  horizon: number;
-  daftarHorizon: number[];
-  onHorizon: (h: number) => void;
+  jendela: number;
+  daftarJendela: number[];
+  onJendela: (h: number) => void;
   /** Terisi bila lapisan neraca memakai perkiraan per komoditas. */
   komoditas?: string;
   onKomoditas: (kode: string) => void;
@@ -41,16 +41,16 @@ export function PilihLapisan({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <Grup label="Warna peta">
-        {(["prediksi", "neraca"] as const).map((l) => (
+        {(["harga", "neraca"] as const).map((l) => (
           <Pilihan key={l} aktif={l === lapisan} onClick={() => onLapisan(l)}>
             {LABEL[l]}
           </Pilihan>
         ))}
       </Grup>
-      {lapisan === "prediksi" && daftarHorizon.length > 0 && (
-        <Grup label="Jangka prediksi">
-          {daftarHorizon.map((h) => (
-            <Pilihan key={h} aktif={h === horizon} onClick={() => onHorizon(h)}>
+      {lapisan === "harga" && daftarJendela.length > 0 && (
+        <Grup label="Jendela perubahan harga">
+          {daftarJendela.map((h) => (
+            <Pilihan key={h} aktif={h === jendela} onClick={() => onJendela(h)}>
               {h} hari
             </Pilihan>
           ))}

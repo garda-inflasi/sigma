@@ -1,3 +1,4 @@
+import { EVALUASI_KOSONG, STATUS_EVALUASI_KOSONG, type EvaluasiModel, type StatusEvaluasi } from "./evaluasi-model";
 import { ApiError, apiFetch, apiFetchEnvelope, mockDelay, MODE_MOCK } from "./client";
 import { getLingkunganData } from "@/lib/stores/ui-store";
 import {
@@ -248,6 +249,20 @@ export const api = {
       MODE_MOCK
         ? Promise.reject(new Error("Menyegarkan proyeksi memerlukan backend dan layanan ML."))
         : apiFetch<SegarkanResponse>("/v1/prediksi/segarkan", { method: "POST", body: JSON.stringify({ komoditas_kode: komoditasKode }) }),
+    /** Akurasi prediksi yang terbit: uji mundur tersimpan dan realisasi. Tanpa backend tidak ada angka contoh. */
+    evaluasiModel: (komoditas: string | null): Promise<EvaluasiModel> =>
+      MODE_MOCK
+        ? mockDelay<EvaluasiModel>(() => EVALUASI_KOSONG)
+        : apiFetch<EvaluasiModel>(`/v1/prediksi/evaluasi${komoditas ? `?komoditas=${encodeURIComponent(komoditas)}` : ""}`),
+    statusEvaluasi: (): Promise<StatusEvaluasi> =>
+      MODE_MOCK
+        ? mockDelay<StatusEvaluasi>(() => STATUS_EVALUASI_KOSONG)
+        : apiFetch<StatusEvaluasi>("/v1/ml/evaluasi/status"),
+    /** Memulai perhitungan ulang uji mundur; 409 bila sedang berjalan. */
+    hitungUlangEvaluasi: (): Promise<StatusEvaluasi> =>
+      MODE_MOCK
+        ? Promise.reject(new Error("Menghitung ulang memerlukan backend dan layanan ML."))
+        : apiFetch<StatusEvaluasi>("/v1/ml/evaluasi/run", { method: "POST", body: "{}" }),
     /** Menghitung galat nyata proyeksi yang sudah jatuh tempo (dasar MAPE realisasi). */
     evaluasi: (): Promise<EvaluasiResponse> =>
       MODE_MOCK

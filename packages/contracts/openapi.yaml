@@ -7589,6 +7589,44 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   /v1/prediksi/evaluasi:
+    get:
+      summary: Akurasi prediksi harga yang terbit
+      description: |
+        Dua bagian yang tidak pernah digabung. `uji_mundur` adalah evaluasi tersimpan terbaru (`ml evaluasi --terbit
+        --simpan`): konfigurasi live diputar ulang per minggu dan dibandingkan dengan harga terakhir pada titik yang
+        sama. `realisasi` membandingkan prediksi yang benar-benar terbit dengan harga resmi dari sumber yang sama
+        setelah tanggal targetnya lewat; per deret, tanggal target, dan horizon dipakai prediksi terakhir yang terbit
+        sebelum hari target (WIB). Angka berlaku untuk seluruh Aceh.
+      operationId: bacaEvaluasiPrediksi
+      tags:
+        - Prediksi
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: komoditas
+          in: query
+          description: Kode komoditas. Tanpa parameter ini, angka gabungan semua komoditas.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Uji mundur dan realisasi; bagian tanpa data membawa `tersedia = false` dan `alasan`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrediksiEvaluasiModelResponse"
+        "400":
+          description: Kode komoditas tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "Tanpa izin `prediksi.lihat`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       summary: Evaluasi proyeksi yang sudah jatuh tempo
       description: |
@@ -8051,6 +8089,51 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
           description: Mongo tidak dikonfigurasi atau tidak tersedia (`data.tersedia` false, `data.alasan`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/ml/evaluasi/status:
+    get:
+      summary: Keadaan perhitungan akurasi prediksi
+      operationId: statusEvaluasiPrediksi
+      tags:
+        - Prediksi
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Keadaan worker; `terjangkau = false` bila layanan ML mati
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusEvaluasiPrediksi"
+
+  /v1/ml/evaluasi/run:
+    post:
+      summary: Hitung ulang akurasi prediksi
+      description: Izin `model.kelola` atau `sumber.kelola`. Hasil lama tetap dipakai sampai perhitungan selesai.
+      operationId: hitungUlangEvaluasiPrediksi
+      tags:
+        - Prediksi
+      security:
+        - BearerAuth: []
+      responses:
+        "202":
+          description: Perhitungan dimulai
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusEvaluasiPrediksi"
+        "409":
+          description: Perhitungan lain sedang berjalan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Layanan ML tidak terjangkau
           content:
             application/json:
               schema:
@@ -15240,6 +15323,113 @@ components:
           type: object
           properties:
             dievaluasi: {type: integer}
+
+    StatusEvaluasiPrediksi:
+      type: object
+      properties:
+        code: {type: string, example: "OK"}
+        data:
+          type: object
+          properties:
+            terjangkau: {type: boolean}
+            berjalan: {type: boolean}
+            mulai: {type: string, format: date-time, nullable: true}
+            selesai: {type: string, format: date-time, nullable: true}
+            gagal: {type: boolean}
+            jam_wib: {type: array, nullable: true, items: {type: string}, example: ["11:30", "19:30"]}
+
+    PrediksiEvaluasiModelResponse:
+      type: object
+      properties:
+        code: {type: string, example: "OK"}
+        data:
+          type: object
+          properties:
+            komoditas_kode: {type: string, nullable: true}
+            komoditas_tersedia:
+              type: array
+              items:
+                type: object
+                properties:
+                  kode: {type: string}
+                  nama: {type: string}
+            uji_mundur: {$ref: "#/components/schemas/PrediksiUjiMundur"}
+            realisasi: {$ref: "#/components/schemas/PrediksiRealisasi"}
+
+    PrediksiUjiMundur:
+      type: object
+      required: [tersedia, alasan]
+      properties:
+        tersedia: {type: boolean}
+        alasan: {type: string, nullable: true}
+        dibuat_pada: {type: string, format: date-time}
+        versi_kode: {type: string}
+        konfigurasi: {type: object, additionalProperties: true}
+        data_mulai: {type: string, format: date}
+        uji_mulai: {type: string, format: date}
+        uji_selesai: {type: string, format: date}
+        kalender_versi: {type: integer, nullable: true}
+        kalender_hash: {type: string, nullable: true}
+        jumlah_seri: {type: integer}
+        jumlah_titik: {type: integer}
+        rincian: {type: object, additionalProperties: true}
+        durasi_ms: {type: integer}
+        ukuran:
+          type: array
+          items: {$ref: "#/components/schemas/PrediksiBarisUkuran"}
+
+    PrediksiRealisasi:
+      type: object
+      required: [tersedia, alasan]
+      properties:
+        tersedia: {type: boolean}
+        alasan: {type: string, nullable: true}
+        jatuh_tempo_pertama: {type: string, format: date, nullable: true}
+        jumlah_jatuh_tempo: {type: integer}
+        tanpa_harga_pembanding: {type: integer}
+        target_dari: {type: string, format: date}
+        target_sampai: {type: string, format: date}
+        jumlah_titik: {type: integer}
+        jumlah_seri: {type: integer}
+        model_terbit: {type: object, additionalProperties: {type: integer}}
+        data_sedikit: {type: boolean}
+        ukuran:
+          type: array
+          items: {$ref: "#/components/schemas/PrediksiBarisUkuran"}
+
+    PrediksiBarisUkuran:
+      type: object
+      properties:
+        lingkup_hari: {type: string, enum: [SEMUA, HARI_BESAR]}
+        horizon_hari: {type: integer, enum: [0, 7, 14, 30], description: 0 berarti gabungan ketiganya dengan bobot sama}
+        n_titik: {type: integer}
+        n_minggu: {type: integer}
+        ukuran:
+          type: object
+          properties:
+            model: {$ref: "#/components/schemas/PrediksiAngkaUkuran"}
+            harga_terakhir: {$ref: "#/components/schemas/PrediksiAngkaUkuran"}
+            rasio: {type: number, nullable: true, description: Galat model / galat harga terakhir; di bawah 1 berarti lebih baik}
+            dasar_rasio: {type: string, enum: [MAE, MAPE]}
+            ik95:
+              type: object
+              nullable: true
+              properties:
+                mape: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+                selisih_mape: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+            ik95_alasan: {type: string, nullable: true}
+
+    PrediksiAngkaUkuran:
+      type: object
+      properties:
+        mape: {type: number}
+        mae_rp: {type: number, nullable: true, description: Hanya per komoditas}
+        rmse_rp: {type: number, nullable: true, description: Hanya per komoditas}
+        bias_pct: {type: number}
+        cakupan_80_pct: {type: number, nullable: true}
+        lebar_rentang_pct: {type: number, nullable: true}
+        pinball_p10_pct: {type: number, nullable: true}
+        pinball_p90_pct: {type: number, nullable: true}
 
     PrediksiRingkasanListResponse:
       type: object

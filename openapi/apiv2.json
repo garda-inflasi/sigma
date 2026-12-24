@@ -3569,6 +3569,28 @@
         "x-permission": "prediksi.lihat"
       }
     },
+    "/v1/ml/evaluasi/run": {
+      "post": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hitung ulang akurasi prediksi (202)",
+        "x-permission": "model.kelola|sumber.kelola"
+      }
+    },
+    "/v1/ml/evaluasi/status": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Keadaan perhitungan akurasi prediksi",
+        "x-permission": "prediksi.lihat"
+      }
+    },
     "/v1/ml/freshness": {
       "get": {
         "security": [
@@ -3787,6 +3809,34 @@
       }
     },
     "/v1/prediksi/evaluasi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Akurasi prediksi: uji mundur & realisasi",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "prediksi.lihat",
+        "x-timeout-secs": 10
+      },
       "post": {
         "responses": {
           "200": {

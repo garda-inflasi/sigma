@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { api, bulk } from "@/lib/api/endpoints";
 import { penggunaApi, type BulkAksi, type CreatePenggunaInput, type UpdatePenggunaInput } from "@/lib/api/pengguna";
@@ -291,6 +292,45 @@ export const useModelPrediksi = () => {
   useDataEnv();
   return useQuery({ queryKey: qk.prediksi.model(), queryFn: api.prediksi.model });
 };
+/** Akurasi prediksi yang terbit; `komoditas` null berarti semua komoditas. */
+export const useEvaluasiModel = (komoditas: string | null) => {
+  useDataEnv();
+  return useQuery({ queryKey: qk.prediksi.evaluasi(komoditas), queryFn: () => api.prediksi.evaluasiModel(komoditas), staleTime: 300_000 });
+};
+/** Keadaan perhitungan evaluasi; begitu perhitungan selesai, hasil di halaman dimuat ulang. */
+export const useStatusEvaluasi = () => {
+  useDataEnv();
+  const qc = useQueryClient();
+  const status = useQuery({
+    queryKey: qk.prediksi.statusEvaluasi(),
+    queryFn: api.prediksi.statusEvaluasi,
+    refetchInterval: (q) => (q.state.data?.berjalan ? 10_000 : 60_000),
+  });
+  const selesai = status.data?.selesai;
+  const terlihat = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (selesai === undefined) return;
+    if (terlihat.current !== undefined && selesai && selesai !== terlihat.current)
+      void qc.invalidateQueries({ queryKey: qk.prediksi.evaluasiAll() });
+    terlihat.current = selesai;
+  }, [selesai, qc]);
+  return status;
+};
+/** Memulai perhitungan ulang evaluasi (izin `model.kelola` atau `sumber.kelola`). */
+export function useHitungUlangEvaluasi() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.prediksi.hitungUlangEvaluasi(),
+    onSuccess: (status) => {
+      qc.setQueryData(qk.prediksi.statusEvaluasi(), status);
+      toast.success("Evaluasi mulai dihitung", { description: "Hasil lama tetap tampil sampai selesai." });
+    },
+    onError: (err) => {
+      void qc.invalidateQueries({ queryKey: qk.prediksi.statusEvaluasi() });
+      toast.error("Evaluasi tidak bisa dimulai", { description: err instanceof Error ? err.message : "Coba lagi beberapa saat." });
+    },
+  });
+}
 /** Status layanan ML; `enabled` mencegah 403 bagi peran tanpa `prediksi.lihat`. */
 export const useStatusMl = (enabled = true) => {
   useDataEnv();

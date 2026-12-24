@@ -61,6 +61,11 @@ impl PgOps1116 {
         crate::PgMlTerbitOps::new(self.pool.clone())
     }
 
+    /// Accuracy of the published price forecasts.
+    pub fn ml_evaluasi(&self) -> crate::PgMlEvaluasiOps {
+        crate::PgMlEvaluasiOps::new(self.pool.clone())
+    }
+
     /// Training runs and crawls in one history.
     pub fn riwayat(&self) -> crate::riwayat_ops::PgRiwayatOps {
         crate::riwayat_ops::PgRiwayatOps::new(self.pool.clone())

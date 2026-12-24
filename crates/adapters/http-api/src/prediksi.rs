@@ -32,6 +32,7 @@ pub const PREDIKSI_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::GET, "/v1/prediksi/registri", "prediksi.lihat", 64 * 1024, 10, "Registri model ML"),
     (Method::GET, "/v1/prediksi/registri/{id}/promosi", "prediksi.lihat", 64 * 1024, 10, "Riwayat promosi model"),
     (Method::GET, "/v1/prediksi/ml", "prediksi.lihat", 64 * 1024, 10, "Status layanan ML"),
+    (Method::GET, "/v1/prediksi/evaluasi", "prediksi.lihat", 64 * 1024, 10, "Akurasi prediksi: uji mundur & realisasi"),
     (Method::GET, "/v1/prediksi/{kode}", "prediksi.lihat", 64 * 1024, 10, "Detail prediksi + XAI"),
     (Method::GET, "/v1/prediksi/{kode}/export", "prediksi.lihat", 64 * 1024, 15, "Ekspor hasil prediksi"),
     (Method::POST, "/v1/prediksi/simulasi", "prediksi.lihat", 64 * 1024, 10, "Simulasi skenario inflasi"),
@@ -546,6 +547,27 @@ async fn mulai_siklus(client: &MlServiceClient) -> Result<Response, Response> {
     Ok(ok(json!({ "proyeksi": 0, "siklus_dimulai": dimulai, "pesan": pesan })))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct EvaluasiQuery {
+    komoditas: Option<String>,
+}
+
+/// Stored backtest and realised accuracy, of all commodities or one. Figures cover the whole of Aceh; no row of a
+/// single regency leaves the database.
+async fn get_evaluasi(deps: Deps, Query(q): Query<EvaluasiQuery>) -> Response {
+    let Some(ops) = deps.as_ref().and_then(|Extension(d)| d.ops_11_16.as_ref()).map(|o| o.ml_evaluasi()) else {
+        return tolak(ProblemCode::ServiceUnavailable, BELUM_TERSAMBUNG);
+    };
+    let kode = match q.komoditas.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => match validate_komoditas_kode(k) {
+            Ok(k) => Some(k),
+            Err(e) => return galat(e),
+        },
+        None => None,
+    };
+    ops.baca(kode.as_deref(), hari_ini_wib()).await.map_or_else(galat, ok)
+}
+
 /// Compare due projections with the observed prices. Needs only the database, so it works while ML is down.
 async fn evaluasi_handler(deps: Deps, principal: Aktor) -> Response {
     let Some(ops) = ops(&deps) else {
@@ -572,7 +594,7 @@ pub fn routes() -> Router {
         .route("/v1/prediksi/simulasi", post(simulasi_handler))
         .route("/v1/prediksi/latih", post(latih_handler))
         .route("/v1/prediksi/segarkan", post(segarkan_handler))
-        .route("/v1/prediksi/evaluasi", post(evaluasi_handler))
+        .route("/v1/prediksi/evaluasi", get(get_evaluasi).post(evaluasi_handler))
         .route("/v1/prediksi/{kode}", get(get_prediksi_detail))
         .route("/v1/prediksi/{kode}/export", get(export_prediksi))
 }

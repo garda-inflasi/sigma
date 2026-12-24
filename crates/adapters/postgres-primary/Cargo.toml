@@ -18,6 +18,7 @@ harga = { path = "../../contexts/harga" }
 ingestion = { path = "../../contexts/ingestion" }
 kpi = { path = "../../contexts/kpi" }
 kalender = { path = "../../contexts/kalender" }
+ml-eval = { path = "../../ml/ml-eval" }
 master = { path = "../../contexts/master" }
 kernel = { path = "../../kernel" }
 security = { path = "../security" }

@@ -34,6 +34,8 @@ describe("hrefHalaman dan bacaPath", () => {
       ["/intervensi", { siklus: "surplus", tab: "tabel" }, "/intervensi/surplus/tabel"],
       ["/peta", { tab: "neraca", wilayah: "1174" }, "/peta/neraca/1174"],
       ["/prediksi", { tab: "simulasi", komoditas: "CBR-RWT", kabupaten: "1174" }, "/prediksi/simulasi/CBR-RWT/1174"],
+      ["/prediksi", { tab: "evaluasi", komoditas: "CBR-RWT" }, "/prediksi/evaluasi/CBR-RWT"],
+      ["/prediksi", { tab: "evaluasi", komoditas: "CBM-KRT" }, "/prediksi/evaluasi/CBM-KRT"],
       ["/audit", { entitas: "kpi_nilai", entitas_id: "a/b & c" }, "/audit/kpi_nilai/a%2Fb%20%26%20c"],
       ["/policy-brief", { aksi: "susun" }, "/policy-brief/susun"],
     ];
@@ -89,6 +91,8 @@ describe("alihkanUrlLama", () => {
       ["/data/harga?status=DIAJUKAN", "/data/harga/diajukan"],
       ["/ews?id=EWS-2000", "/ews/EWS-2000"],
       ["/ews?severity=KRITIS", "/ews/kritis"],
+      ["/prediksi?tab=evaluasi&komoditas=CBM-KRT", "/prediksi/evaluasi/CBM-KRT"],
+      ["/prediksi/model/CBM-KRT", "/prediksi/model"],
       ["/data/indikator?id=BPS%3Antp", "/data/indikator/BPS:ntp"],
       ["/intervensi?siklus=tekanan&tab=tabel", "/intervensi/tekanan/tabel"],
       ["/peta?tab=neraca&wilayah=1174", "/peta/neraca/1174"],

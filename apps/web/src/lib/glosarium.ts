@@ -37,6 +37,21 @@ export const GLOSARIUM = {
   rentangKuantil:
     "P10 dan P90: 80% kemungkinan harga berada di antara keduanya. P50 adalah nilai tengah proyeksi.",
   rmse: "Rata-rata besar kesalahan prediksi dalam rupiah. Semakin kecil semakin akurat.",
+  mae: "Rata-rata selisih prediksi dengan harga nyata, dalam rupiah.",
+  rasioHargaTerakhir:
+    "Kesalahan model dibagi kesalahan tebakan “harga tetap seperti terakhir”. Di bawah 1 berarti model lebih baik.",
+  cakupanRentang:
+    "Seberapa sering harga nyata jatuh di dalam rentang prediksi. Rentang 80% yang baik memuat harga nyata sekitar 80% dari waktu.",
+  lebarRentang:
+    "Lebar rata-rata rentang prediksi dibanding harga prediksinya. Rentang yang terlalu lebar mudah benar tetapi kurang berguna.",
+  bias: "Arah kesalahan. Positif berarti prediksi cenderung terlalu tinggi, negatif berarti terlalu rendah.",
+  ik95: "Kisaran wajar untuk angka MAPE itu sendiri bila pengujian diulang pada minggu lain. Ini bukan rentang harga.",
+  ujiMundur:
+    "Model dijalankan ulang di masa lalu dengan data yang tersedia saat itu, lalu dibandingkan dengan harga yang kemudian terjadi.",
+  realisasi:
+    "Prediksi yang benar-benar pernah terbit, dibandingkan dengan harga nyata setelah tanggalnya tiba.",
+  pinball:
+    "Nilai ketepatan batas bawah (P10) dan batas atas (P90) rentang. Semakin kecil semakin tepat.",
   kontribusiFaktor:
     "Seberapa besar tiap kelompok faktor menggeser proyeksi. Satuannya tertulis di samping angka.",
 } as const;

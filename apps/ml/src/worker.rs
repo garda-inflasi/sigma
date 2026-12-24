@@ -953,10 +953,14 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
         .await
         .map_err(|e| format!("gagal bind control port {}: {e}", cfg.control_addr))?;
     let scheduler_state = control_state.clone();
+    let evaluation_state = crate::evaluasi_jadwal::build_evaluation_state();
+    let evaluation_task = (opts.mode == RunMode::Live && !cfg.database_url.is_empty())
+        .then(|| tokio::spawn(crate::evaluasi_jadwal::run_schedule(cfg.clone(), evaluation_state.clone())));
     let control_task = tokio::spawn(async move {
         let _ = axum::serve(
             control_listener,
-            ml_http::control::build_control_router(control_state),
+            ml_http::control::build_control_router(control_state)
+                .nest("/evaluasi", ml_http::control::build_control_router(evaluation_state)),
         )
         .with_graceful_shutdown(wait_for_shutdown_signal())
         .await;
@@ -990,6 +994,9 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
                 }
             }
         }
+    }
+    if let Some(task) = evaluation_task {
+        task.abort();
     }
     let _ = tokio::time::timeout(std::time::Duration::from_secs(2), control_task).await;
     Ok(())

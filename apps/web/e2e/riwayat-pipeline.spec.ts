@@ -5,7 +5,11 @@ test("riwayat latih dan crawl dapat disaring, terbaru di atas", async ({ page },
   await masukSebagai(page, "superadmin");
   await buka(page, "/crawler");
   await tungguTenang(page);
-  await page.getByRole("button", { name: "Pola & Riwayat Latih", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Pola & riwayat latih/i })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Aksi lain/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Backfill riwayat" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("menu.png") });
+  await page.getByRole("menuitem", { name: "Pola & Riwayat Latih" }).click();
   const modal = page.getByRole("dialog", { name: "Pola dan riwayat pelatihan ML" });
   await expect(modal.getByRole("region", { name: "Pola training" }).getByRole("listitem")).toHaveCount(6);
   const baris = modal.locator("tbody tr");

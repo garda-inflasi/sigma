@@ -9,8 +9,10 @@ import {
   BrainCircuit,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Database,
+  DatabaseBackup,
   History,
   Play,
   RefreshCw,
@@ -39,6 +41,12 @@ import { PageHeader } from "@/components/garda/page-header";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { ViewTabs } from "@/components/garda/view-tabs";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   subscribePipelineJobsStream,
   type PipelineJobsSnapshot,
@@ -158,6 +166,7 @@ export function CrawlerPage() {
   const [viewer, setViewer] = useState<TargetDataset | null>(null);
 
   const [riwayatTerbuka, setRiwayatTerbuka] = useState(false);
+  const [backfillTerbuka, setBackfillTerbuka] = useState(false);
 
   const [tab, setTab] = useTabHalaman(TAB, "monitoring");
   const [sseConnected, setSseConnected] = useState(false);
@@ -530,6 +539,9 @@ export function CrawlerPage() {
     [],
   );
 
+  const bisaRetry = bolehEksekusi && gagalSumberList.length > 0;
+  const backfillBerjalan = Boolean(snap?.crawler.backfill?.berjalan);
+
   return (
     <HalamanPas>
       <PageHeader
@@ -550,60 +562,110 @@ export function CrawlerPage() {
         actions={
           bolehEksekusi || bolehLihatData ? (
             <div className="flex flex-wrap items-center gap-2">
-              {bolehLihatData && (
-                <Button size="sm" variant="outline" onClick={() => setRiwayatTerbuka(true)}>
-                  <History className="size-3.5 mr-1.5" />
-                  Pola &amp; Riwayat Latih
-                </Button>
-              )}
-              {bolehEksekusi && (<>
-              {sesi?.role === "ADMIN_SISTEM" && (
-                <DialogBackfill berjalan={Boolean(snap?.crawler.backfill?.berjalan)} />
-              )}
-              {gagalSumberList.length > 0 && (
+              {bolehEksekusi && (
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={sedangBerjalan || triggerCrawler.isPending}
-                  onClick={() =>
-                    triggerCrawler.mutate({
-                      sumber: gagalSumberList,
-                      gagal_saja: true,
-                      lanjut_ml: false,
-                    })
-                  }
+                  disabled={sedangBerjalan || triggerPipeline.isPending}
+                  onClick={() => triggerPipeline.mutate()}
                 >
-                  <RotateCcw className="size-3.5 mr-1.5" />
-                  Retry Sumber Gagal ({gagalSumberList.length})
+                  <BrainCircuit className="size-3.5 mr-1.5" />
+                  Latih Ulang ML
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={sedangBerjalan || triggerPipeline.isPending}
-                onClick={() => triggerPipeline.mutate()}
-              >
-                <BrainCircuit className="size-3.5 mr-1.5" />
-                Latih Ulang ML
-              </Button>
-              <Button
-                size="sm"
-                disabled={sedangBerjalan || triggerCrawler.isPending}
-                onClick={() =>
-                  triggerCrawler.mutate({
-                    gagal_saja: gagalSumberList.length > 0,
-                    sumber: gagalSumberList.length > 0 ? gagalSumberList : undefined,
-                    lanjut_ml: true,
-                  })
-                }
-              >
-                <Play className="size-3.5 mr-1.5" />
-                Crawler → Latih ML
-              </Button>
-              </>)}
+              <div className="flex items-center">
+                {bolehEksekusi && (
+                  <Button
+                    size="sm"
+                    className="rounded-r-none"
+                    disabled={sedangBerjalan || triggerCrawler.isPending}
+                    onClick={() =>
+                      triggerCrawler.mutate({
+                        gagal_saja: gagalSumberList.length > 0,
+                        sumber:
+                          gagalSumberList.length > 0
+                            ? gagalSumberList
+                            : undefined,
+                        lanjut_ml: true,
+                      })
+                    }
+                  >
+                    <Play className="size-3.5 mr-1.5" />
+                    Crawler → Latih ML
+                  </Button>
+                )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant={bolehEksekusi ? "default" : "outline"}
+                      aria-label={
+                        bisaRetry
+                          ? `Aksi lain, ${gagalSumberList.length} sumber gagal`
+                          : "Aksi lain"
+                      }
+                      title="Aksi lain"
+                      className={cn(
+                        "relative px-2",
+                        bolehEksekusi &&
+                          "rounded-l-none border-l border-l-background/25",
+                      )}
+                    >
+                      <ChevronDown className="size-4" />
+                      {bisaRetry && (
+                        <span
+                          aria-hidden
+                          className="absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-background bg-waspada"
+                        />
+                      )}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    {bolehLihatData && (
+                      <DropdownMenuItem
+                        onSelect={() => setRiwayatTerbuka(true)}
+                      >
+                        <History className="size-4" />
+                        Pola &amp; Riwayat Latih
+                      </DropdownMenuItem>
+                    )}
+                    {bolehEksekusi && sesi?.role === "ADMIN_SISTEM" && (
+                      <DropdownMenuItem
+                        disabled={backfillBerjalan}
+                        onSelect={() => setBackfillTerbuka(true)}
+                      >
+                        <DatabaseBackup className="size-4" />
+                        {backfillBerjalan
+                          ? "Backfill berjalan…"
+                          : "Backfill riwayat"}
+                      </DropdownMenuItem>
+                    )}
+                    {bisaRetry && (
+                      <DropdownMenuItem
+                        disabled={sedangBerjalan || triggerCrawler.isPending}
+                        onSelect={() =>
+                          triggerCrawler.mutate({
+                            sumber: gagalSumberList,
+                            gagal_saja: true,
+                            lanjut_ml: false,
+                          })
+                        }
+                      >
+                        <RotateCcw className="size-4" />
+                        Retry Sumber Gagal ({gagalSumberList.length})
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
           ) : null
         }
+      />
+
+      <DialogBackfill
+        open={backfillTerbuka}
+        onOpenChange={setBackfillTerbuka}
       />
 
       <RingkasanKeputusan items={itemsRingkas} />
@@ -642,7 +704,9 @@ export function CrawlerPage() {
                   <span
                     className={cn(
                       "size-1.5 rounded-full",
-                      sseConnected ? "bg-emerald-500 animate-pulse" : "bg-slate-400",
+                      sseConnected
+                        ? "bg-emerald-500 animate-pulse"
+                        : "bg-slate-400",
                     )}
                   />
                   {sseConnected ? "SSE Realtime" : "Polling"}
@@ -651,7 +715,8 @@ export function CrawlerPage() {
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
                   <CalendarClock className="size-3.5" />
-                  Harian: 06:00 WIB · DJPK: Senin–Sabtu 08:00 WIB · Lapangan & ML: Tiap jam (slot berikutnya dalam{" "}
+                  Harian: 06:00 WIB · DJPK: Senin–Sabtu 08:00 WIB · Lapangan &
+                  ML: Tiap jam (slot berikutnya dalam{" "}
                   <span className="font-mono font-medium text-foreground tabular-nums">
                     {countdown ?? "--m --d"}
                   </span>
@@ -661,7 +726,8 @@ export function CrawlerPage() {
                   <span className="inline-flex items-center gap-1 text-amber-700">
                     <AlertTriangle className="size-3.5" />
                     Kontrol worker lokal mode baca (set{" "}
-                    <code className="font-mono">CRAWLER_SERVICE_URL</code> untuk eksekusi live)
+                    <code className="font-mono">CRAWLER_SERVICE_URL</code> untuk
+                    eksekusi live)
                   </span>
                 )}
                 {!sedangBerjalan && snap?.pipeline.cycle_id && (
@@ -690,7 +756,9 @@ export function CrawlerPage() {
                 <CalendarClock className="size-3.5" aria-hidden />
                 Jadwal & validitas data
                 {wajibTarik !== undefined && (
-                  <span className="num">— {formatAngka(wajibTarik)} wajib tarik ulang</span>
+                  <span className="num">
+                    — {formatAngka(wajibTarik)} wajib tarik ulang
+                  </span>
                 )}
               </Link>
             )}
@@ -726,7 +794,9 @@ export function CrawlerPage() {
           <motion.div
             className={cn(
               "h-full rounded-full",
-              snap?.chain.tahap === "GAGAL" || snap?.crawler.error || snap?.pipeline.error
+              snap?.chain.tahap === "GAGAL" ||
+                snap?.crawler.error ||
+                snap?.pipeline.error
                 ? "bg-rose-500"
                 : sedangBerjalan
                   ? "bg-sky-500"
@@ -741,10 +811,15 @@ export function CrawlerPage() {
         {showLogs && (
           <div className="max-h-40 overflow-y-auto rounded-xl border border-border bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-200">
             {logsGabungan.length === 0 ? (
-              <p className="text-slate-400">Belum ada log eksekusi manual pada sesi worker saat ini.</p>
+              <p className="text-slate-400">
+                Belum ada log eksekusi manual pada sesi worker saat ini.
+              </p>
             ) : (
               logsGabungan.map((line, i) => (
-                <div key={`${i}-${line.slice(0, 12)}`} className="whitespace-pre-wrap">
+                <div
+                  key={`${i}-${line.slice(0, 12)}`}
+                  className="whitespace-pre-wrap"
+                >
                   {line}
                 </div>
               ))
@@ -821,7 +896,10 @@ export function CrawlerPage() {
         />
       )}
       {bolehLihatData && (
-        <DialogRiwayatPipeline open={riwayatTerbuka} onOpenChange={setRiwayatTerbuka} />
+        <DialogRiwayatPipeline
+          open={riwayatTerbuka}
+          onOpenChange={setRiwayatTerbuka}
+        />
       )}
     </HalamanPas>
   );

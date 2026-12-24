@@ -25,6 +25,9 @@ pub struct RunDataset {
     pub selesai: Option<DateTime<Utc>>,
     pub crawl_date: NaiveDate,
     pub last_available_date: Option<NaiveDate>,
+    /// Period the run fetched: the range of a backfill piece, otherwise unknown start and newest data day.
+    pub periode_dari: Option<NaiveDate>,
+    pub periode_sampai: Option<NaiveDate>,
     pub jumlah_baru: i32,
     pub jumlah_diteruskan: i32,
     pub s3_prefix: String,
@@ -40,17 +43,33 @@ pub struct GrupDataset {
     pub jumlah_run: i64,
 }
 
+/// What is stored of one dataset for one year of data.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct CakupanTahun {
+    pub tahun: i32,
+    pub jumlah_run: i64,
+    pub jumlah_baris: i64,
+}
+
 /// Which runs to list; `limit` and `offset` are already bounded by the caller.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SaringRunDataset {
     pub sumber: Option<String>,
     pub dataset: Option<String>,
+    /// Year of the data, not of the crawl; the runs are then listed by data period, newest first.
+    pub tahun: Option<i32>,
     pub limit: i64,
     pub offset: i64,
 }
 
+/// Backfill pieces end with `:YYYYMMDD-YYYYMMDD`, some with a part number after it.
+const PERIODE_SAMPAI: &str = "COALESCE(to_date(substring(run_id FROM ':[0-9]{8}-([0-9]{8})(?:-[0-9]+)?$'), 'YYYYMMDD'),
+    last_available_date)";
 const KOLOM: &str =
     "run_id, sumber, dataset, status, pemicu, mulai, selesai, crawl_date, last_available_date,
+    to_date(substring(run_id FROM ':([0-9]{8})-[0-9]{8}(?:-[0-9]+)?$'), 'YYYYMMDD') AS periode_dari,
+    COALESCE(to_date(substring(run_id FROM ':[0-9]{8}-([0-9]{8})(?:-[0-9]+)?$'), 'YYYYMMDD'),
+             last_available_date) AS periode_sampai,
     jumlah_baru, jumlah_diteruskan, s3_prefix, btrim(payload_sha256::text) AS payload_sha256, pesan";
 /// Runs that wrote a file; skipped, duplicate and failed runs record an empty prefix.
 const BERARSIP: &str = "btrim(s3_prefix) <> ''";
@@ -75,25 +94,49 @@ impl PgCrawlerDatasetOps {
     /// Runs with a file, newest first, and how many match in total.
     pub async fn daftar_run(&self, saring: &SaringRunDataset) -> Result<(Vec<RunDataset>, i64), KernelError> {
         let syarat = format!(
-            "{BERARSIP} AND ($1::text IS NULL OR sumber = $1) AND ($2::text IS NULL OR dataset = $2)"
+            "{BERARSIP} AND ($1::text IS NULL OR sumber = $1) AND ($2::text IS NULL OR dataset = $2)
+               AND ($3::int IS NULL OR EXTRACT(year FROM {PERIODE_SAMPAI}) = $3)"
         );
+        let urutan = if saring.tahun.is_some() {
+            format!("{PERIODE_SAMPAI} DESC, {URUTAN}")
+        } else {
+            URUTAN.to_string()
+        };
         let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM crawl_runs WHERE {syarat}"))
             .bind(saring.sumber.as_deref())
             .bind(saring.dataset.as_deref())
+            .bind(saring.tahun)
             .fetch_one(&self.pool)
             .await
             .map_err(|e| map_db("crawler_dataset_total", e))?;
         let runs = sqlx::query_as::<_, RunDataset>(&format!(
-            "SELECT {KOLOM} FROM crawl_runs WHERE {syarat} ORDER BY {URUTAN} LIMIT $3 OFFSET $4"
+            "SELECT {KOLOM} FROM crawl_runs WHERE {syarat} ORDER BY {urutan} LIMIT $4 OFFSET $5"
         ))
         .bind(saring.sumber.as_deref())
         .bind(saring.dataset.as_deref())
+        .bind(saring.tahun)
         .bind(saring.limit.max(1))
         .bind(saring.offset.max(0))
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("crawler_dataset_daftar", e))?;
         Ok((runs, total))
+    }
+
+    /// Stored rows and runs of one dataset per year of the data, newest year first.
+    pub async fn cakupan(&self, sumber: &str, dataset: &str) -> Result<Vec<CakupanTahun>, KernelError> {
+        sqlx::query_as::<_, CakupanTahun>(&format!(
+            "SELECT EXTRACT(year FROM {PERIODE_SAMPAI})::int AS tahun, count(*) AS jumlah_run,
+                    sum(jumlah_baru)::bigint AS jumlah_baris
+               FROM crawl_runs
+              WHERE {BERARSIP} AND sumber = $1 AND dataset = $2 AND {PERIODE_SAMPAI} IS NOT NULL
+              GROUP BY 1 ORDER BY 1 DESC"
+        ))
+        .bind(sumber)
+        .bind(dataset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("crawler_dataset_cakupan", e))
     }
 
     /// Every `(sumber, dataset)` with a file: its newest run and the number of runs, by source then dataset.
@@ -180,9 +223,35 @@ mod tests {
         .await;
 
         let ops = PgCrawlerDatasetOps::new(pool.clone());
+        // Backfill pieces belong to the year they fetched, not to the day they ran.
+        simpan(&pool, "uji-dv:c:BACKFILL:20240201-20240229", "riwayat", 9, "s3://b/raw/c1/", "FRESH").await;
+        simpan(&pool, "uji-dv:c:BACKFILL:20240301-20240331-01", "riwayat", 10, "s3://b/raw/c2/", "FRESH").await;
+        let tahun_2024 = SaringRunDataset {
+            sumber: Some(SUMBER.into()),
+            dataset: Some("riwayat".into()),
+            tahun: Some(2024),
+            limit: 10,
+            offset: 0,
+        };
+        let (r2024, n2024) = ops.daftar_run(&tahun_2024).await.unwrap();
+        let (_, n2025) = ops
+            .daftar_run(&SaringRunDataset { tahun: Some(2025), ..tahun_2024.clone() })
+            .await
+            .unwrap();
+        let cakupan = ops.cakupan(SUMBER, "riwayat").await.unwrap();
+        sqlx::query("DELETE FROM crawl_runs WHERE sumber = $1 AND dataset = 'riwayat'")
+            .bind(SUMBER)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!((n2024, n2025), (2, 0));
+        assert_eq!(r2024[0].periode_dari, NaiveDate::from_ymd_opt(2024, 3, 1), "newest period first");
+        assert_eq!(cakupan, [CakupanTahun { tahun: 2024, jumlah_run: 2, jumlah_baris: 6 }]);
+
         let saring = SaringRunDataset {
             sumber: Some(SUMBER.into()),
             dataset: None,
+            tahun: None,
             limit: 10,
             offset: 0,
         };

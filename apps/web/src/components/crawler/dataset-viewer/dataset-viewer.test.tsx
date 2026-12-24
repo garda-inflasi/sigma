@@ -406,6 +406,58 @@ describe("DatasetViewerDialog: modal layar penuh tabel & JSON", () => {
     assert.ok(screen.getAllByText("BASI").length);
   });
 
+  it("tahun data membuka run backfill tahun itu, bukan hasil crawl terakhir", async () => {
+    const RUN_2024 = run({
+      run_id:
+        "2026-12-22T13:SP2KP:sp2kp_kemendag_harian:BACKFILL:20241201-20241231",
+      sumber: "SP2KP",
+      dataset: "sp2kp_kemendag_harian",
+      periode_dari: "2024-12-01",
+      periode_sampai: "2024-12-31",
+    });
+    const RUN_2026 = run({
+      run_id: "2026-12-23T08:SP2KP:sp2kp_kemendag_harian:JADWAL",
+      sumber: "SP2KP",
+      dataset: "sp2kp_kemendag_harian",
+    });
+    pasang({
+      [`GET ${DAFTAR}`]: (p: PermintaanFetch) =>
+        amplop({
+          runs: /[?&]tahun=2024/.test(p.url) ? [RUN_2024] : [RUN_2026],
+          grup: [
+            {
+              sumber: "SP2KP",
+              dataset: "sp2kp_kemendag_harian",
+              jumlah_run: 2,
+              run_terbaru: RUN_2026,
+            },
+          ],
+          cakupan: [
+            { tahun: 2026, jumlah_run: 1, jumlah_baris: 120 },
+            { tahun: 2024, jumlah_run: 11, jumlah_baris: 81_932 },
+          ],
+          halaman: { page: 1, limit: 100, total: 1 },
+          object_storage_siap: true,
+        }),
+      [`GET ${pratinjauPath(RUN_2024.run_id)}`]: pratinjau(RUN_2024, 30),
+      [`GET ${pratinjauPath(RUN_2026.run_id)}`]: pratinjau(RUN_2026, 30),
+    });
+    renderHalaman(
+      <DatasetViewerDialog open onOpenChange={() => {}} awal={{}} />,
+    );
+    const tahun = await screen.findByRole("group", {
+      name: "Tahun data tersimpan",
+    });
+    fireEvent.click(within(tahun).getByRole("button", { name: /^2024/ }));
+    await waitFor(() =>
+      assert.equal(api.ke("GET", pratinjauPath(RUN_2024.run_id)).length, 1),
+    );
+    assert.match(
+      within(tahun).getByRole("button", { name: /^2024/ }).textContent ?? "",
+      /81\.932 baris/,
+    );
+  });
+
   it("arsip yang tidak bisa dibaca tampil sebagai galat yang jelas", async () => {
     pasang({
       [`GET ${pratinjauPath(RUN_BARU.run_id)}`]: galatApi(

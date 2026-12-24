@@ -22,6 +22,7 @@ import { useTriggerCrawler } from "@/lib/query/hooks";
 const SUMBER_BACKFILL = [
   { kode: "DJPK", nama: "DJPK (APBD)", sejak: "2011-01-01" },
   { kode: "SP2KP", nama: "SP2KP Kemendag", sejak: "2024-01-01" },
+  { kode: "PIHPS", nama: "PIHPS Bank Indonesia", sejak: "2023-01-01" },
 ] as const;
 
 /** Tombol dan dialog backfill penuh (khusus superadmin; API menolak peran lain). */
@@ -44,7 +45,7 @@ export function DialogBackfill({ berjalan }: { berjalan: boolean }) {
           size="sm"
           variant="outline"
           disabled={berjalan}
-          title={berjalan ? "Backfill sedang berjalan" : "Unduh seluruh riwayat DJPK atau SP2KP"}
+          title={berjalan ? "Backfill sedang berjalan" : "Unduh seluruh riwayat DJPK, SP2KP, atau PIHPS"}
         >
           <History className="size-3.5 mr-1.5" />
           {berjalan ? "Backfill berjalan…" : "Backfill riwayat"}

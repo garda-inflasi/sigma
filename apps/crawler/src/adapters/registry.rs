@@ -16,6 +16,9 @@ use crate::adapters::pihps::PihpsBiAdapter;
 use crate::adapters::sp2kp::{Sp2kpKemendagAdapter, StatisticsSettings};
 use crate::config::CrawlerConfig;
 
+/// BI serves daily prices of Aceh for (at least) December 2023; the training window reaches back three years.
+const PIHPS_FIRST_YEAR: i32 = 2023;
+
 pub const DEFAULT_ACTIVE_SOURCES: &[&str] = DAILY_SOURCE_ORDER;
 
 /// Sources of a scheduled run or a run of "everything": all of them except those paused in the catalogue.
@@ -42,6 +45,7 @@ pub fn first_published_day(source_code: &str) -> Option<NaiveDate> {
     let year = match source_code {
         "DJPK" => DJPK_FIRST_YEAR,
         "SP2KP" => SP2KP_FIRST_YEAR,
+        "PIHPS" => PIHPS_FIRST_YEAR,
         _ => return None,
     };
     NaiveDate::from_ymd_opt(year, 1, 1)

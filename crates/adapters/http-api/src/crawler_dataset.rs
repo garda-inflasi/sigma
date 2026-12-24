@@ -173,6 +173,8 @@ fn run_json(r: &RunDataset, s3: Option<&S3ArchiveReader>) -> Value {
         "selesai_wib": r.selesai.map(wib),
         "crawl_date": r.crawl_date,
         "last_available_date": r.last_available_date,
+        "periode_dari": r.periode_dari,
+        "periode_sampai": r.periode_sampai,
         "jumlah_baru": r.jumlah_baru,
         "jumlah_diteruskan": r.jumlah_diteruskan,
         "payload_sha256": r.payload_sha256.trim(),
@@ -202,23 +204,27 @@ fn dengan_total(mut resp: Response, total: u64) -> Response {
 struct DaftarQuery {
     sumber: Option<String>,
     dataset: Option<String>,
+    tahun: Option<String>,
     page: Option<String>,
     limit: Option<String>,
 }
 
-type SaringDaftar = (Option<String>, Option<String>, i64, i64);
-
-fn saring_daftar(q: DaftarQuery) -> Result<SaringDaftar, KernelError> {
-    Ok((
-        kode("sumber", q.sumber, 32)?,
-        kode("dataset", q.dataset, 80)?,
-        bilangan("page", q.page, 1, 1, MAKS_HALAMAN)?,
-        bilangan("limit", q.limit, BAWAAN_RUN, 1, MAKS_RUN)?,
-    ))
+fn saring_daftar(q: DaftarQuery) -> Result<(SaringRunDataset, i64), KernelError> {
+    let page = bilangan("page", q.page, 1, 1, MAKS_HALAMAN)?;
+    let limit = bilangan("limit", q.limit, BAWAAN_RUN, 1, MAKS_RUN)?;
+    let tahun = bilangan("tahun", q.tahun, 0, 2000, 2100)?;
+    let saring = SaringRunDataset {
+        sumber: kode("sumber", q.sumber, 32)?,
+        dataset: kode("dataset", q.dataset, 80)?,
+        tahun: i32::try_from(tahun).ok().filter(|t| *t > 0),
+        limit,
+        offset: (page - 1) * limit,
+    };
+    Ok((saring, page))
 }
 
 async fn daftar_dataset(deps: Deps, Query(q): Query<DaftarQuery>) -> Response {
-    let (sumber, dataset, page, limit) = match saring_daftar(q) {
+    let (saring, page) = match saring_daftar(q) {
         Ok(v) => v,
         Err(e) => return galat_kernel(e),
     };
@@ -226,25 +232,29 @@ async fn daftar_dataset(deps: Deps, Query(q): Query<DaftarQuery>) -> Response {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
-    let saring = SaringRunDataset {
-        sumber: sumber.clone(),
-        dataset,
-        limit,
-        offset: (page - 1) * limit,
-    };
     let (runs, total) = match ops.daftar_run(&saring).await {
         Ok(v) => v,
         Err(e) => return galat_kernel(e),
     };
-    let grup = match ops.grup_dataset(sumber.as_deref()).await {
+    let grup = match ops.grup_dataset(saring.sumber.as_deref()).await {
         Ok(v) => v,
         Err(e) => return galat_kernel(e),
     };
+    let cakupan = match (saring.sumber.as_deref(), saring.dataset.as_deref()) {
+        (Some(s), Some(d)) => match ops.cakupan(s, d).await {
+            Ok(v) => v,
+            Err(e) => return galat_kernel(e),
+        },
+        _ => Vec::new(),
+    };
     let s3 = live.s3.as_deref();
     let data = json!({
+        "cakupan": cakupan.iter().map(|c| json!({
+            "tahun": c.tahun, "jumlah_run": c.jumlah_run, "jumlah_baris": c.jumlah_baris,
+        })).collect::<Vec<_>>(),
         "runs": runs.iter().map(|r| run_json(r, s3)).collect::<Vec<_>>(),
         "grup": grup.iter().map(|g| grup_json(g, s3)).collect::<Vec<_>>(),
-        "halaman": { "page": page, "limit": limit, "total": total },
+        "halaman": { "page": page, "limit": saring.limit, "total": total },
         "object_storage_siap": s3.is_some(),
     });
     dengan_total(ok(data), u64::try_from(total).unwrap_or(0))
@@ -448,6 +458,8 @@ mod tests {
             selesai: Some("2026-12-22T00:00:30Z".parse().unwrap()),
             crawl_date: NaiveDate::from_ymd_opt(2026, 12, 22).unwrap(),
             last_available_date: NaiveDate::from_ymd_opt(2026, 12, 21),
+            periode_dari: None,
+            periode_sampai: None,
             jumlah_baru: 12,
             jumlah_diteruskan: 0,
             s3_prefix: prefix.into(),

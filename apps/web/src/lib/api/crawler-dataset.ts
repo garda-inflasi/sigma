@@ -21,6 +21,9 @@ export interface RunDatasetCrawler {
   selesai_wib: string | null;
   crawl_date: string;
   last_available_date: string | null;
+  /** Periode data yang diambil run: rentang potongan backfill, atau hanya hari data terakhirnya. */
+  periode_dari?: string | null;
+  periode_sampai?: string | null;
   jumlah_baru: number;
   jumlah_diteruskan: number;
   payload_sha256: string;
@@ -38,7 +41,16 @@ export interface GrupDatasetCrawler {
   run_terbaru: RunDatasetCrawler;
 }
 
+/** Isi tersimpan satu dataset untuk satu tahun data. */
+export interface CakupanTahun {
+  tahun: number;
+  jumlah_run: number;
+  jumlah_baris: number;
+}
+
 export interface DaftarDatasetCrawler {
+  /** Per tahun data, terbaru dahulu; terisi bila `dataset` diminta. */
+  cakupan?: CakupanTahun[];
   runs: RunDatasetCrawler[];
   grup: GrupDatasetCrawler[];
   halaman: { page: number; limit: number; total: number };
@@ -48,6 +60,8 @@ export interface DaftarDatasetCrawler {
 export interface ParamDaftarDataset {
   sumber?: string;
   dataset?: string;
+  /** Tahun data, bukan tahun crawl. */
+  tahun?: number;
   page?: number;
   limit?: number;
 }
@@ -153,6 +167,7 @@ export async function listDatasetCrawler(
   const p = new URLSearchParams();
   if (params.sumber) p.set("sumber", params.sumber);
   if (params.dataset) p.set("dataset", params.dataset);
+  if (params.tahun) p.set("tahun", String(params.tahun));
   p.set("page", String(params.page ?? 1));
   p.set("limit", String(params.limit ?? 50));
   return apiFetch<DaftarDatasetCrawler>(`/v1/crawler/datasets?${p}`);

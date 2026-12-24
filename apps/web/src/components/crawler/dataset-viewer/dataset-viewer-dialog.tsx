@@ -31,7 +31,7 @@ import type {
   RunDatasetCrawler,
   SaringPratinjau,
 } from "@/lib/api/crawler-dataset";
-import { formatAngka, formatRelatif } from "@/lib/format";
+import { formatAngka, formatRelatif, formatTanggal } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useDaftarDataset, usePratinjauDataset } from "./hooks";
 import { PanelJson, salinTeks } from "./panel-json";
@@ -96,8 +96,17 @@ function Pilih({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const teksPeriode = (r: RunDatasetCrawler) => {
+  if (!r.periode_sampai) return "";
+  const sampai = formatTanggal(r.periode_sampai);
+  return r.periode_dari
+    ? `Data ${formatTanggal(r.periode_dari)} – ${sampai} · `
+    : `Data s.d. ${sampai} · `;
+};
+
+/** Label run diawali periode datanya: potongan backfill 2024 ditarik pada hari yang sama dengan data 2026. */
 const labelRun = (r: RunDatasetCrawler) =>
-  `${formatWaktuWib(r.selesai ?? r.mulai)} · ${statusRun(r.status).label} · ${formatAngka(r.jumlah_baru)} baris${
+  `${teksPeriode(r)}ditarik ${formatWaktuWib(r.selesai ?? r.mulai)} · ${statusRun(r.status).label} · ${formatAngka(r.jumlah_baru)} baris${
     r.arsip_tersedia ? "" : " · arsip tidak tersedia"
   }`;
 
@@ -131,20 +140,27 @@ function IsiViewer({ awal }: { awal: TargetDataset }) {
   const [saring, setSaring] = useState<SaringPratinjau>({});
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(100);
+  const [tahun, setTahun] = useState<number>();
 
   const katalog = useDaftarDataset({ limit: 1 });
   const grupSemua = katalog.data?.grup ?? [];
   const grup = pilihGrup(grupSemua, pilihan);
   const riwayat = useDaftarDataset(
-    { sumber: grup?.sumber, dataset: grup?.dataset, limit: 50 },
+    { sumber: grup?.sumber, dataset: grup?.dataset, tahun, limit: 100 },
     !!grup,
   );
-  const runId = pilihan.runId ?? grup?.run_terbaru.run_id ?? null;
+  // Tahun terpilih membuka periode terbarunya; tanpa tahun, hasil crawl terakhir.
+  const runId =
+    pilihan.runId ??
+    (tahun ? riwayat.data?.runs[0]?.run_id : grup?.run_terbaru.run_id) ??
+    null;
+  const cakupan = riwayat.data?.cakupan ?? [];
   const pratinjau = usePratinjauDataset(runId, saring, page, limit);
 
   const daftarSumber = [...new Set(grupSemua.map((g) => g.sumber))].sort();
   const daftarDataset = grupSemua.filter((g) => g.sumber === grup?.sumber);
-  const daftarRun = riwayat.data?.runs ?? (grup ? [grup.run_terbaru] : []);
+  const daftarRun =
+    riwayat.data?.runs ?? (grup && !tahun ? [grup.run_terbaru] : []);
   const run =
     daftarRun.find((r) => r.run_id === runId) ??
     (grup?.run_terbaru.run_id === runId ? grup?.run_terbaru : undefined);
@@ -152,6 +168,8 @@ function IsiViewer({ awal }: { awal: TargetDataset }) {
     pratinjau.data?.meta.run_id === runId ? pratinjau.data?.meta : undefined;
 
   const pindah = (p: TargetDataset) => {
+    if (p.dataset !== grup?.dataset || p.sumber !== grup?.sumber)
+      setTahun(undefined);
     setPilihan(p);
     setPage(1);
   };
@@ -277,6 +295,42 @@ function IsiViewer({ awal }: { awal: TargetDataset }) {
               </Select>
             </Pilih>
           </div>
+
+          {cakupan.length > 0 && (
+            <div
+              role="group"
+              aria-label="Tahun data tersimpan"
+              className="flex shrink-0 flex-wrap items-center gap-1.5 text-xs"
+            >
+              <span className="text-muted-foreground">Data tersimpan:</span>
+              {[undefined, ...cakupan].map((c) => (
+                <button
+                  key={c?.tahun ?? "terbaru"}
+                  type="button"
+                  aria-pressed={tahun === c?.tahun}
+                  onClick={() => {
+                    setTahun(c?.tahun);
+                    pindah({ sumber: grup?.sumber, dataset: grup?.dataset });
+                  }}
+                  className={cn(
+                    "rounded-md border border-border px-2 py-1 outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/50",
+                    tahun === c?.tahun && "border-primary bg-primary/10",
+                  )}
+                >
+                  {c ? (
+                    <>
+                      <span className="num font-semibold">{c.tahun}</span>{" "}
+                      <span className="num text-muted-foreground">
+                        {formatAngka(c.jumlah_baris)} baris
+                      </span>
+                    </>
+                  ) : (
+                    "Crawl terakhir"
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
 
           <dl
             aria-label="Metadata penarikan"

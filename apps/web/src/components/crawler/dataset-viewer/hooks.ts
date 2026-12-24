@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   getPratinjauDataset,
   listDatasetCrawler,
@@ -23,7 +23,7 @@ export function useDaftarDataset(params: ParamDaftarDataset, enabled = true) {
 
 /**
  * Satu halaman isi Parquet run. Berkas Zone 1 tidak pernah berubah setelah ditulis, jadi halaman yang sudah dimuat
- * tetap dipakai; halaman sebelumnya tampil selama halaman baru dimuat.
+ * tetap dipakai; halaman sebelumnya dari run yang sama tampil selama halaman baru dimuat.
  */
 export function usePratinjauDataset(
   runId: string | null,
@@ -37,6 +37,8 @@ export function usePratinjauDataset(
     queryFn: () => getPratinjauDataset(runId ?? "", saring, page, limit),
     enabled: !!runId,
     staleTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
+    // Hanya antarhalaman run yang sama: baris run lain tidak boleh tampil di bawah judul run ini.
+    placeholderData: (lama) =>
+      lama?.meta.run_id === runId ? lama : undefined,
   });
 }

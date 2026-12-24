@@ -230,18 +230,23 @@ async fn run_slot(state: &CrawlerState, slot: Slot, cancel: &CancellationToken) 
     })
 }
 
+/// Day and hour (WIB).
+type DayHour = (NaiveDate, u32);
+/// An ended slot, with the moment it was started.
+type SlotRun = (Slot, DayHour, Result<SlotEnd, CrawlerError>);
+
 /// The newest finished run of a check, and the one that is running, each with its day and WIB hour.
 #[derive(Default)]
 struct CheckState {
     last: Option<(NaiveDate, u32)>,
-    running: Option<((NaiveDate, u32), JoinHandle<Result<bool, CrawlerError>>)>,
+    running: Option<(DayHour, JoinHandle<Result<bool, CrawlerError>>)>,
 }
 
 pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) {
     let mut finished: [Option<NaiveDate>; Slot::ALL.len()] = [None; Slot::ALL.len()];
     let mut last_hourly_slot: Option<String> = None;
     // Slots run next to this loop: a slot waiting for a busy host holds up neither the other slot nor the field entries.
-    let mut slots: JoinSet<(Slot, (NaiveDate, u32), Result<SlotEnd, CrawlerError>)> = JoinSet::new();
+    let mut slots: JoinSet<SlotRun> = JoinSet::new();
     let mut active: Vec<Slot> = Vec::new();
     let mut checks: [(Check, CheckState); Check::ALL.len()] = Check::ALL.map(|c| (c, CheckState::default()));
 

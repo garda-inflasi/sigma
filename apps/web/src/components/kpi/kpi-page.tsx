@@ -28,6 +28,7 @@ import { CountUp } from "@/components/motion/count-up";
 import { Sparkline } from "@/components/motion/sparkline";
 import { Button } from "@/components/ui/button";
 import {
+  alasanMenunggu,
   capaianPersen,
   formatKpi,
   KPI_KELOMPOK,
@@ -82,7 +83,7 @@ const STATUS: Record<
     bar: "bg-data-500",
     keterangan: "Belum bisa dihitung",
     arti: "Indikator belum punya nilai karena data sumber atau model belum tersedia. Klik untuk menyaring.",
-    urutan: 2,
+    urutan: 4,
   },
   TANPA_TARGET: {
     label: "Tanpa target",
@@ -90,7 +91,7 @@ const STATUS: Record<
     bar: "bg-data-500",
     keterangan: "Target belum ditetapkan",
     arti: "Nilai sudah ada, tetapi belum ada target pembanding. Klik untuk menyaring.",
-    urutan: 3,
+    urutan: 2,
   },
   TERCAPAI: {
     label: "Tercapai",
@@ -98,20 +99,13 @@ const STATUS: Record<
     bar: "bg-normal",
     keterangan: "Memenuhi target",
     arti: "Nilai terbaru sudah memenuhi target. Klik untuk menyaring.",
-    urutan: 4,
+    urutan: 3,
   },
 };
 
 const URUTAN_STATUS = (Object.keys(STATUS) as KpiStatus[]).sort(
   (a, b) => STATUS[a].urutan - STATUS[b].urutan,
 );
-
-/** Alasan nilai kosong, supaya "menunggu" tidak terbaca sebagai nol atau galat. */
-function alasanMenunggu(k: KpiIndikator): string {
-  return k.otomatis
-    ? "Belum ada data sumber untuk dihitung. Nilai muncul setelah data masuk."
-    : "Butuh model atau data yang belum tersedia; dihitung di tahap berikutnya.";
-}
 
 function KpiBaris({
   k,

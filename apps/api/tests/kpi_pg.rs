@@ -12,6 +12,8 @@ async fn every_indicator_with_a_query_is_computed_and_only_changes_are_stored() 
     };
     let pool = connect_pool(&PgConfig::new(url)).await.unwrap();
     let worker = PgWorkerOps::new(pool.clone());
+    // Values of official data start with their history, so the count below holds from the second run on.
+    worker.run_kpi_hitung(98_765_001, 3).await.unwrap().expect("lock is free");
     let hitung = async || worker.run_kpi_hitung(98_765_001, 3).await.unwrap().expect("lock is free");
     let pertama = hitung().await;
     let punya_kueri: i64 =
@@ -20,6 +22,10 @@ async fn every_indicator_with_a_query_is_computed_and_only_changes_are_stored() 
     assert_eq!(jumlah(&pertama), punya_kueri * 3, "{pertama}");
     let kedua = hitung().await;
     assert_eq!((&kedua["baru"], &kedua["direvisi"]), (&json!(0), &json!(0)), "{kedua}");
+
+    let resmi: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM kpi_definisi WHERE sumber_query LIKE 'resmi\\_%'")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(resmi, 4);
 
     let repo = PgG1Repo::new(pool.clone());
     for k in repo.list_kpi(None).await.unwrap() {

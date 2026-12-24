@@ -95,6 +95,40 @@ export function toKpiIndikator(k: KpiResponse): KpiIndikator {
   };
 }
 
+/** Data yang membuat indikator berisi nilai, menurut kode; nilai kosong bukan nol dan bukan galat. */
+const BUTUH: Record<string, string> = {
+  "DATA-PRODUSEN-TERVERIFIKASI": "entri harga produsen dari petugas (Input lapangan)",
+  "DATA-KETEPATAN": "entri harga petugas yang sudah divalidasi",
+  "DATA-KELENGKAPAN-HARIAN": "entri harga petugas yang sudah divalidasi",
+  "DATA-MAPE-HARGA": "tanggal target proyeksi lewat dan harganya terbit",
+  "DATA-MAPE-UJI-MUNDUR": "siklus latih ML yang berhasil",
+  "DATA-KELENGKAPAN-RESMI": "harga resmi SP2KP",
+  "EKO-VOLATILITAS-KONSUMEN": "harga resmi SP2KP",
+  "EKO-DISPARITAS-DAERAH": "harga resmi SP2KP",
+  "LOG-UTILISASI-CS": "transaksi stok cold storage",
+  "LOG-RISIKO-FOODLOSS": "transaksi stok cold storage",
+  "LOG-VOLUME-AGREGASI": "transaksi stok cold storage",
+  "EKO-VOLATILITAS": "entri harga produsen yang sudah divalidasi",
+  "EKO-MARGIN": "entri harga produsen dan konsumen yang sudah divalidasi",
+  "EKO-EFISIENSI-BIAYA": "rencana distribusi berbiaya yang disimpan di Peta",
+  "TL-REKOMENDASI-AI": "intervensi yang dibuat dari rekomendasi AI",
+  "TL-KOORDINASI": "hasil survei koordinasi",
+  "DATA-AKURASI-PRODUKSI": "model proyeksi produksi",
+  "DATA-F1-EWS": "evaluasi peringatan dini",
+  "DATA-AUC-EWS": "evaluasi peringatan dini",
+  "DATA-RMSE-SHELFLIFE": "evaluasi model masa simpan",
+  "LOG-PENURUNAN-FOODLOSS": "baseline dan catatan kerugian food loss",
+};
+
+/** Alasan nilai kosong, dengan data yang ditunggu. */
+export function alasanMenunggu(k: Pick<KpiIndikator, "kode" | "otomatis">): string {
+  const butuh = BUTUH[k.kode];
+  if (butuh) return `Menunggu ${butuh}.`;
+  return k.otomatis
+    ? "Belum ada data sumber untuk dihitung."
+    : "Butuh model atau data yang belum tersedia.";
+}
+
 /** Satu baris riwayat: nilai berlaku sebuah periode dan capaiannya terhadap target saat ini. */
 export interface KpiRiwayatBaris {
   /** Periode (ISO lokal siang hari). */

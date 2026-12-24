@@ -30,6 +30,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import {
+  alasanMenunggu,
   formatKpi,
   type KpiIndikator,
   type KpiRiwayat,
@@ -111,11 +112,7 @@ export function KpiRiwayatSheet({
               />
               <EmptyState
                 title="Belum ada nilai tersimpan untuk indikator ini."
-                description={
-                  data.kpi.otomatis
-                    ? "Nilai muncul setelah data sumber masuk dan dihitung."
-                    : "Butuh model atau data yang belum tersedia; dihitung di tahap berikutnya."
-                }
+                description={alasanMenunggu(data.kpi)}
               />
             </>
           ) : (

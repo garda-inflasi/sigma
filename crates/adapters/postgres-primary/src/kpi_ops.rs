@@ -10,6 +10,8 @@ use crate::g1::{KpiIndikatorRow, KpiNilaiRow, PgG1Repo};
 
 /// Values closer than this are the same measurement, so no new version is stored.
 const EPSILON: f64 = 5e-5;
+/// Months a new indicator of official data is computed back.
+const BULAN_RIWAYAT: u32 = 36;
 
 fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
     tracing::error!(context = ctx, error = %e, "postgres query failed");
@@ -108,11 +110,25 @@ fn penghitung(sumber: &str) -> Option<&'static str> {
               WHERE e.tipe = 'KONSUMEN' AND e.status IN ('DIVALIDASI', 'DIPUBLIKASI')
                 AND e.dicatat_pada >= $1::timestamptz AND e.dicatat_pada < $2::timestamptz
               GROUP BY 1, 2, 3
+         ), resmi AS (
+             SELECT h.tanggal AS tgl, h.kabupaten_kode, h.komoditas_kode, AVG(h.harga) AS harga
+               FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+              WHERE s.kode = 'SRC-SP2KP' AND h.tipe = 'KONSUMEN'
+                AND h.tanggal >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+                AND h.tanggal < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+              GROUP BY 1, 2, 3
+         ), pembanding AS (
+             SELECT tgl, kabupaten_kode, komoditas_kode, harga FROM aktual
+             UNION ALL
+             SELECT r.tgl, r.kabupaten_kode, r.komoditas_kode, r.harga FROM resmi r
+              WHERE NOT EXISTS (SELECT 1 FROM aktual a WHERE a.tgl = r.tgl AND a.kabupaten_kode = r.kabupaten_kode
+                                   AND a.komoditas_kode = r.komoditas_kode)
          )
          SELECT 100.0 * AVG(ABS(pr.nilai - a.harga) / a.harga) AS nilai
            FROM prediksi_harga pr
-           JOIN aktual a ON a.tgl = pr.tanggal_target AND a.kabupaten_kode = pr.kabupaten_kode AND a.komoditas_kode = pr.komoditas_kode
+           JOIN pembanding a ON a.tgl = pr.tanggal_target AND a.kabupaten_kode = pr.kabupaten_kode AND a.komoditas_kode = pr.komoditas_kode
           WHERE a.harga > 0 AND pr.sumber <> 'DEMO'
+            AND (pr.dibuat_pada AT TIME ZONE 'Asia/Jakarta')::date < pr.tanggal_target
             AND pr.tanggal_target >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
             AND pr.tanggal_target < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date",
         "volatilitas_harga" => "
@@ -146,6 +162,39 @@ fn penghitung(sumber: &str) -> Option<&'static str> {
                              WHERE baru.komoditas_kode = o.komoditas_kode AND baru.periode = o.periode
                                AND baru.dibuat_pada < $2::timestamptz
                                AND (baru.dibuat_pada, baru.id) > (o.dibuat_pada, o.id))",
+        "resmi_mape_uji_mundur" => "
+         SELECT (model_metrics->'regresi'->>'mape_median')::float8 AS nilai
+           FROM ml_training_cycles
+          WHERE status = 'BERHASIL' AND NOT is_synthetic AND model_metrics->'regresi'->>'mape_median' IS NOT NULL
+            AND cycle_timestamp >= $1::timestamptz AND cycle_timestamp < $2::timestamptz
+          ORDER BY cycle_timestamp DESC LIMIT 1",
+        "resmi_kelengkapan" => "
+         SELECT 100.0 * COUNT(DISTINCT (h.tanggal, h.kabupaten_kode, h.komoditas_kode))
+                / NULLIF(COUNT(DISTINCT h.tanggal) * COUNT(DISTINCT h.komoditas_kode) * (SELECT COUNT(*) FROM kabupaten), 0) AS nilai
+           FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+          WHERE s.kode = 'SRC-SP2KP' AND h.tipe = 'KONSUMEN' AND EXTRACT(isodow FROM h.tanggal) <= 5
+            AND h.tanggal >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+            AND h.tanggal < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date",
+        "resmi_volatilitas_konsumen" => "
+         SELECT AVG(100.0 * sd / NULLIF(rata, 0)) AS nilai FROM (
+             SELECT STDDEV_SAMP(h.harga) AS sd, AVG(h.harga) AS rata
+               FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+              WHERE s.kode = 'SRC-SP2KP' AND h.tipe = 'KONSUMEN'
+                AND h.tanggal >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+                AND h.tanggal < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+              GROUP BY h.komoditas_kode, h.kabupaten_kode
+             HAVING COUNT(DISTINCT h.tanggal) >= 5) g",
+        "resmi_disparitas_daerah" => "
+         SELECT AVG(cv) AS nilai FROM (
+             SELECT 100.0 * STDDEV_SAMP(rata) / NULLIF(AVG(rata), 0) AS cv FROM (
+                 SELECT h.komoditas_kode, h.kabupaten_kode, AVG(h.harga) AS rata
+                   FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+                  WHERE s.kode = 'SRC-SP2KP' AND h.tipe = 'KONSUMEN'
+                    AND h.tanggal >= ($1::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+                    AND h.tanggal < ($2::timestamptz AT TIME ZONE 'Asia/Jakarta')::date
+                  GROUP BY 1, 2) w
+              GROUP BY komoditas_kode
+             HAVING COUNT(*) >= 5) g",
         _ => return None,
     })
 }
@@ -182,11 +231,24 @@ pub(crate) async fn hitung_tx(tx: &mut Transaction<'_, Postgres>, bulan: i32) ->
             .fetch_all(&mut **tx)
             .await
             .map_err(|e| map_db("kpi_definisi", e))?;
+    let bulan = bulan.max(1) as u32;
+    // Official prices reach back years, so an indicator of theirs without any value yet starts with its history.
+    let tanpa_nilai: Vec<String> = sqlx::query_scalar(
+        "SELECT kode FROM kpi_definisi d
+          WHERE sumber_query LIKE 'resmi\\_%' AND NOT EXISTS (SELECT 1 FROM kpi_nilai n WHERE n.kpi_kode = d.kode)",
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| map_db("kpi_tanpa_nilai", e))?;
+    let terjauh = if tanpa_nilai.is_empty() { bulan } else { bulan.max(BULAN_RIWAYAT) };
     let (mut baru, mut direvisi, mut tetap, mut tanpa_dasar) = (0, 0, 0, 0);
-    for mundur in (0..bulan.max(1) as u32).rev() {
+    for mundur in (0..terjauh).rev() {
         let periode = kini - Months::new(mundur);
         let (mulai, akhir) = jendela(periode);
         for (kode, sumber) in &definisi {
+            if mundur >= bulan && !tanpa_nilai.contains(kode) {
+                continue;
+            }
             let Some(sql) = penghitung(sumber) else {
                 tracing::warn!(%kode, %sumber, "indikator KPI tanpa penghitung yang dikenal");
                 continue;
@@ -239,7 +301,7 @@ pub(crate) async fn hitung_tx(tx: &mut Transaction<'_, Postgres>, bulan: i32) ->
     }
     let hasil = json!({ "baru": baru, "direvisi": direvisi, "tetap": tetap, "tanpa_dasar": tanpa_dasar });
     if baru + direvisi > 0 {
-        let dari = kini - Months::new(bulan.max(1) as u32 - 1);
+        let dari = kini - Months::new(terjauh - 1);
         let event = AuditWriteEvent {
             metadata: Some(hasil.clone()),
             ..AuditWriteEvent::baru(

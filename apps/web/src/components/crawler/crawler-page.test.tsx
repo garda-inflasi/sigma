@@ -237,7 +237,8 @@ describe("CrawlerPage: backfill riwayat", () => {
   it("mengirim sumber terpilih dengan mode full_backfill", async () => {
     pasang();
     renderHalaman(<CrawlerPage />, { url: "/crawler" });
-    await userEvent.click(await screen.findByRole("button", { name: "Backfill riwayat" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Aksi lain" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Backfill riwayat" }));
     const mulai = await screen.findByRole("button", { name: "Mulai backfill" });
     assert.equal((mulai as HTMLButtonElement).disabled, true);
     await userEvent.click(screen.getByRole("checkbox", { name: /SP2KP/ }));
@@ -253,7 +254,9 @@ describe("CrawlerPage: backfill riwayat", () => {
       sesi: penggunaSesi({ role: "MANAJER_DATA", permissions: ["sumber.lihat", "sumber.kelola"] }),
     });
     await screen.findByRole("button", { name: /Latih Ulang ML/ });
-    assert.equal(screen.queryByRole("button", { name: "Backfill riwayat" }), null);
+    await userEvent.click(screen.getByRole("button", { name: "Aksi lain" }));
+    await screen.findByRole("menuitem", { name: "Pola & Riwayat Latih" });
+    assert.equal(screen.queryByRole("menuitem", { name: "Backfill riwayat" }), null);
   });
 });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { History } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,7 +13,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { useTriggerCrawler } from "@/lib/query/hooks";
 
@@ -25,9 +23,14 @@ const SUMBER_BACKFILL = [
   { kode: "PIHPS", nama: "PIHPS Bank Indonesia", sejak: "2023-01-01" },
 ] as const;
 
-/** Tombol dan dialog backfill penuh (khusus superadmin; API menolak peran lain). */
-export function DialogBackfill({ berjalan }: { berjalan: boolean }) {
-  const [buka, setBuka] = useState(false);
+/** Dialog backfill penuh (khusus superadmin; API menolak peran lain). */
+export function DialogBackfill({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [sumber, setSumber] = useState<string[]>([]);
   const [dari, setDari] = useState("");
   const picu = useTriggerCrawler();
@@ -35,22 +38,11 @@ export function DialogBackfill({ berjalan }: { berjalan: boolean }) {
   const jalankan = () =>
     picu.mutate(
       { sumber, mode: "full_backfill", ...(dari ? { from: dari } : {}) },
-      { onSuccess: () => setBuka(false) },
+      { onSuccess: () => onOpenChange(false) },
     );
 
   return (
-    <Dialog open={buka} onOpenChange={setBuka}>
-      <DialogTrigger asChild>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={berjalan}
-          title={berjalan ? "Backfill sedang berjalan" : "Unduh seluruh riwayat DJPK, SP2KP, atau PIHPS"}
-        >
-          <History className="size-3.5 mr-1.5" />
-          {berjalan ? "Backfill berjalan…" : "Backfill riwayat"}
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Backfill riwayat</DialogTitle>

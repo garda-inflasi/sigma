@@ -1,0 +1,11 @@
+-- Indikator kinerja yang bisa dihitung dari harga resmi SP2KP dan siklus latih ML, tanpa menunggu entri petugas.
+-- Belum bertarget: target ditetapkan pemangku kepentingan. Sama dengan db/seeds/reference/13_kpi_definisi.sql.
+INSERT INTO kpi_definisi (kode, kelompok, nama, deskripsi, rumus, satuan, arah_baik, frekuensi, sumber_query, urutan) VALUES
+  ('DATA-MAPE-UJI-MUNDUR', 'DATA_SISTEM', 'MAPE uji mundur model harga', 'Galat proyeksi harga pada uji mundur (walk-forward 7, 14, dan 30 hari) di siklus latih ML terakhir bulan itu: nilai tengah antar-deret komoditas × kabupaten. Bukan galat proyeksi yang sudah terjadi.', 'median antar-deret dari MAPE uji mundur, siklus latih berhasil terakhir pada bulan itu', '%', 'TURUN', 'BULANAN', 'resmi_mape_uji_mundur', 55),
+  ('DATA-KELENGKAPAN-RESMI', 'DATA_SISTEM', 'Kelengkapan harga resmi SP2KP', 'Porsi pasangan kabupaten/kota × komoditas yang punya harga resmi SP2KP pada hari kerja yang ada publikasinya.', '100 × pasangan (kabupaten/kota, komoditas) berharga ÷ seluruh pasangan, atas hari Senin–Jumat yang ada publikasinya', '%', 'NAIK', 'BULANAN', 'resmi_kelengkapan', 35),
+  ('EKO-VOLATILITAS-KONSUMEN', 'DAMPAK_EKONOMI', 'Volatilitas harga konsumen (CV)', 'Naik-turun harga konsumen resmi SP2KP dalam sebulan, dirata-rata atas komoditas × kabupaten dengan minimal 5 hari harga.', 'simpangan baku ÷ rata-rata harga harian × 100, dirata-rata atas komoditas × kabupaten', '%', 'TURUN', 'BULANAN', 'resmi_volatilitas_konsumen', 132),
+  ('EKO-DISPARITAS-DAERAH', 'DAMPAK_EKONOMI', 'Disparitas harga antardaerah (CV)', 'Perbedaan harga konsumen resmi SP2KP antar kabupaten/kota untuk komoditas yang sama, dirata-rata atas komoditas dengan minimal 5 daerah.', 'simpangan baku ÷ rata-rata harga bulanan kabupaten/kota × 100, dirata-rata atas komoditas', '%', 'TURUN', 'BULANAN', 'resmi_disparitas_daerah', 135)
+ON CONFLICT (kode) DO NOTHING;
+
+UPDATE kpi_definisi SET deskripsi = 'Galat persentase absolut rata-rata proyeksi harga konsumen yang dibuat sebelum tanggal targetnya, terhadap harga entri petugas tervalidasi; bila tidak ada, terhadap harga resmi SP2KP. Muncul setelah tanggal target lewat dan harganya terbit.'
+ WHERE kode = 'DATA-MAPE-HARGA';

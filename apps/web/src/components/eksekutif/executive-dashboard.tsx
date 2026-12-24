@@ -54,6 +54,7 @@ import {
   useMlAktif,
   useSiklusMlTerpilih,
 } from "@/lib/query/ml-hooks";
+import { DataTerkini } from "./data-terkini";
 import { FiscalSpace } from "./fiscal-space";
 import { FoodBalance } from "./food-balance";
 import { InflationHero } from "./inflation-hero";
@@ -167,6 +168,8 @@ function itemKeputusan(
     }))
     .sort((a, b) => a.rasio - b.rasio)[0];
   const adaDefisit = !!terburuk && terburuk.selisih < 0;
+  // Tanpa neraca resmi, angka beras BPS yang sudah terbit tetap berguna, dengan label perkiraan.
+  const beras = terburuk ? undefined : d?.perkiraan?.beras;
   const mendesak = d ? d.ews.KRITIS + d.ews.SIAGA : 0;
 
   const items: ItemRingkas[] = [
@@ -191,7 +194,9 @@ function itemKeputusan(
       nilai: !d ? "–" : (pendorong?.nama ?? "Belum ada"),
       keterangan: pendorong
         ? `+${pendorong.andil.toFixed(2).replace(".", ",")} poin ke inflasi`
-        : "Belum ada andil positif",
+        : inf && inf.penyumbang.length === 0
+          ? "Menunggu data andil BPS"
+          : "Belum ada andil positif",
       tone: pendorong ? "waspada" : "netral",
       arti: "Komoditas dengan andil terbesar terhadap kenaikan inflasi bulan ini.",
     },
@@ -200,7 +205,11 @@ function itemKeputusan(
       nilai: !d
         ? "–"
         : !terburuk
-          ? "Belum ada"
+          ? beras
+            ? beras.rasio < 1
+              ? "Beras"
+              : "Beras cukup"
+            : "Belum ada"
           : adaDefisit
             ? terburuk.nama
             : "Tidak ada",
@@ -208,8 +217,18 @@ function itemKeputusan(
         ? `Kurang ${formatAngka(Math.abs(terburuk.selisih))} ton/bulan`
         : terburuk
           ? "Semua komoditas mencukupi"
-          : "Belum ada data neraca",
-      tone: !terburuk ? "netral" : adaDefisit ? "defisit" : "normal",
+          : beras
+            ? `Perkiraan: produksi ${beras.tahun} ${formatAngka(beras.rasio, 1)}× konsumsi`
+            : "Belum ada data neraca",
+      tone: terburuk
+        ? adaDefisit
+          ? "defisit"
+          : "normal"
+        : !beras
+          ? "netral"
+          : beras.rasio < 1
+            ? "defisit"
+            : "normal",
       arti: GLOSARIUM.neraca,
       onClick: bukaNeraca,
     },
@@ -258,7 +277,10 @@ function itemKeputusan(
 }
 
 export function ExecutiveDashboard() {
-  const { data, isLoading } = useRingkasanEksekutif();
+  // Data dan model diperbarui sepanjang hari; halaman yang dibiarkan terbuka mengikuti.
+  const { data, isLoading } = useRingkasanEksekutif({
+    refetchInterval: 5 * 60_000,
+  });
   const prediksiProvinsi = useInflasi().data?.prediksi.find(
     (p) => p.wilayah_kode === "11",
   );
@@ -378,6 +400,10 @@ export function ExecutiveDashboard() {
 
       {tab === "ringkasan" && (
         <>
+          <DataTerkini
+            lampiran={mlAktif ? lampiran.data : undefined}
+            inflasi={data?.inflasi?.periode}
+          />
           <RingkasanKeputusan
             label="Ringkasan keputusan"
             className="max-lg:[&>li:last-child:nth-child(odd)]:col-span-2"

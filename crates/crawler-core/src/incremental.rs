@@ -54,12 +54,23 @@ pub fn previous_month(day: NaiveDate) -> NaiveDate {
     day.with_day(1).and_then(|d| d.pred_opt()).and_then(|d| d.with_day(1)).unwrap_or(day)
 }
 
-/// `(day, hour)` of the newest release check that is due at `now`; `None` outside the first days of the month or
-/// before the first check of the day. A service that starts late runs only the newest check, not every missed one.
-pub fn release_check_due(now: DateTime<Utc>) -> Option<(NaiveDate, u32)> {
+/// Hours (WIB) at which the daily prices and the weather are asked for again after the 06:00 run: a source may publish
+/// today's figures at any time of the morning.
+pub const DAILY_RECHECK_HOURS_WIB: [u32; 4] = [7, 8, 9, 10];
+/// Hour (WIB) of the second look of the day for annual tables; the 06:00 run is the first.
+pub const ANNUAL_RECHECK_HOURS_WIB: [u32; 1] = [14];
+
+/// `(day, hour)` of the newest of `hours` that has struck at `now`, or `None` before the first one of the day. A service
+/// that starts late runs only the newest check, not every missed one.
+pub fn check_due(now: DateTime<Utc>, hours: &[u32]) -> Option<(NaiveDate, u32)> {
     let local = to_wib(now);
-    let hour = RELEASE_WATCH_HOURS_WIB.into_iter().rev().find(|h| *h <= local.hour())?;
-    (local.day() <= RELEASE_WATCH_DAYS).then(|| (local.date_naive(), hour))
+    let hour = hours.iter().copied().filter(|h| *h <= local.hour()).max()?;
+    Some((local.date_naive(), hour))
+}
+
+/// [`check_due`] of the monthly releases, on the first [`RELEASE_WATCH_DAYS`] days of a month.
+pub fn release_check_due(now: DateTime<Utc>) -> Option<(NaiveDate, u32)> {
+    check_due(now, &RELEASE_WATCH_HOURS_WIB).filter(|(day, _)| day.day() <= RELEASE_WATCH_DAYS)
 }
 
 /// One resumable piece of a backfill (or of a large daily run).

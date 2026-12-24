@@ -269,6 +269,17 @@ pub async fn stored_headline_figures(pool: &PgPool) -> Result<Vec<(i32, String, 
     .map_err(|e| db("baca angka inflasi tersimpan", e))
 }
 
+/// Newest stored period per BPS indicator key.
+pub async fn newest_bps_periods(pool: &PgPool) -> Result<BTreeMap<String, NaiveDate>, KernelError> {
+    let rows: Vec<(String, NaiveDate)> = sqlx::query_as(
+        "SELECT kunci::text, max(periode) FROM public.indikator_makro WHERE sumber = 'BPS' GROUP BY kunci",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca periode terakhir indikator BPS", e))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Rows of `inflasi_bulanan` that are not seed data, per region and month.
 pub async fn published_inflation(
     pool: &PgPool,

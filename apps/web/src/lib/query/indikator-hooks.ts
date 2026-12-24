@@ -83,6 +83,7 @@ export function useInflasi(enabled = true) {
     queryFn: dataInflasi,
     enabled,
     staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
     placeholderData: keepPreviousData,
   });
 }

@@ -223,7 +223,19 @@ Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IH
 
 **Inflasi BPS sebagai fitur.** `makro_inflasi_mtm` membaca inflasi bulanan BPS (WebAPI variabel 1, `inflasi_mtm`). `makro_ihk_makanan_mtm` sebelumnya selalu kosong: berkas mentah menempelkan nama bulan ke nama seri, sehingga tiap bulan menjadi seri tersendiri.
 
-**Jadwal.** SP2KP dan BPS WebAPI ikut slot 06:00 WIB. SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin; training dipicu begitu harga harian SP2KP masuk. DJPK tetap 08:00 WIB, Senin–Sabtu.
+**Jadwal.** Penjadwal menyala bersama layanan crawler dan langsung mengejar yang belum jalan hari itu.
+
+| Data | Waktu (WIB) |
+| --- | --- |
+| Semua sumber selain DJPK | 06:00 setiap hari |
+| Harga dan cuaca (PIHPS, SP2KP harian/HNT/HET, Bapanas, BMKG, Open-Meteo) | lagi pukul 07:00, 08:00, 09:00, 10:00 |
+| DJPK | 08:00, Senin–Sabtu |
+| BPS bulanan (inflasi, IHK, NTP) | tanggal 1–5 pukul 12:00, 15:00, 18:00 sampai rilis bulan lalu tersimpan; sesudahnya tetap 06:00 |
+| BPS tahunan (PDRB, ketenagakerjaan, pengeluaran, padi, kayu, perikanan) | 06:00 dan 14:00 sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00 |
+
+SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur.
+
+**Pelatihan.** Setiap crawl (terjadwal, tombol web, CLI, backfill) yang menyimpan data baru memicu siklus ML. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Selain itu siklus berjalan tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala. Pengecualian: tiga statistik SP2KP (pasar, varian, tabulasi) hanya arsip karena harganya sama dengan harga harian yang sudah dilatih.
 
 ### 4.2 Inflasi kota BPS dan prediksinya
 

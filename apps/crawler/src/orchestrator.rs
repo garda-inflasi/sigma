@@ -97,8 +97,8 @@ pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> Str
             format!("[INFO] ML dipicu oleh data baru {origin}")
         }
         Ok(resp) if resp.status() == reqwest::StatusCode::CONFLICT => {
-            tracing::info!(%url, run_id = %trigger.run_id, "ml-worker sedang berjalan; pemicu dilewati");
-            format!("[INFO] ML sedang berjalan; data baru {origin} dibaca pada siklus berikutnya")
+            tracing::info!(%url, run_id = %trigger.run_id, "ml-worker sedang berjalan; pemicu diantrekan");
+            format!("[INFO] ML sedang berjalan; data baru {origin} dilatih segera setelahnya")
         }
         Ok(resp) => {
             tracing::warn!(status = %resp.status(), %url, run_id = %trigger.run_id, "ml-worker menolak pemicu");
@@ -953,6 +953,20 @@ mod tests {
         assert_eq!(noon.len(), BPS_RELEASE_DATASETS.len());
         assert!(noon.iter().all(|k| k.ends_with("-rilis12") && !all.contains(k)), "{noon:?}");
         assert_ne!(noon, keys(&orch.clone().for_check("rilis15", &BPS_RELEASE_DATASETS), ctx));
+
+        // Every dataset that is asked for again in the morning is one piece per hour of its own.
+        use crawler_core::config::source_specs::{DAILY_RECHECK_DATASETS, DAILY_RECHECK_SOURCES};
+        let daily: Vec<Arc<dyn SourceAdapter>> = DAILY_RECHECK_SOURCES
+            .iter()
+            .map(|s| create_adapter(s, &orch.cfg, None).map(Arc::from))
+            .collect::<Result<_, _>>()?;
+        let hour = |name: &str| -> Vec<String> {
+            let plan = orch.clone().for_check(name, &DAILY_RECHECK_DATASETS).plan(&daily, ctx, RunRange::default());
+            plan.iter().map(|p| p.key(ctx.trigger)).collect()
+        };
+        let (seven, eight) = (hour("cek_harian07"), hour("cek_harian08"));
+        assert_eq!(seven.len(), DAILY_RECHECK_DATASETS.len(), "{seven:?}");
+        assert!(seven.iter().all(|k| k.ends_with("-cek_harian07") && !eight.contains(k)), "{seven:?}");
 
         let backfill = keys(&orch, RunContext { trigger: TriggerType::Backfill, ..ctx });
         let years = |dataset: &str| backfill.iter().filter(|k| k.starts_with(&format!("BPS:{dataset}:"))).count();

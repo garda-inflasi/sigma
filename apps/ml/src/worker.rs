@@ -64,6 +64,9 @@ use crate::macro_ihk::{DATASET_MARKER, macro_points_from_records};
 use crate::pipeline::{PipelineInput, run_pipeline};
 use crate::series::build_weather_history;
 
+/// Wait before the first cycle of a service that has just started, so its control plane is up.
+const START_DELAY_SECONDS: f64 = 10.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum RunMode {
     Live,
@@ -924,8 +927,14 @@ pub async fn run_worker(cfg: &MlConfig, opts: WorkerOptions) -> Result<(), Strin
 
     let shutdown = wait_for_shutdown_signal();
     tokio::pin!(shutdown);
+    // A service that starts trains at once on what was stored while it was away, then every hour.
+    let mut first = true;
     loop {
-        let wait_secs = seconds_until_next_cycle(Utc::now(), i64::from(cfg.schedule_offset_minutes));
+        let wait_secs = if std::mem::take(&mut first) {
+            START_DELAY_SECONDS
+        } else {
+            seconds_until_next_cycle(Utc::now(), i64::from(cfg.schedule_offset_minutes))
+        };
         tokio::select! {
             _ = &mut shutdown => {
                 tracing::info!("mlv2 worker menerima sinyal berhenti");

@@ -15,7 +15,7 @@ import { StatusBadge } from "@/components/garda/status-badge";
 import { MODE_MOCK } from "@/lib/api/client";
 import type { EwsAlert } from "@/lib/data/types";
 import { severityMeta, toneClass } from "@/lib/design/tokens";
-import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { feedItem } from "@/lib/motion/presets";
 import { dapatDitindaklanjutiEws, isiFeed } from "@/lib/ews/kritis";
 import { useAksiEws, useEwsList } from "@/lib/query/hooks";
@@ -198,7 +198,7 @@ export function EwsLiveFeed({ limit = 35, className }: { limit?: number; classNa
                             </>
                           )}
                           <span>•</span>
-                          <span className="shrink-0">{formatRelatif(a.waktu)}</span>
+                          <span className="shrink-0"><WaktuRelatif waktu={a.waktu} /></span>
                         </div>
 
                         <Link

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
 import { FileText } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
@@ -22,6 +23,7 @@ import {
   type Severity,
 } from "@/lib/design/tokens";
 import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { ease } from "@/lib/motion/presets";
 import { useBriefs } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
@@ -179,6 +181,7 @@ export function PenyumbangUtama({
 }
 
 export function LatestBrief() {
+  useMenitIni();
   const { data } = useBriefs();
   const bisaSusun = useCan("brief.susun");
   const b = data?.[0];
@@ -211,7 +214,7 @@ export function LatestBrief() {
             title={`${b.jumlahRekomendasi} rekomendasi, diperbarui ${formatRelatif(b.diperbarui)}`}
             className="text-xs text-muted-foreground"
           >
-            {b.jumlahRekomendasi} rekomendasi · {formatRelatif(b.diperbarui)}
+            {b.jumlahRekomendasi} rekomendasi · <WaktuRelatif waktu={b.diperbarui} />
           </p>
           <SpringLink
             href={`/policy-brief/${b.id}`}

@@ -25,7 +25,7 @@ import {
 import { useSession } from "@/lib/auth/session-context";
 import { SIKLUS_TAHAP } from "@/lib/data/siklus";
 import { siklusMeta } from "@/lib/design/tokens";
-import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import {
   useAlurPersetujuan,
   usePersetujuan,
@@ -224,7 +224,7 @@ export function PersetujuanPanel() {
                         ? "Telaah eskalasi"
                         : `Pindah ke “${judulTahap(p.tahapTujuan)}”`}{" "}
                       · diajukan {p.diajukanOleh ?? "sistem"}{" "}
-                      {formatRelatif(p.diajukanPada)}
+                      <WaktuRelatif waktu={p.diajukanPada} />
                     </p>
                     <Rantai p={p} />
                   </div>

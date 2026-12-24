@@ -1562,7 +1562,7 @@ impl PgKalenderOps {
             sqlx::query_as::<_, (String, String, i64)>(
                 "SELECT p.seri_kode::text, (array_agg(p.nama::text ORDER BY p.tanggal_mulai DESC))[1], count(*)
                    FROM kalender_peristiwa p
-                  WHERE p.status = 'DISETUJUI' AND p.tanggal_mulai <= CURRENT_DATE
+                  WHERE p.status = 'DISETUJUI' AND p.tanggal_mulai <= (now() AT TIME ZONE 'Asia/Jakarta')::date
                     AND p.tanggal_mulai - 14 >= (SELECT min(tanggal) FROM harga_eksternal WHERE tipe = 'KONSUMEN')
                   GROUP BY 1 ORDER BY 3 DESC, 1"
             )
@@ -1601,7 +1601,7 @@ impl PgKalenderOps {
         let baris: Vec<(String, String, i64, i32, f64)> = sqlx::query_as(
             "WITH e AS (
                  SELECT id, tanggal_mulai AS d, cakupan FROM kalender_peristiwa
-                  WHERE status = 'DISETUJUI' AND seri_kode = $1 AND tanggal_mulai <= CURRENT_DATE),
+                  WHERE status = 'DISETUJUI' AND seri_kode = $1 AND tanggal_mulai <= (now() AT TIME ZONE 'Asia/Jakarta')::date),
              h AS (
                  SELECT e.id, h.komoditas_kode, h.kabupaten_kode, h.sumber_id, (h.tanggal - e.d) AS hari, h.harga
                    FROM e JOIN harga_eksternal h ON h.tanggal BETWEEN e.d - ($3 + 4) AND e.d + $3

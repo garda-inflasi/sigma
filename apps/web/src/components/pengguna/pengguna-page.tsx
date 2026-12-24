@@ -59,7 +59,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { PenggunaRow } from "@/lib/data/types";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { masihTerkunci, type PenggunaDetail } from "@/lib/api/pengguna";
 import { useCan, useOptionalSession } from "@/lib/auth/session-context";
 import { FilterPengguna } from "./filter-pengguna";
@@ -364,7 +365,7 @@ function FormPengguna({
             <MetaItem label="Terakhir masuk">
               <span className="num">
                 {user.terakhirMasuk
-                  ? formatRelatif(user.terakhirMasuk)
+                  ? <WaktuRelatif waktu={user.terakhirMasuk} />
                   : "Belum pernah"}
               </span>
             </MetaItem>
@@ -779,7 +780,7 @@ export function PenggunaPage() {
           const v = getValue<string>();
           return (
             <span className="whitespace-nowrap text-muted-foreground">
-              {v ? formatRelatif(v) : "Belum pernah"}
+              {v ? <WaktuRelatif waktu={v} /> : "Belum pernah"}
             </span>
           );
         },

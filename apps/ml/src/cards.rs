@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
+use kernel::waktu::tanggal_id;
 use ml_domain::calendar::{CalendarEvent, DisasterStage};
 use ml_domain::context::{ColdStock, RegionBalance, RoadDisruption};
 use ml_domain::entities::{FactorAttribution, FeatureContribution, XaiExplanation};
@@ -30,6 +31,8 @@ pub const GROUPS: [FactorGroup; 8] = [
 ];
 /// Production centres of horticulture in Aceh (Aceh Tengah, Bener Meriah, Pidie).
 pub const HORTICULTURE_CENTRES: [&str; 3] = ["1106", "1117", "1109"];
+/// Events kept per card; past ones drop out when the card is read later.
+const CARD_EVENTS: usize = 8;
 const NEUTRAL_PP: f64 = 0.05;
 pub const XAI_HORIZON_DAYS: usize = 14;
 
@@ -83,14 +86,6 @@ fn feat(f: &[f64; N_FEATURES], name: &str) -> Option<f64> {
 
 fn pct(log_change: Option<f64>) -> Option<f64> {
     log_change.map(|v| round2(v.exp_m1() * 100.0))
-}
-
-fn event_sentence(e: &CalendarEvent, origin: NaiveDate) -> String {
-    match (e.mulai - origin).num_days() {
-        i64::MIN..=0 => format!("{} sedang berlangsung.", e.nama),
-        1 => format!("{} besok.", e.nama),
-        n => format!("{} {n} hari lagi.", e.nama),
-    }
 }
 
 fn stage_name(fase: DisasterStage) -> &'static str {
@@ -247,7 +242,12 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
             Some((bukti, ringkas, vec!["harga_harian".into()]))
         }
         FactorGroup::Calendar => {
-            let mut kalimat: Vec<String> = c.events.iter().take(2).map(|e| event_sentence(e, c.origin)).collect();
+            let mut kalimat: Vec<String> = c
+                .events
+                .iter()
+                .take(2)
+                .map(|e| format!("{} ({}).", e.nama, tanggal_id(e.mulai)))
+                .collect();
             if let Some(d) = c.disaster {
                 kalimat.push(format!("Wilayah ini dalam fase {} bencana.", stage_name(d.fase)));
             }
@@ -255,9 +255,18 @@ fn evidence(group: FactorGroup, c: &CardInput<'_>) -> Option<(Value, String, Vec
                 kalimat.push("Tidak ada peristiwa Kalender Aceh dalam 30 hari ke depan.".into());
             }
             let ringkas = kalimat.join(" ");
+            // Dates only: readers turn `acara` into "besok" or "hari ini" for their own day (`kernel::waktu`).
+            let acara: Vec<Value> = c
+                .events
+                .iter()
+                .take(CARD_EVENTS)
+                .map(|e| json!({ "nama": e.nama, "mulai": e.mulai, "selesai": e.selesai }))
+                .collect();
             let peristiwa: Vec<String> =
-                c.events.iter().take(5).map(|e| format!("{} ({})", e.nama, e.mulai.format("%d-%m-%Y"))).collect();
+                c.events.iter().take(CARD_EVENTS).map(|e| format!("{} ({})", e.nama, e.mulai.format("%d-%m-%Y"))).collect();
             let bukti = json!({
+                "acara": acara,
+                "dihitung_per": c.origin,
                 "peristiwa": peristiwa,
                 "hari_ke_idulfitri": feat(f, "kal_hari_ke_idulfitri"),
                 "ramadan": feat(f, "kal_is_ramadan").is_some_and(|v| v > 0.5),
@@ -460,15 +469,6 @@ mod tests {
             kabupaten: vec![],
             komoditas: vec![],
         }
-    }
-
-    #[test]
-    fn calendar_sentences_name_the_event() {
-        let e = natal();
-        let d = |h| NaiveDate::from_ymd_opt(2026, 12, h).unwrap();
-        assert_eq!(event_sentence(&e, d(20)), "Hari Raya Natal 5 hari lagi.");
-        assert_eq!(event_sentence(&e, d(24)), "Hari Raya Natal besok.");
-        assert_eq!(event_sentence(&e, d(25)), "Hari Raya Natal sedang berlangsung.");
     }
 
     #[test]

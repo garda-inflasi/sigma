@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/garda/empty-state";
 import { IsiPas, PanelPas } from "@/components/garda/halaman-pas";
 import { Istilah } from "@/components/garda/istilah";
 import { Shimmer } from "@/components/garda/shimmer";
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { StatusBadge } from "@/components/garda/status-badge";
 import {
   BadgeSiklusMl,
@@ -23,7 +24,6 @@ import { severityMeta, toneClass } from "@/lib/design/tokens";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import {
   akhiranSatuan,
-  hariIniWib,
   HORIZON_ML,
   ringkasForecastPerWilayah,
   titikHorizon,
@@ -173,7 +173,7 @@ function Kesegaran({ umurHari }: { umurHari: number | null }) {
 }
 
 function TabelWilayah({ blok }: { blok: BlokForecastRingkasMl }) {
-  const rows = ringkasForecastPerWilayah(blok.items, hariIniWib());
+  const rows = ringkasForecastPerWilayah(blok.items, useHariIniWib());
   const ada = new Set(rows.map((r) => r.kabupatenKode));
   const tanpa = blok.kabupatenKode
     ? []

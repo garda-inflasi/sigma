@@ -1,5 +1,6 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
 import type { ColumnDef } from "@tanstack/react-table";
 import { motion } from "motion/react";
 import {
@@ -37,6 +38,7 @@ import {
   formatRelatif,
   formatTanggal,
 } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { ease, fadeUp, stagger } from "@/lib/motion/presets";
@@ -120,6 +122,7 @@ const urutKesehatan = (a: SumberData, b: SumberData) =>
   a.nama.localeCompare(b.nama, "id");
 
 export function SumberPage() {
+  useMenitIni();
   const { data, isLoading, error, refetch } = useSumberData();
   const bulk = useSumberBulk();
   const { data: pipeline } = useSumberPipeline();
@@ -198,7 +201,7 @@ export function SumberPage() {
           <div className="min-w-0">
             {s.terakhir ? (
               <span className="num block whitespace-nowrap">
-                {formatRelatif(s.terakhir)}
+                <WaktuRelatif waktu={s.terakhir} />
               </span>
             ) : (
               <span className="block whitespace-nowrap text-muted-foreground">

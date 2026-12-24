@@ -77,7 +77,7 @@ fn perubahan_30_hari(harga: f64, yhat: f64, horizon: i32) -> Option<f64> {
 
 /// Cards of one series that push prices up; tolerant of older cycles without cards. With `tanpa_demo`, cards whose
 /// evidence came from seed rows (cycles run before ML ignored them) are left out.
-fn kartu_naik(kab: &str, kom: &str, kartu: &Value, tanpa_demo: bool) -> Vec<KartuPenyebab> {
+fn kartu_naik(kab: &str, kom: &str, kartu: &Value, tanpa_demo: bool, hari_ini: NaiveDate) -> Vec<KartuPenyebab> {
     let teks = |v: &Value, k: &str| {
         v.get(k)
             .and_then(Value::as_str)
@@ -92,10 +92,14 @@ fn kartu_naik(kab: &str, kom: &str, kartu: &Value, tanpa_demo: bool) -> Vec<Kart
         .filter(|k| k.get("arah").and_then(Value::as_str) != Some("TURUN"))
         .filter(|k| !(tanpa_demo && bukti_dari_demo(k)))
         .filter_map(|k| {
-            let ringkasan = Some(teks(k, "ringkasan"))
+            let kelompok = teks(k, "kelompok");
+            let tersimpan = teks(k, "ringkasan");
+            let terkini = (kelompok == "KALENDER")
+                .then(|| kernel::waktu::kartu_kalender(&tersimpan, &k["bukti"], hari_ini))
+                .flatten();
+            let ringkasan = Some(terkini.map_or(tersimpan, |(teks, _)| teks))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| teks(k, "judul"));
-            let kelompok = teks(k, "kelompok");
             (!ringkasan.is_empty() && !kelompok.is_empty()).then(|| KartuPenyebab {
                 kabupaten_kode: kab.to_string(),
                 komoditas_kode: kom.to_string(),
@@ -378,6 +382,7 @@ pub async fn muat_input_pemerataan(
             &kom,
             &r.get::<Value, _>("kartu_kendala"),
             tanpa_demo,
+            hari_ini,
         ));
     }
 
@@ -539,7 +544,19 @@ mod tests {
     }
 
     #[test]
+    fn kartu_kalender_dibaca_menurut_hari_ini() {
+        let kartu = json!([{"kelompok": "KALENDER", "arah": "NETRAL", "ringkasan": "Natal 2 hari lagi.",
+                            "bukti": {"peristiwa": ["Natal (25-12-2026)"]}}]);
+        let teks = |h| {
+            let hari = NaiveDate::from_ymd_opt(2026, 12, h).unwrap();
+            kartu_naik("1114", "BWM", &kartu, true, hari)[0].ringkasan.clone()
+        };
+        assert_eq!((teks(24).as_str(), teks(25).as_str()), ("Natal besok (25 Des 2026).", "Natal hari ini."));
+    }
+
+    #[test]
     fn hanya_kartu_yang_menaikkan_harga_yang_dibaca() {
+        let hari = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
         let kartu = json!([
             {"kelompok": "CUACA", "judul": "Hujan lebat", "arah": "NAIK", "skor": 0.7, "kontribusi_pct": 1.2,
              "ringkasan": "Curah hujan tinggi mengganggu panen"},
@@ -547,29 +564,30 @@ mod tests {
             {"kelompok": "LOGISTIK", "judul": "Jalan rusak", "skor": "x"},
             {"judul": "tanpa kelompok"}
         ]);
-        let k = kartu_naik("1171", "BRS-MED", &kartu, true);
+        let k = kartu_naik("1171", "BRS-MED", &kartu, true, hari);
         assert_eq!(k.len(), 2);
         assert_eq!(
             (k[0].kelompok.as_str(), k[0].kontribusi_pct),
             ("CUACA", Some(1.2))
         );
         assert_eq!((k[1].ringkasan.as_str(), k[1].skor), ("Jalan rusak", 0.0));
-        assert!(kartu_naik("1171", "BRS-MED", &json!({}), true).is_empty());
+        assert!(kartu_naik("1171", "BRS-MED", &json!({}), true, hari).is_empty());
     }
 
     #[test]
     fn kartu_dari_neraca_demo_hanya_terbaca_di_staging() {
+        let hari = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
         let kartu = json!([
             {"kelompok": "NERACA", "judul": "Neraca", "arah": "NAIK", "ringkasan": "Neraca wilayah defisit 40 ton.",
              "sumber_bukti": ["neraca_wilayah", "neraca_wilayah:DEMO"], "bukti": {"sumber_neraca": "DEMO"}},
             {"kelompok": "CUACA", "judul": "Hujan", "arah": "NAIK", "ringkasan": "Hujan lebat",
              "sumber_bukti": ["OPEN_METEO"]}
         ]);
-        let prod = kartu_naik("1171", "BRS-MED", &kartu, true);
+        let prod = kartu_naik("1171", "BRS-MED", &kartu, true, hari);
         assert_eq!(
             prod.iter().map(|k| k.kelompok.as_str()).collect::<Vec<_>>(),
             ["CUACA"]
         );
-        assert_eq!(kartu_naik("1171", "BRS-MED", &kartu, false).len(), 2);
+        assert_eq!(kartu_naik("1171", "BRS-MED", &kartu, false, hari).len(), 2);
     }
 }

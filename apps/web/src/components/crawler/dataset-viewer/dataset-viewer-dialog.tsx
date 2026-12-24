@@ -31,7 +31,8 @@ import type {
   RunDatasetCrawler,
   SaringPratinjau,
 } from "@/lib/api/crawler-dataset";
-import { formatAngka, formatRelatif, formatTanggal } from "@/lib/format";
+import { formatAngka, formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { cn } from "@/lib/utils";
 import { useDaftarDataset, usePratinjauDataset } from "./hooks";
 import { PanelJson, salinTeks } from "./panel-json";
@@ -349,7 +350,7 @@ function IsiViewer({ awal }: { awal: TargetDataset }) {
               {meta?.selesai_wib ?? formatWaktuWib(selesai)}
               {selesai && (
                 <span className="font-sans text-muted-foreground">
-                  · {formatRelatif(selesai)}
+                  · <WaktuRelatif waktu={selesai} />
                 </span>
               )}
             </Chip>

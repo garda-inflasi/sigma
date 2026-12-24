@@ -2,6 +2,8 @@
 //!
 //! Reading the measurements and storing the alerts belong to the database adapter.
 
+use chrono::NaiveDate;
+use kernel::waktu::tanggal_id;
 use serde_json::{Value, json};
 
 /// Shown as the author of alerts written by the engine.
@@ -312,9 +314,10 @@ impl AksiAlert {
     }
 }
 
-/// How an alert names an event of Kalender Aceh that starts in `hari` days (0 or less: under way).
-pub fn konteks_kalender(nama: &str, hari: i64) -> String {
-    if hari <= 0 { format!("bertepatan dengan {nama}") } else { format!("menjelang {nama} ({hari} hari lagi)") }
+/// How an alert names an event of Kalender Aceh. The text is stored and sent, so it carries the date, not a countdown.
+pub fn konteks_kalender(nama: &str, mulai: NaiveDate, hari_ini: NaiveDate) -> String {
+    let kata = if mulai <= hari_ini { "bertepatan dengan" } else { "menjelang" };
+    format!("{kata} {nama} ({})", tanggal_id(mulai))
 }
 
 /// Number in Indonesian notation, without its sign.
@@ -399,13 +402,14 @@ mod tests {
 
     #[test]
     fn calendar_context_never_changes_the_level() {
+        let d = |h| NaiveDate::from_ymd_opt(2026, 2, h).unwrap();
         let biasa = susun(Jenis::LonjakanHarga, &AMBANG, 7, &cabai(30.0)).unwrap();
         let mut p = cabai(30.0);
-        p.rincian["kalender"] = json!(konteks_kalender("Meugang Ramadan", 5));
+        p.rincian["kalender"] = json!(konteks_kalender("Meugang Ramadan", d(16), d(11)));
         let meugang = susun(Jenis::LonjakanHarga, &AMBANG, 7, &p).unwrap();
-        assert!(meugang.pesan.ends_with(" Konteks: menjelang Meugang Ramadan (5 hari lagi)."), "{}", meugang.pesan);
+        assert!(meugang.pesan.ends_with(" Konteks: menjelang Meugang Ramadan (16 Feb 2026)."), "{}", meugang.pesan);
         assert_eq!((biasa.tingkat, biasa.skor_dampak), (meugang.tingkat, meugang.skor_dampak));
-        assert_eq!(konteks_kalender("Meugang Ramadan", 0), "bertepatan dengan Meugang Ramadan");
+        assert_eq!(konteks_kalender("Meugang Ramadan", d(16), d(17)), "bertepatan dengan Meugang Ramadan (16 Feb 2026)");
     }
 
     #[test]

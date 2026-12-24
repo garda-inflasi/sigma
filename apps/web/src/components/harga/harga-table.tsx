@@ -19,7 +19,8 @@ import { STATUS_ENTRI, StatusBadge } from "@/components/garda/status-badge";
 import { useSession } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
 import type { EntriHarga, StatusEntri } from "@/lib/data/types";
-import { formatPersen, formatRelatif, formatRupiah } from "@/lib/format";
+import { formatPersen, formatRupiah } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useBulkAction } from "@/lib/query/hooks";
 import { qk } from "@/lib/query/keys";
 import { cn } from "@/lib/utils";
@@ -128,7 +129,7 @@ export function useHargaColumns(opts: { ringkas?: boolean } = {}) {
         cell: ({ row: { original: r } }) => (
           <div className="min-w-0">
             <span className="num block whitespace-nowrap">
-              {formatRelatif(r.dicatatPada)}
+              <WaktuRelatif waktu={r.dicatatPada} />
             </span>
             {!opts.ringkas && (
               <SelTeks className="max-w-[10rem] text-xs text-muted-foreground">

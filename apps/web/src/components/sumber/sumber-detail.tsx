@@ -37,9 +37,9 @@ import type { DatasetCrawl } from "@/lib/api/sumber";
 import {
   formatAngka,
   formatPersen,
-  formatRelatif,
   formatTanggal,
 } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import {
   useSumberDetail,
   useSumberEksekusi,
@@ -85,7 +85,7 @@ function BarisEksekusi({ e }: { e: EksekusiSumber }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
         <span className="text-xs text-muted-foreground">
-          {PEMICU[e.pemicu]}, {formatRelatif(e.mulai)}
+          {PEMICU[e.pemicu]}, <WaktuRelatif waktu={e.mulai} />
         </span>
       </div>
       <p className="num text-xs text-muted-foreground">
@@ -297,7 +297,7 @@ export function SumberDetail({
                     </MetaItem>
                     <MetaItem label="Terakhir dijalankan">
                       {segar.terakhir
-                        ? formatRelatif(segar.terakhir)
+                        ? <WaktuRelatif waktu={segar.terakhir} />
                         : "Belum pernah"}
                     </MetaItem>
                     <MetaItem label="Keberhasilan 7 hari">
@@ -392,7 +392,7 @@ export function SumberDetail({
                       >
                         <summary className="cursor-pointer break-words">
                           {s.kunci}, {formatAngka(s.ukuran)} karakter,{" "}
-                          {formatRelatif(s.diambilPada)}
+                          <WaktuRelatif waktu={s.diambilPada} />
                         </summary>
                         <pre className="mt-2 max-h-48 overflow-auto text-[11px] break-all whitespace-pre-wrap text-muted-foreground">
                           {s.cuplikan}

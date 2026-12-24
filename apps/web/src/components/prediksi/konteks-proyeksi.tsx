@@ -29,6 +29,7 @@ import {
   elemenPenanda,
   type HasilPenanda,
 } from "@/components/kalender/penanda-grafik";
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { StatusBadge } from "@/components/garda/status-badge";
 import {
   AMBANG_BASI_HARI,
@@ -81,7 +82,7 @@ export function LencanaCutoff({
   peringatan?: readonly PeringatanProyeksi[];
   className?: string;
 }) {
-  const umur = umurHari(cutoffData, umurDataHari);
+  const umur = umurHari(cutoffData, umurDataHari, useHariIniWib());
   const basi = dataBasi === true || (umur !== null && umur > AMBANG_BASI_HARI);
   const tone: Tone = !cutoffData
     ? "netral"
@@ -597,7 +598,7 @@ export function GrafikGabungan({
     [seri],
   );
   const cutoff = cutoffData ? ts(cutoffData) : undefined;
-  const hariIni = ts(hariIniWib());
+  const hariIni = ts(useHariIniWib());
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <div className="min-h-0 min-w-0 flex-1">

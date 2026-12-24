@@ -1,5 +1,6 @@
 "use client";
 
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { motion } from "motion/react";
@@ -49,6 +50,7 @@ export function KanbanCardView({
   overlay?: boolean;
   dimmed?: boolean;
 }) {
+  useHariIniWib();
   const t = labelTenggat(card);
   const p = PRIORITAS[card.prioritas];
   const pct = card.progres.total

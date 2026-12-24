@@ -119,6 +119,9 @@ Satu dokumen per siklus × `target` (`forecast` atau `inflasi`) × `komoditas_ko
 
 Nilai `kelompok`: `CUACA`, `PASOKAN`, `KONSUMSI_PENDAPATAN`, `TENAGA_KERJA`, `NERACA_EKONOMI`, `TREN_HARGA_LAPANGAN`, `KALENDER`.
 
+**Kata waktu relatif.** "Besok", "lusa", dan "3 hari lagi" tidak pernah disimpan. Kartu `KALENDER` menyimpan tanggal (`bukti.acara` berisi `nama`, `mulai`, `selesai`, serta `bukti.dihitung_per`), lalu API menyusun kalimatnya untuk tanggal WIB saat dibaca (`kernel::waktu::kartu_kalender`). Acara yang sudah lewat tidak disebut lagi. Pesan alert EWS memuat tanggal acaranya karena dikirim sebagai notifikasi. Di web, `useMenitIni` dan `useHariIniWib` memperbarui teks setiap menit, dan `PenyegarHari` mengambil ulang data saat tanggal WIB berganti.
+
+
 ### `datasafe_ews_signals`
 
 `_id` = `{cycle_id}:{sinyal_kunci}`, `sinyal_kunci` (stabil lintas siklus untuk kondisi yang sama), `severity` (`KRITIS`, `SIAGA`, `WASPADA`, `INFO`), `jenis` (`ANOMALI_HARGA`, `PROYEKSI_LONJAKAN`, `TEKANAN_INFLASI`, `SUMBER_DATA`), `komoditas_kode`, `kabupaten_kode`, `nilai`, `ambang`, `metode`, `judul`, `pesan`, `aktif`. Sinyal `KRITIS` tidak pernah disaring berdasarkan cooldown di pipeline.

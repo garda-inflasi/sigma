@@ -108,8 +108,8 @@ pub(crate) async fn evaluate(conn: &mut PgConnection, wilayah: &str) -> Result<E
                 .map_err(db("tutup"))?;
         }
         sqlx::query(
-            "INSERT INTO siklus_ekonomi (wilayah_kode, siklus, mulai_pada, otomatis, alasan)
-             VALUES ($1, $2::siklus, $3, true, $4)",
+            "INSERT INTO siklus_ekonomi (wilayah_kode, siklus, mulai_pada, otomatis, alasan, penilaian, dinilai_pada)
+             VALUES ($1, $2::siklus, $3, true, $4, $4, $3)",
         )
         .bind(wilayah)
         .bind(decision.siklus.as_db_str())
@@ -118,15 +118,16 @@ pub(crate) async fn evaluate(conn: &mut PgConnection, wilayah: &str) -> Result<E
         .execute(&mut *conn)
         .await
         .map_err(db("buka"))?;
-    } else if let Some((id, _, aktif)) = current
-        && aktif.pulih_sejak != decision.pulih_sejak
-    {
-        sqlx::query("UPDATE siklus_ekonomi SET pulih_sejak = $2 WHERE id = $1")
+    } else if let Some((id, ..)) = current {
+        // `alasan` stays the reason the cycle started; what holds it now goes beside it.
+        sqlx::query("UPDATE siklus_ekonomi SET pulih_sejak = $2, penilaian = $3, dinilai_pada = $4 WHERE id = $1")
             .bind(id)
             .bind(decision.pulih_sejak)
+            .bind(&alasan)
+            .bind(now)
             .execute(&mut *conn)
             .await
-            .map_err(db("pulih"))?;
+            .map_err(db("penilaian"))?;
     }
 
     Ok(Evaluation {
@@ -266,7 +267,7 @@ mod tests {
         // An alert of the ML bridge does not count, the same alert from the rule engine does.
         run(
             &mut tx,
-            "UPDATE ews_alert SET status = 'BARU', jenis = 'LONJAKAN_HARGA', severity = 'KRITIS', sumber = 'Pipeline ML'
+            "UPDATE ews_alert SET status = 'BARU', penutupan = NULL, jenis = 'LONJAKAN_HARGA', severity = 'KRITIS', sumber = 'Pipeline ML'
               WHERE id = (SELECT a.id FROM ews_alert a JOIN kabupaten k ON k.kode = a.kabupaten_kode
                            WHERE k.provinsi_kode = '11' ORDER BY a.id LIMIT 1)",
         )
@@ -277,6 +278,24 @@ mod tests {
         assert_eq!(pressure.siklus, Some(KodeSiklus::Tekanan));
         assert_eq!(pressure.ringkasan, "Berpindah dari NORMAL ke TEKANAN: 1 alert LONJAKAN_HARGA ≥ SIAGA.");
         assert_eq!(pressure.alasan["pemicu"][0]["rujukan"].as_array().map(Vec::len), Some(1));
+
+        // More alerts while the cycle goes on: the current assessment follows, the opening reason does not.
+        run(
+            &mut tx,
+            "UPDATE ews_alert SET status = 'BARU', penutupan = NULL, jenis = 'ANOMALI_CUACA', severity = 'KRITIS', sumber = 'Rule engine EWS'
+              WHERE id = (SELECT a.id FROM ews_alert a JOIN kabupaten k ON k.kode = a.kabupaten_kode
+                           WHERE k.provinsi_kode = '11' AND a.status = 'SELESAI' ORDER BY a.id LIMIT 1)",
+        )
+        .await;
+        assert!(!evaluate(&mut tx, "11").await.unwrap().berubah);
+        let (awal, kini, dinilai): (i32, i32, bool) = sqlx::query_as(
+            "SELECT jsonb_array_length(alasan->'pemicu'), jsonb_array_length(penilaian->'pemicu'), dinilai_pada > mulai_pada
+               FROM siklus_ekonomi WHERE wilayah_kode = '11' AND akhir_pada IS NULL",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!((awal, kini, dinilai), (1, 2, true));
 
         // Full storage alone means surplus, but only after the recovery time of TEKANAN.
         run(&mut tx, "UPDATE ews_alert SET status = 'SELESAI'").await;

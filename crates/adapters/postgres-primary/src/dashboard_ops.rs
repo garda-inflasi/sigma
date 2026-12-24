@@ -3,6 +3,8 @@
 //! Every read takes [`Wilayah`], the regencies the caller may see after their own filter, and answers in the shape of
 //! the web types. Stock and movements are one statement each, so their totals and details come from one snapshot.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
 use dashboard::kpi::{Dasar, FaktaKpi, TargetKpi};
 use dashboard::saringan::Saringan;
@@ -132,13 +134,16 @@ impl PgOps0510 {
         sampai: NaiveDate,
     ) -> Result<Vec<FaktaKpi>, KernelError> {
         let sql = format!(
-            "WITH harga AS (
-                 SELECT tanggal, komoditas_kode, harga_eksternal AS harga,
-                        AVG(harga_eksternal) OVER (PARTITION BY komoditas_kode, kabupaten_kode ORDER BY tanggal
+            "WITH per_sumber AS (
+                 SELECT h.tanggal, h.komoditas_kode, h.kabupaten_kode, s.kode, h.harga,
+                        AVG(h.harga) OVER (PARTITION BY h.komoditas_kode, h.kabupaten_kode, s.kode ORDER BY h.tanggal
                             RANGE BETWEEN INTERVAL '7 days' PRECEDING AND INTERVAL '1 day' PRECEDING) AS basis
-                   FROM gold_harga_harian
-                  WHERE harga_eksternal IS NOT NULL AND tanggal BETWEEN $3::date - 7 AND $4
-                    AND ($1::text IS NULL OR kabupaten_kode = $1) AND ($2::text IS NULL OR komoditas_kode = $2)
+                   FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+                  WHERE h.tipe = 'KONSUMEN' AND h.harga > 0 AND h.tanggal BETWEEN $3::date - 7 AND $4
+                    AND ($1::text IS NULL OR h.kabupaten_kode = $1) AND ($2::text IS NULL OR h.komoditas_kode = $2)
+             ), harga AS (
+                 SELECT DISTINCT ON (tanggal, komoditas_kode, kabupaten_kode) * FROM per_sumber
+                  ORDER BY tanggal, komoditas_kode, kabupaten_kode, {}
              ), pasangan AS ({PASANGAN_RESMI})
              SELECT 'entri' AS indikator, tanggal, COUNT(*)::float8 AS pembilang, 0::float8 AS penyebut
                FROM harga WHERE tanggal >= $3 GROUP BY tanggal
@@ -147,7 +152,8 @@ impl PgOps0510 {
                FROM harga WHERE tanggal >= $3 GROUP BY tanggal
              UNION ALL
              SELECT 'validasi', tanggal, COUNT(*) FILTER (WHERE abs(selisih_pct) <= $5)::float8, COUNT(*)::float8
-               FROM pasangan WHERE $2::text IS NULL OR komoditas_kode = $2 GROUP BY tanggal"
+               FROM pasangan WHERE $2::text IS NULL OR komoditas_kode = $2 GROUP BY tanggal",
+            urut_sumber!("kode", "tanggal", "tanggal")
         );
         let rows: Vec<(String, NaiveDate, f64, f64)> = sqlx::query_as(&sql)
             .bind(w.kode())
@@ -181,34 +187,40 @@ impl PgOps0510 {
     }
 
     /// Latest price (at most three days old on the last day) against the average of the seven days before it. Official
-    /// prices fill the cells without field data.
+    /// prices fill the cells without field data, each compared within one source; `perubahan_30_hari` is the change the
+    /// summary page and the map show for the same pair.
     pub async fn dashboard_heatmap(&self, w: &Wilayah, s: &Saringan) -> Result<Value, KernelError> {
         let sejak = s.sampai - Duration::days(3);
         let sejak = if s.periode { sejak.max(s.dari) } else { sejak };
-        let sel: Vec<Value> = sqlx::query_scalar(
+        let mut sel: Vec<Value> = sqlx::query_scalar(concat!(
             "WITH harga AS (
-                 SELECT komoditas_kode, kabupaten_kode, tanggal, rata_rata AS harga, jumlah AS bobot, 'LAPANGAN' AS sumber
+                 SELECT komoditas_kode, kabupaten_kode, tanggal, rata_rata AS harga, jumlah AS bobot, 'LAPANGAN' AS kode
                    FROM agregat_harga_harian WHERE tipe = 'KONSUMEN' AND tanggal BETWEEN $3::date - 10 AND $3
                  UNION ALL
-                 SELECT komoditas_kode, kabupaten_kode, tanggal, harga_eksternal, 1, 'EKSTERNAL'
-                   FROM gold_harga_harian WHERE harga_eksternal IS NOT NULL AND tanggal BETWEEN $3::date - 10 AND $3
+                 SELECT h.komoditas_kode, h.kabupaten_kode, h.tanggal, h.harga, 1, s.kode
+                   FROM harga_eksternal h JOIN sumber_data s ON s.id = h.sumber_id
+                  WHERE h.tipe = 'KONSUMEN' AND h.harga > 0 AND h.tanggal BETWEEN $3::date - 10 AND $3
              ), tersaring AS (
                  SELECT * FROM harga WHERE ($1::text IS NULL OR kabupaten_kode = $1) AND ($2::text IS NULL OR komoditas_kode = $2)
              ), terakhir AS (
-                 SELECT DISTINCT ON (sumber, komoditas_kode, kabupaten_kode) * FROM tersaring
-                  WHERE tanggal >= $4 ORDER BY sumber, komoditas_kode, kabupaten_kode, tanggal DESC
+                 SELECT DISTINCT ON (kode, komoditas_kode, kabupaten_kode) * FROM tersaring
+                  WHERE tanggal >= $4 ORDER BY kode, komoditas_kode, kabupaten_kode, tanggal DESC
              ), sel AS (
-                 SELECT t.komoditas_kode, t.kabupaten_kode, t.harga, t.sumber, SUM(b.harga * b.bobot) / SUM(b.bobot) AS basis
-                   FROM terakhir t JOIN tersaring b USING (sumber, komoditas_kode, kabupaten_kode)
+                 SELECT t.komoditas_kode, t.kabupaten_kode, t.harga, t.kode, t.tanggal, SUM(b.harga * b.bobot) / SUM(b.bobot) AS basis
+                   FROM terakhir t JOIN tersaring b USING (kode, komoditas_kode, kabupaten_kode)
                   WHERE b.tanggal >= t.tanggal - 7 AND b.tanggal < t.tanggal
-                  GROUP BY 1, 2, 3, 4
+                  GROUP BY 1, 2, 3, 4, 5
              )
              SELECT to_jsonb(x) FROM (
                  SELECT DISTINCT ON (kabupaten_kode, komoditas_kode) komoditas_kode, kabupaten_kode,
-                        ROUND((harga - basis) / basis * 100, 1)::float8 AS delta, harga::float8 AS harga, sumber
+                        ROUND((harga - basis) / basis * 100, 1)::float8 AS delta, harga::float8 AS harga, tanggal,
+                        CASE WHEN kode = 'LAPANGAN' THEN 'LAPANGAN' ELSE 'EKSTERNAL' END AS sumber,
+                        CASE kode WHEN 'SRC-BI' THEN 'PIHPS' WHEN 'SRC-SP2KP' THEN 'SP2KP' END AS sumber_resmi
                    FROM sel WHERE basis > 0
-                  ORDER BY kabupaten_kode, komoditas_kode, sumber DESC) x",
-        )
+                  ORDER BY kabupaten_kode, komoditas_kode, kode <> 'LAPANGAN', ",
+            urut_sumber!("kode", "tanggal", "$3::date"),
+            ") x",
+        ))
         .bind(w.kode())
         .bind(&s.komoditas_kode)
         .bind(s.sampai)
@@ -216,6 +228,18 @@ impl PgOps0510 {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| map_db("dashboard_heatmap", e))?;
+        let sebulan: BTreeMap<(String, String), f64> = crate::PgMlTerbitOps::new(self.pool.clone())
+            .perubahan_harga(s.sampai)
+            .await?
+            .into_iter()
+            .filter(|p| p.jendela_hari == 30)
+            .map(|p| ((p.kabupaten_kode, p.komoditas_kode), p.perubahan_pct))
+            .collect();
+        for x in &mut sel {
+            let teks = |kunci: &str| x[kunci].as_str().unwrap_or_default().to_string();
+            let kunci = (teks("kabupaten_kode"), teks("komoditas_kode"));
+            x["perubahan_30_hari"] = json!(sebulan.get(&kunci));
+        }
         let kode = |kunci: &str| -> Vec<String> {
             let mut v: Vec<String> = sel.iter().filter_map(|s| s[kunci].as_str().map(str::to_string)).collect();
             v.sort_unstable();

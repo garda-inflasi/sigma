@@ -106,8 +106,10 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
     assert_eq!(
         h["sel"],
         json!([
-            { "kabupaten_kode": KAB, "komoditas_kode": KODE, "delta": 20, "harga": 12000, "sumber": "LAPANGAN" },
-            { "kabupaten_kode": "1172", "komoditas_kode": KODE, "delta": 5, "harga": 21000, "sumber": "EKSTERNAL" },
+            { "kabupaten_kode": KAB, "komoditas_kode": KODE, "delta": 20, "harga": 12000, "sumber": "LAPANGAN",
+              "tanggal": "2032-03-10", "sumber_resmi": null, "perubahan_30_hari": null },
+            { "kabupaten_kode": "1172", "komoditas_kode": KODE, "delta": 5, "harga": 21000, "sumber": "EKSTERNAL",
+              "tanggal": "2032-03-09", "sumber_resmi": "PIHPS", "perubahan_30_hari": null },
         ])
     );
     assert_eq!(h["komoditas"], json!([{ "kode": KODE, "nama": "Uji Dasbor", "pilot": false }]));
@@ -186,6 +188,38 @@ async fn refreshed_views_feed_the_dashboard_within_the_scope_of_the_caller() {
         .map(|p| (p.kabupaten_kode.as_str(), p.jendela_hari, (hari - p.sejak).num_days(), p.perubahan_pct))
         .collect();
     assert_eq!(ubah, [(KAB, 7, 7, 10.0), (KAB, 30, 31, 37.5), ("1172", 7, 10, -25.0)]);
+
+    // A second source at another level must not look like a price change. PIHPS stands still at 20,000 and SP2KP at
+    // 10,000; on the last day only SP2KP publishes.
+    let harga = |kab: &str, hari_lalu: std::ops::RangeInclusive<i64>, harga: f64| -> Vec<_> {
+        hari_lalu
+            .map(|n| pg_shared::HargaEksternalRow {
+                komoditas_kode: KODE.into(),
+                kabupaten_kode: kab.into(),
+                tanggal: hari - Duration::days(n),
+                harga,
+            })
+            .collect()
+    };
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-BI", &harga("1173", 1..=40, 20_000.0)).await.unwrap();
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-SP2KP", &harga("1173", 0..=40, 10_000.0)).await.unwrap();
+    // Once PIHPS is more than three days old, every reader moves to SP2KP together.
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-BI", &harga("1174", 4..=40, 20_000.0)).await.unwrap();
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-SP2KP", &harga("1174", 1..=40, 10_000.0)).await.unwrap();
+    pg_shared::upsert_harga_eksternal(&pool, "SRC-SP2KP", &harga("1174", 0..=0, 11_000.0)).await.unwrap();
+    let h = ops.dashboard_heatmap(&semua, &s).await.unwrap();
+    let sel = |kab: &str| h["sel"].as_array().unwrap().iter().find(|x| x["kabupaten_kode"] == kab).unwrap().clone();
+    let (dua, libur) = (sel("1173"), sel("1174"));
+    assert_eq!((&dua["delta"], &dua["harga"], &dua["sumber_resmi"]), (&json!(0), &json!(20_000), &json!("PIHPS")));
+    assert_eq!((&libur["delta"], &libur["sumber_resmi"]), (&json!(10), &json!("SP2KP")));
+    let ubah = postgres_primary::PgMlTerbitOps::new(pool.clone()).perubahan_harga(hari).await.unwrap();
+    for (kab, x) in [("1173", &dua), ("1174", &libur)] {
+        let p = ubah.iter().find(|p| p.komoditas_kode == KODE && p.kabupaten_kode == kab && p.jendela_hari == 30).unwrap();
+        assert_eq!(x["perubahan_30_hari"].as_f64(), Some(p.perubahan_pct), "{kab}");
+    }
+    let resmi = ops.dashboard_fakta_resmi(&semua, Some(KODE), hari - Duration::days(1), hari).await.unwrap();
+    let waspada: Vec<f64> = resmi.iter().filter(|f| f.indikator == "waspada").map(|f| f.pembilang).collect();
+    assert_eq!(waspada.iter().copied().fold(0.0, f64::max), 1.0, "only the real rises count, per commodity");
 
     bersihkan(&pool).await;
     worker.run_dashboard_refresh(postgres_primary::derive_lock_key("uji_dashboard_refresh")).await.unwrap();

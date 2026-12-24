@@ -18,7 +18,10 @@
       "kabupaten_kode": "1171",
       "delta": 1.7,
       "harga": 54900,
-      "sumber": "LAPANGAN"
+      "sumber": "LAPANGAN",
+      "sumber_resmi": null,
+      "tanggal": "2026-11-10",
+      "perubahan_30_hari": null
     }
   ]
 }

@@ -735,8 +735,8 @@ export function PenggunaPage() {
         header: "Nama",
         cell: ({ row: { original: u } }) => (
           <div className="min-w-0">
-            <SelTeks className="max-w-[11rem] font-medium">{u.nama}</SelTeks>
-            <SelTeks className="max-w-[11rem] text-xs text-muted-foreground">
+            <SelTeks className="max-w-[20rem] font-medium">{u.nama}</SelTeks>
+            <SelTeks className="max-w-[20rem] text-xs text-muted-foreground">
               {u.email}
             </SelTeks>
           </div>
@@ -769,7 +769,7 @@ export function PenggunaPage() {
         header: "Cakupan",
         enableSorting: false,
         cell: ({ getValue }) => (
-          <SelTeks className="max-w-[6.5rem] text-muted-foreground">
+          <SelTeks className="max-w-[8rem] text-muted-foreground">
             {getValue<string>()}
           </SelTeks>
         ),

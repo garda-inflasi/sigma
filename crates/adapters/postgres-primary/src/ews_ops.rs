@@ -156,7 +156,7 @@ enum Penulisan {
 
 /// Average consumer price of the last 24 hours against the window before it. Pairs without field entries use the
 /// latest official price of one source against that same source's preceding days.
-const SQL_LONJAKAN: &str = "
+const SQL_LONJAKAN: &str = concat!("
 WITH lapangan AS (
     SELECT e.komoditas_kode, p.kabupaten_kode,
            AVG(e.harga) FILTER (WHERE e.dicatat_pada > $3 - interval '1 day')::float8 AS kini,
@@ -189,7 +189,8 @@ WITH lapangan AS (
               AND x.kabupaten_kode = t.kabupaten_kode AND x.tipe = 'KONSUMEN'
               AND x.tanggal BETWEEN t.tanggal - $4 AND t.tanggal) h
      WHERE h.hari > 0
-     ORDER BY t.komoditas_kode, t.kabupaten_kode, t.tanggal DESC, h.hari DESC, s.kode
+     ORDER BY t.komoditas_kode, t.kabupaten_kode, ",
+    urut_sumber!("s.kode", "t.tanggal", "($3 AT TIME ZONE 'Asia/Jakarta')::date"), "
 ), gabungan AS (
     SELECT komoditas_kode, kabupaten_kode, kini, dasar, jsonb_build_object('asal', 'LAPANGAN') AS rincian FROM lapangan
     UNION ALL
@@ -205,7 +206,7 @@ SELECT g.komoditas_kode, kom.nama AS komoditas_nama, kom.satuan AS satuan_komodi
        g.rincian || jsonb_build_object('rata_rata_jendela', round(g.dasar::numeric)) AS rincian
   FROM gabungan g JOIN komoditas kom ON kom.kode = g.komoditas_kode JOIN kabupaten kab ON kab.kode = g.kabupaten_kode
  WHERE g.dasar > 0
- ORDER BY 4, 1";
+ ORDER BY 4, 1");
 
 /// Usable stock now against the start of the window; negative when it shrank.
 const SQL_STOK: &str = "

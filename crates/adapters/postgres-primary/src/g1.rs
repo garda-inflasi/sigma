@@ -177,7 +177,7 @@ impl PgG1Repo {
 
     pub async fn get_siklus_aktif(&self, wilayah_kode: &str) -> Result<Option<SiklusAktifResponse>, KernelError> {
         let row = sqlx::query(
-            "SELECT siklus::text AS siklus, mulai_pada, otomatis, alasan
+            "SELECT siklus::text AS siklus, mulai_pada, otomatis, COALESCE(penilaian, alasan) AS alasan, dinilai_pada
                FROM siklus_ekonomi
               WHERE wilayah_kode = $1 AND akhir_pada IS NULL
               ORDER BY mulai_pada DESC LIMIT 1",
@@ -206,6 +206,7 @@ impl PgG1Repo {
                 sejak: format_wib_date(mulai_pada),
                 otomatis,
                 alasan,
+                dinilai_pada: r.get("dinilai_pada"),
             }
         }))
     }
@@ -847,7 +848,9 @@ pub struct SiklusAktifResponse {
     pub siklus: String,
     pub sejak: String,
     pub otomatis: bool,
+    /// Reason according to the newest evaluation.
     pub alasan: Option<Value>,
+    pub dinilai_pada: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -69,6 +69,16 @@ describe("keteranganSiklus", () => {
     );
   });
 
+  it("menyebut penyebab yang berlaku sekarang dan waktu pemeriksaannya", () => {
+    const cuaca = { ...pemicu, aturan: "SKL-TKN-ANOMALI-CUACA", nilai: 14 };
+    const kini = { ...dasar, otomatis: true, dinilaiPada: "2026-12-24T10:45:00Z" };
+    const teks = keteranganSiklus({ ...kini, alasan: { ringkasan: "Siklus tetap TEKANAN: …", pemicu: [pemicu, cuaca], ditekan: [] } });
+    assert.match(teks, /^Ditentukan otomatis sejak 4 Nov 2026\. Penyebab saat ini: 6 peringatan lonjakan harga, 14 peringatan cuaca ekstrem\. Diperiksa .*17[.:]45 WIB\.$/);
+    // Masa pulih (tanpa pemicu) dan aturan yang tidak dikenal memakai kalimat server.
+    for (const daftar of [[], [{ ...pemicu, aturan: "SKL-LAIN" }]])
+      assert.match(keteranganSiklus({ ...kini, alasan: { ringkasan: "Siklus tetap TEKANAN: x.", pemicu: daftar, ditekan: [] } }), /Siklus tetap TEKANAN: x\. Diperiksa/);
+  });
+
   it("otomatis tanpa ringkasan tetap menyebut penentuan otomatis", () => {
     assert.equal(keteranganSiklus({ ...dasar, otomatis: true }), "Ditentukan otomatis sejak 4 Nov 2026");
     assert.equal(keteranganSiklus({ ...dasar, otomatis: true, alasan: { ringkasan: "", pemicu: [], ditekan: [] } }), "Ditentukan otomatis sejak 4 Nov 2026");

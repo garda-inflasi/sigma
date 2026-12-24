@@ -65,6 +65,9 @@ describe("toHeatmap", () => {
           delta: -1.5,
           harga: 58000,
           sumber: "EKSTERNAL",
+          sumber_resmi: "SP2KP",
+          tanggal: "2026-12-23",
+          perubahan_30_hari: 4.2,
         },
       ],
     });
@@ -79,6 +82,9 @@ describe("toHeatmap", () => {
         delta: 12.3,
         harga: 61500,
         sumber: "LAPANGAN",
+        sumberResmi: undefined,
+        tanggal: undefined,
+        perubahan30Hari: undefined,
       },
       {
         komoditasKode: "CBM-KRT",
@@ -86,6 +92,9 @@ describe("toHeatmap", () => {
         delta: -1.5,
         harga: 58000,
         sumber: "EKSTERNAL",
+        sumberResmi: "SP2KP",
+        tanggal: "2026-12-23",
+        perubahan30Hari: 4.2,
       },
     ]);
     assert.equal(h.komoditas[0].pilot, true);

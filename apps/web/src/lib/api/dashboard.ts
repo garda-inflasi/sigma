@@ -77,6 +77,9 @@ export interface HeatmapResponse {
     delta: number;
     harga: number;
     sumber: SelHeatmap["sumber"];
+    sumber_resmi?: string | null;
+    tanggal?: string;
+    perubahan_30_hari?: number | null;
   }[];
 }
 
@@ -134,6 +137,9 @@ export function toHeatmap(h: HeatmapResponse): Heatmap {
       delta: s.delta,
       harga: s.harga,
       sumber: s.sumber,
+      sumberResmi: s.sumber_resmi,
+      tanggal: s.tanggal,
+      perubahan30Hari: s.perubahan_30_hari,
     })),
   };
 }

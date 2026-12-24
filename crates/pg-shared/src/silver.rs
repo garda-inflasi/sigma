@@ -5,6 +5,8 @@
 //! so publishing the same crawl twice changes nothing but `diperbarui_pada`. The views built on them are
 //! recomputed by the worker job `dashboard_refresh`.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use kernel::KernelError;
 use sqlx::PgPool;
@@ -250,6 +252,42 @@ pub async fn upsert_inflasi_bulanan(
     .await
     .map_err(|e| db("terbitkan inflasi_bulanan", e))?;
     Ok(done.rows_affected())
+}
+
+/// Stored headline figures of Aceh from `indikator_makro`: slot (0 CPI, 1 m-to-m, 2 y-on-y, 3 y-to-d, 4 CPI of the
+/// 150-city series), region, month and value.
+pub async fn stored_headline_figures(pool: &PgPool) -> Result<Vec<(i32, String, NaiveDate, f64)>, KernelError> {
+    sqlx::query_as(
+        "SELECT array_position(ARRAY['ihk', 'inflasi_mtm', 'inflasi_yoy', 'inflasi_ytd', 'ihk_150'], kunci::text) - 1,
+                wilayah_kode::text, date_trunc('month', periode)::date, nilai
+           FROM public.indikator_makro
+          WHERE sumber = 'BPS' AND kunci IN ('ihk', 'inflasi_mtm', 'inflasi_yoy', 'inflasi_ytd', 'ihk_150')
+            AND wilayah_kode LIKE '11%'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca angka inflasi tersimpan", e))
+}
+
+/// Rows of `inflasi_bulanan` that are not seed data, per region and month.
+pub async fn published_inflation(
+    pool: &PgPool,
+) -> Result<BTreeMap<(String, NaiveDate), InflasiBulananRow>, KernelError> {
+    let rows: Vec<(String, NaiveDate, f64, f64, f64, f64, bool)> = sqlx::query_as(
+        "SELECT wilayah_kode::text, periode, ihk::float8, inflasi_mtm::float8, inflasi_yoy::float8, inflasi_ytd::float8,
+                turunan
+           FROM public.inflasi_bulanan WHERE sumber <> 'DEMO'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca inflasi_bulanan", e))?;
+    Ok(rows
+        .into_iter()
+        .map(|(wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan)| {
+            let key = (wilayah_kode.clone(), periode);
+            (key, InflasiBulananRow { wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan })
+        })
+        .collect())
 }
 
 /// Whether the inflation release of `month` (its first day) is stored for every one of `cities` and for the province.

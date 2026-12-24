@@ -5,9 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use crawler::adapters::bps::BPS_WEBAPI_BASE_URL;
-use crawler::publish::publish_indicators;
+use crawler::publish::{publish_indicators, publish_points};
 use crawler_core::config::bps_table_catalog::BPS_70_TABLES;
 use crawler_core::domain::{DataPoint, Frequency, TimeSeriesSpec};
 use sqlx::PgPool;
@@ -147,4 +147,53 @@ async fn a_bps_crawl_publishes_its_indicators_once_and_without_the_api_key_pg() 
     assert!(kunci[0].2.as_deref().is_some_and(|u| u.starts_with("https://") && !u.contains("/key/")), "{kunci:?}");
 
     bersihkan(&pool).await;
+}
+
+fn headline(key: &str, indicator: &str, period: NaiveDate, value: f64) -> DataPoint {
+    let mut p = ntp("1171", period, value);
+    p.series.dataset_name = "bps_inflasi".into();
+    p.series.series_key = format!("{key}:1171");
+    p.series.indicator = indicator.into();
+    p
+}
+
+/// A backfill crawls one year at a time, so the index to compare with is only in the database.
+#[tokio::test]
+async fn annual_rates_use_the_index_stored_by_an_earlier_run_pg() {
+    let Ok(dsn) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("lewati: TEST_DATABASE_URL belum diset");
+        return;
+    };
+    let pool = PgPool::connect(&dsn).await.expect("koneksi");
+    for table in ["indikator_makro WHERE kunci LIKE 'inflasi%' OR kunci LIKE 'ihk%'", "inflasi_bulanan"] {
+        sqlx::query(&format!("DELETE FROM public.{table}")).execute(&pool).await.expect("bersih");
+    }
+    let run = async |points: &[DataPoint]| {
+        publish_indicators(&pool, "BPS", "uji-crawler:5", points).await.expect("indikator");
+        publish_points(&pool, "BPS", points).await.expect("inflasi")
+    };
+    let baris = async || -> Vec<(NaiveDate, f64, f64, bool)> {
+        sqlx::query_as(
+            "SELECT periode, inflasi_yoy::float8, inflasi_ytd::float8, turunan FROM public.inflasi_bulanan
+              WHERE wilayah_kode = '1171' ORDER BY periode",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("baca")
+    };
+    let index = "indeks_harga_konsumen";
+    let last_year = |m: u32| bulan(m).with_year(2025).expect("tanggal");
+    // The newest year comes first, as in a backfill: nothing to compare with yet.
+    let now = [headline("ihk", index, bulan(11), 114.55), headline("inflasi_mtm", "inflasi_month_to_month", bulan(11), -0.3)];
+    assert_eq!(run(&now).await, None);
+    // The year before completes November 2026 although that month is not in this run.
+    let then = [headline("ihk", index, last_year(11), 109.53), headline("ihk", index, last_year(12), 112.9)];
+    assert_eq!(run(&then).await, Some(1));
+    assert_eq!(baris().await, [(bulan(11), 4.58, 1.46, true)]);
+    // Unchanged figures are not written again, and the BPS tables replace the computed rates.
+    assert_eq!(run(&then).await, None);
+    let official =
+        [headline("inflasi_yoy", "inflasi_year_on_year", bulan(11), 4.59), headline("inflasi_ytd", "inflasi_year_to_date", bulan(11), 1.47)];
+    assert_eq!(run(&official).await, Some(1));
+    assert_eq!(baris().await, [(bulan(11), 4.59, 1.47, false)]);
 }

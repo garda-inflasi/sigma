@@ -15,11 +15,7 @@ use crawler_core::config::source_specs::bps_indicator_specs;
 use crawler_core::domain::{DataPoint, Frequency};
 use kernel::KernelError;
 use kernel::inflasi::laju_ihk;
-use pg_shared::{
-    CuacaHarianRow, HargaEksternalRow, HargaRataRow, IndikatorMakroRow, InflasiBulananRow, KatalogIndikatorRow,
-    upsert_cuaca_harian, upsert_harga_eksternal, upsert_harga_rata_wilayah, upsert_indikator_makro,
-    upsert_inflasi_bulanan,
-};
+use pg_shared::{CuacaHarianRow, HargaEksternalRow, HargaRataRow, IndikatorMakroRow, InflasiBulananRow, KatalogIndikatorRow, published_inflation, stored_headline_figures, upsert_cuaca_harian, upsert_harga_eksternal, upsert_harga_rata_wilayah, upsert_indikator_makro, upsert_inflasi_bulanan};
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -107,14 +103,20 @@ fn aceh_region(code: &str) -> Option<String> {
         .then(|| code.to_string())
 }
 
+/// CPI, m-to-m, y-on-y, y-to-d and the CPI of the 150-city series of one region and month.
+type HeadlineMonths = BTreeMap<(String, NaiveDate), [Option<f64>; 5]>;
+
 /// Months with the index and the monthly rate, per region; a month missing either is left out.
 ///
 /// BPS fills its year-on-year and year-to-date tables days after the index of the same month. Until then both rates are
-/// computed from the index, which is how BPS computes them, and the row is marked `turunan`. The 150-city index (`ihk_150_kabkota`) only fills the
-/// index when the headline one is absent, so on its own it never makes a row.
+/// computed from the index, which is how BPS computes them, and the row is marked `turunan`. The 150-city index
+/// (`ihk_150_kabkota`) only fills the index when the headline one is absent, so on its own it never makes a row.
 pub fn inflation_rows(points: &[DataPoint]) -> Vec<InflasiBulananRow> {
-    // ihk, mtm, yoy, ytd, ihk of the 150-city series.
-    let mut months: BTreeMap<(String, NaiveDate), [Option<f64>; 5]> = BTreeMap::new();
+    rows_of(&headline_months(points))
+}
+
+fn headline_months(points: &[DataPoint]) -> HeadlineMonths {
+    let mut months = HeadlineMonths::new();
     for p in points.iter().filter(|p| !p.is_carried_forward) {
         let slot = match p.series.indicator.as_str() {
             "indeks_harga_konsumen" => 0,
@@ -133,6 +135,10 @@ pub fn inflation_rows(points: &[DataPoint]) -> Vec<InflasiBulananRow> {
         };
         months.entry((region, month)).or_default()[slot] = Some(value);
     }
+    months
+}
+
+fn rows_of(months: &HeadlineMonths) -> Vec<InflasiBulananRow> {
     months
         .iter()
         .filter_map(|((wilayah_kode, periode), &[ihk, mtm, yoy, ytd, ihk_150])| {
@@ -288,8 +294,31 @@ pub async fn publish_points(
         return upsert_cuaca_harian(pool, sumber, &weather_rows(points)).await.map(Some);
     }
     if source_code == BPS_WEBAPI {
-        let rows = inflation_rows(points);
+        let crawled = headline_months(points);
         // The other BPS datasets (consumption, accounts, labour, …) have no table of their own here.
+        if crawled.is_empty() {
+            return Ok(None);
+        }
+        // One run may hold a single year, while the annual rates compare with the year before.
+        let mut months = HeadlineMonths::new();
+        for (slot, region, month, value) in stored_headline_figures(pool).await? {
+            if let Some(cell) = usize::try_from(slot).ok().and_then(|i| months.entry((region, month)).or_default().get_mut(i)) {
+                *cell = Some(value);
+            }
+        }
+        for (key, figures) in &crawled {
+            let cells = months.entry(key.clone()).or_default();
+            for (cell, new) in cells.iter_mut().zip(figures) {
+                *cell = new.or(*cell);
+            }
+        }
+        let published = published_inflation(pool).await?;
+        let mut rows = rows_of(&months);
+        // Other months are written only when they have no official row yet, or their computed rates moved.
+        rows.retain(|r| {
+            let key = (r.wilayah_kode.clone(), r.periode);
+            crawled.contains_key(&key) || published.get(&key).is_none_or(|old| old.turunan && old != r)
+        });
         if rows.is_empty() {
             return Ok(None);
         }

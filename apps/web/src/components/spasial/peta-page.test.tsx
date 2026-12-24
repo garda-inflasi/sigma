@@ -28,19 +28,18 @@ const marker = (sisip: Partial<MarkerResponse> = {}): MarkerResponse => ({
   ...sisip,
 });
 
-const prediksi = (horizon: number, perubahan_pct: number, status: string) => ({
-  horizon,
-  tanggal: "2026-12-29",
+const perubahan = (jendela_hari: number, perubahan_pct: number, status: string) => ({
+  jendela_hari,
+  sejak: "2026-11-22",
   perubahan_pct,
   status,
   komoditas_nama: perubahan_pct ? "Bawang merah" : null,
   jumlah_komoditas: 10,
-  dari_model: 2,
 });
 
 const pasang = (
   markers: MarkerResponse[],
-  denganPrediksi = true,
+  denganHarga = true,
   neraca: NeracaResponse[] = [],
   rute: RuteResponse[] = [],
 ) => {
@@ -58,8 +57,8 @@ const pasang = (
               wilayah_kode: "1171",
               tingkat: "KABUPATEN",
               komoditas_forecast: ["BWM"],
-              prediksi: denganPrediksi
-                ? [prediksi(7, 5.5, "waspada"), prediksi(30, 15.2, "defisit")]
+              perubahan: denganHarga
+                ? [perubahan(7, 5.5, "waspada"), perubahan(30, 15.2, "defisit")]
                 : [],
             },
           ],
@@ -79,16 +78,16 @@ const pasang = (
 
 const SABANG = marker({ kode: "1172", nama: "KOTA SABANG" });
 
-describe("PetaPage: lapisan prediksi", () => {
-  it("neraca kosong: peta langsung diwarnai prediksi model, dan horizonnya dapat diganti", async () => {
+describe("PetaPage: lapisan perubahan harga", () => {
+  it("neraca kosong: peta langsung diwarnai perubahan harga terbit, dan jendelanya dapat diganti", async () => {
     pasang([marker(), SABANG]);
     const { user } = renderHalaman(<PetaPage />, { url: "/peta" });
 
     const peta = await screen.findByRole("list", { name: "Daftar wilayah di peta" });
     assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik tajam · \+15,2%/));
-    // Tanpa prediksi tetap jujur: bukan "stabil".
-    assert.ok(within(peta).getByText(/Kota Sabang · Belum ada prediksi · –/));
-    assert.ok(screen.getByText(/2 dari 10 deret harga memakai model/));
+    // Tanpa harga tetap jujur: bukan "stabil".
+    assert.ok(within(peta).getByText(/Kota Sabang · Belum ada harga · –/));
+    assert.ok(screen.getByText(/dibandingkan 30 hari sebelumnya, bukan prediksi/));
 
     await user.click(screen.getByRole("button", { name: "7 hari" }));
     assert.ok(within(peta).getByText(/Kota Banda Aceh · Naik · \+5,5%/));
@@ -105,7 +104,7 @@ describe("PetaPage: lapisan prediksi", () => {
     assert.ok(within(peta).getByText(/Kota Banda Aceh · Surplus · −8,0%/));
   });
 
-  it("siklus tanpa prediksi: tetap neraca, tanpa pilihan horizon", async () => {
+  it("tanpa harga terbit: tetap neraca, tanpa pilihan jendela", async () => {
     pasang([marker()], false);
     renderHalaman(<PetaPage />, { url: "/peta" });
     const peta = await screen.findByRole("list", { name: "Daftar wilayah di peta" });

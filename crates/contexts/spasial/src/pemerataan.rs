@@ -1394,7 +1394,7 @@ pub fn analisis(input: &InputPemerataan, p: &Parameter) -> Result<HasilPemerataa
         cakupan_komoditas: cakupan.clone(),
         metode: Metode {
             tekanan: format!(
-                "Perubahan harga ±30 hari per komoditas: proyeksi ML h=30 terhadap harga terakhir bila basisnya ≤ {MAKS_UMUR_PROYEKSI_HARI} hari, \
+                "Perubahan harga ±30 hari per komoditas: proyeksi ML h=30 terhadap harga terakhir bila ada model yang terpilih dan basisnya ≤ {MAKS_UMUR_PROYEKSI_HARI} hari, \
                  lalu perubahan harga aktual 30 hari (PIHPS/harga lapangan tervalidasi, ≤ {MAKS_UMUR_HARGA_HARI} hari), lalu delta_harga_pct neraca; \
                  dirata-rata tertimbang bobot IHK asumsi."
             ),

@@ -1,4 +1,4 @@
-//! Runtime backend resolver & canonical 14-family model registry.
+//! Runtime backend resolver & canonical 15-family model registry.
 //!
 //! Mirrors `apps/ml/src/garda_ml/models/{registry,backend_resolver}.py`.
 
@@ -49,8 +49,8 @@ pub struct ModelRegistration {
     pub requires_optional_feature: Option<&'static str>,
 }
 
-/// Return registrations for all 14 canonical model families.
-pub fn all_registrations() -> [ModelRegistration; 14] {
+/// Return registrations for all 15 canonical model families.
+pub fn all_registrations() -> [ModelRegistration; 15] {
     [
         ModelRegistration {
             family: ModelFamily::Naive,
@@ -120,6 +120,12 @@ pub fn all_registrations() -> [ModelRegistration; 14] {
             requires_optional_feature: None,
         },
         ModelRegistration {
+            family: ModelFamily::Gabungan,
+            task_type: TaskType::Forecasting,
+            min_observations: GLOBAL_MIN_POINTS,
+            requires_optional_feature: None,
+        },
+        ModelRegistration {
             family: ModelFamily::LogisticRegression,
             task_type: TaskType::Classification,
             min_observations: 12,
@@ -172,7 +178,7 @@ mod tests {
     #[test]
     fn registry_covers_all_fourteen_families_and_tier_thresholds() {
         let regs = all_registrations();
-        assert_eq!(regs.len(), 14);
+        assert_eq!(regs.len(), 15);
         for family in ModelFamily::ALL {
             assert_eq!(registration(family).map(|r| r.family), Some(family));
         }

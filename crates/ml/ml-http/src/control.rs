@@ -36,6 +36,9 @@ pub struct CycleRequest {
     pub dataset: Option<String>,
     #[serde(default)]
     pub run_id: Option<String>,
+    /// Set by the hourly scheduler only; never read from a request body.
+    #[serde(skip)]
+    pub terjadwal: bool,
 }
 
 /// `status` value of a cycle that had nothing to train on; not a failure.

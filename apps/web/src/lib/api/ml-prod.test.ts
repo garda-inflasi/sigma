@@ -270,6 +270,43 @@ describe("Mapper Prod (MongoDB datasafe/dataunseen) tanpa fallback DEMO", () => 
     assert.equal(resmi.inflasi?.sumber, "BPS");
     assert.equal(resmi.inflasi?.penyumbang[0]?.nama, "Cabai merah keriting");
     assert.equal(resmi.siklusDominan, "tekanan");
+
+    // Angka resmi basis data tidak ditimpa blok ML, dan andil indeks harga tidak pernah menjadi andil inflasi.
+    const pgBps: RingkasanEksekutifResponse = {
+      ...pgDemo,
+      demo: false,
+      inflasi: {
+        ...pgDemo.inflasi!,
+        sumber: "BPS",
+        yoy: 5.05,
+        seri: [
+          { periode: "2026-09-01", yoy: 5.03 },
+          { periode: "2026-10-01", yoy: 5.05 },
+        ],
+      },
+    };
+    const utama = toRingkasanEksekutifProd(pgBps, resmiLayak).inflasi;
+    assert.equal(utama?.yoy, 5.05);
+    assert.equal(utama?.seri.length, 2);
+    const denganTekanan: LampiranMlResponse = {
+      ...resmiLayak,
+      inflasi: {
+        ...resmiLayak.inflasi!,
+        wilayah: resmiLayak.inflasi!.wilayah.map((w) => ({
+          ...w,
+          tekanan_harga: {
+            perubahan_pct: 1.5,
+            jendela_hari: 30,
+            jumlah_komoditas: 9,
+            status: "normal" as const,
+          },
+        })),
+      },
+    };
+    assert.deepEqual(
+      toRingkasanEksekutifProd(pgDemo, denganTekanan).inflasi?.penyumbang,
+      [],
+    );
   });
 
   it("toSiklusAktifProd hanya memakai siklus klasifikasi yang LAYAK", () => {

@@ -21,13 +21,16 @@ pub enum ModelFamily {
     RidgeEtsEnsemble,
     /// Native spatial autoregressive lag model with graph attention over neighbouring regencies.
     SpatialSar,
+    /// Last price plus half the mean change predicted by the pooled models.
+    #[serde(rename = "gabungan_model")]
+    Gabungan,
     LogisticRegression,
     RandomForestClassifier,
     Kmeans,
 }
 
 impl ModelFamily {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Naive,
         Self::SeasonalNaive,
         Self::HoltWinters,
@@ -39,6 +42,7 @@ impl ModelFamily {
         Self::PytorchGnn,
         Self::RidgeEtsEnsemble,
         Self::SpatialSar,
+        Self::Gabungan,
         Self::LogisticRegression,
         Self::RandomForestClassifier,
         Self::Kmeans,
@@ -57,6 +61,7 @@ impl ModelFamily {
             Self::PytorchGnn => "pytorch_gnn",
             Self::RidgeEtsEnsemble => "ridge_ets_ensemble",
             Self::SpatialSar => "spatial_sar",
+            Self::Gabungan => "gabungan_model",
             Self::LogisticRegression => "logistic_regression",
             Self::RandomForestClassifier => "random_forest_classifier",
             Self::Kmeans => "kmeans",
@@ -75,7 +80,8 @@ impl ModelFamily {
             | Self::HgbQuantile
             | Self::PytorchGnn
             | Self::RidgeEtsEnsemble
-            | Self::SpatialSar => TaskType::Forecasting,
+            | Self::SpatialSar
+            | Self::Gabungan => TaskType::Forecasting,
             Self::LogisticRegression | Self::RandomForestClassifier => TaskType::Classification,
             Self::Kmeans => TaskType::Clustering,
         }
@@ -99,6 +105,7 @@ impl ModelFamily {
             Self::PytorchGnn => "GNN",
             Self::RidgeEtsEnsemble => "Ensembel ridge + Holt-Winters",
             Self::SpatialSar => "Spasial SAR (atensi graf)",
+            Self::Gabungan => "Gabungan model (tren, hari besar, cuaca, tetangga)",
             Self::LogisticRegression => "Regresi logistik",
             Self::RandomForestClassifier => "Random forest klasifikasi",
             Self::Kmeans => "K-Means",
@@ -278,7 +285,7 @@ mod tests {
 
     #[test]
     fn model_family_serializes_with_canonical_python_keys() {
-        assert_eq!(ModelFamily::ALL.len(), 14);
+        assert_eq!(ModelFamily::ALL.len(), 15);
         assert_eq!(
             ModelFamily::from_key("spatial_sar"),
             Some(ModelFamily::SpatialSar)

@@ -1,31 +1,31 @@
 /**
- * /peta dengan hasil training: tanpa neraca pasokan, peta diwarnai prediksi model. Dilewati bila siklus ML atau
+ * /peta tanpa neraca pasokan: peta diwarnai perubahan harga terbit. Dilewati bila siklus ML atau
  * neraca di basis data uji tidak cocok untuk skenario ini.
  */
 import { buka, expect, masukSebagai, test, tungguTenang } from "./fixtures";
 
-test("neraca kosong: peta menampilkan prediksi model dan horizonnya dapat diganti", async ({
+test("neraca kosong: peta menampilkan perubahan harga terbit dan jendelanya dapat diganti", async ({
   page,
 }, info) => {
   await masukSebagai(page, "manajerData");
   await buka(page, "/peta");
   await tungguTenang(page);
-  const prediksi = page.getByRole("button", { name: "Prediksi harga" });
-  const horizon = page.getByRole("group", { name: "Jangka prediksi" });
+  const harga = page.getByRole("button", { name: "Perubahan harga" });
+  const jendela = page.getByRole("group", { name: "Jendela perubahan harga" });
   test.skip(
-    (await prediksi.getAttribute("aria-pressed")) !== "true",
+    (await harga.getAttribute("aria-pressed")) !== "true",
     "Neraca terisi atau belum ada siklus ML",
   );
 
-  await expect(horizon.getByRole("button", { name: "30 hari" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText(/deret harga memakai model/)).toBeVisible();
+  await expect(jendela.getByRole("button", { name: "30 hari" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/dibandingkan 30 hari sebelumnya, bukan prediksi/)).toBeVisible();
   // Daftar wilayah harus terbaca, tidak tergencet panel sinyal di bawahnya.
   const daftar = page.locator("section").filter({ has: page.getByRole("heading", { name: "Wilayah", exact: true }) });
   expect((await daftar.boundingBox())!.height).toBeGreaterThan(200);
   await page.screenshot({ path: info.outputPath("peta-30.png") });
 
-  await horizon.getByRole("button", { name: "7 hari" }).click();
-  await expect(page.getByText(/, 7 hari ke depan/)).toBeVisible();
+  await jendela.getByRole("button", { name: "7 hari" }).click();
+  await expect(page.getByText("Perubahan harga 7 hari terakhir")).toBeVisible();
   await tungguTenang(page);
   await page.screenshot({ path: info.outputPath("peta-7.png") });
 
@@ -67,14 +67,14 @@ test("neraca kosong: tab Neraca, Rute, dan Optimasi terisi perkiraan yang berlab
   await page.screenshot({ path: info.outputPath("tab-optimasi.png") });
 });
 
-test("dashboard: peta operasional dan peta Daerah memuat prediksi, tab Neraca memuat angka terbit", async ({
+test("dashboard: peta operasional dan peta Daerah memuat perubahan harga, tab Neraca memuat angka terbit", async ({
   page,
 }, info) => {
   await masukSebagai(page, "superadmin");
   await buka(page, "/operasional");
   await tungguTenang(page);
   test.skip(
-    !(await page.getByText(/Prediksi perubahan harga terbesar, 30 hari/).isVisible()),
+    !(await page.getByText(/Perubahan harga 30 hari terakhir/).isVisible()),
     "Neraca terisi atau belum ada siklus ML",
   );
   await expect(page.getByText("Status wilayah belum lengkap")).toHaveCount(0);
@@ -82,7 +82,7 @@ test("dashboard: peta operasional dan peta Daerah memuat prediksi, tab Neraca me
 
   await buka(page, "/eksekutif?tab=daerah");
   await tungguTenang(page);
-  await expect(page.getByRole("list", { name: "Legenda prediksi harga" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Legenda perubahan harga" })).toBeVisible();
   // Peta OpenStreetMap yang sama dengan /peta: 23 batas daerah di atas peta dasar, dengan isian tipis.
   const peta = page.getByRole("region", { name: "Peta Provinsi Aceh" });
   await expect(peta.getByText("OpenStreetMap")).toBeVisible();
@@ -100,6 +100,6 @@ test("dashboard: peta operasional dan peta Daerah memuat prediksi, tab Neraca me
 
   await buka(page, "/command-center");
   await tungguTenang(page);
-  await expect(page.getByText(/Prediksi perubahan harga 30 hari/)).toBeVisible();
+  await expect(page.getByText(/Perubahan harga 30 hari terakhir/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("command-center.png") });
 });

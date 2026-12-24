@@ -254,7 +254,7 @@ export function CommandCenterView() {
         <RadarWilayahPanel
           markers={peta.markers}
           metaStatus={peta.metaStatus}
-          horizonPrediksi={peta.prediksiTampil ? peta.horizon : undefined}
+          jendelaHarga={peta.hargaTampil ? peta.jendela : undefined}
           heatmap={heatmap.data}
           cuaca={cuaca.data}
           selectedKab={selectedKab}

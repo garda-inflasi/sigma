@@ -2,7 +2,7 @@
 
 import { ArrowDownLeft, ArrowUpRight, Ship, Truck } from "lucide-react";
 import { StatusBadge } from "@/components/garda/status-badge";
-import type { PrediksiWilayahMl } from "@/lib/api/ml";
+import type { PerubahanHargaWilayah } from "@/lib/api/ml";
 import type { AliranPemerataan } from "@/lib/data/types";
 import { formatAngka, formatRupiah } from "@/lib/format";
 import {
@@ -26,7 +26,7 @@ const jam = (j: number) => `${formatAngka(j, 1)} jam`;
  */
 export function DetailDaerahPanel({
   detail,
-  prediksi,
+  perubahan,
   bolehSpasial,
   memuatSpasial,
   galatSpasial = false,
@@ -34,7 +34,7 @@ export function DetailDaerahPanel({
   className,
 }: {
   detail: DetailDaerah | null;
-  prediksi?: PrediksiWilayahMl;
+  perubahan?: PerubahanHargaWilayah;
   bolehSpasial: boolean;
   memuatSpasial: boolean;
   galatSpasial?: boolean;
@@ -107,19 +107,19 @@ export function DetailDaerahPanel({
         </div>
       </header>
 
-      {prediksi && (
+      {perubahan && (
         <p className="rounded-md border border-border bg-card/60 px-2.5 py-1.5 text-[13px]">
-          Prediksi {prediksi.horizon} hari:{" "}
-          {prediksi.komoditas ? (
+          Harga {perubahan.jendela} hari terakhir:{" "}
+          {perubahan.komoditas ? (
             <>
-              {prediksi.komoditas.toLowerCase()}{" "}
+              {perubahan.komoditas.toLowerCase()}{" "}
               <span className="num font-semibold">
-                {formatPersenBertanda(prediksi.perubahanPct, 1)}
+                {formatPersenBertanda(perubahan.perubahanPct, 1)}
               </span>
-              , perubahan terbesar dari {prediksi.jumlahKomoditas} komoditas
+              , yang paling menonjol dari {perubahan.jumlahKomoditas} komoditas
             </>
           ) : (
-            "semua komoditas diperkirakan tetap"
+            "semua komoditas tetap"
           )}
         </p>
       )}

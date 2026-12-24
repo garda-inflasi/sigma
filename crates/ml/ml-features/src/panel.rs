@@ -14,13 +14,13 @@ use ml_domain::enums::FactorGroup;
 
 use crate::calendar_index::{CalendarIndex, CalendarView, TARGET_FEATURES};
 use crate::macro_features::{
-    IHK_MAKANAN_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, PORSI_SUBSIDI_BANSOS, RUANG_FISKAL,
+    IHK_MAKANAN_MTM, INFLASI_MTM, INFLASI_YOY, MacroPoint, PERTUMBUHAN_EKONOMI, PORSI_SUBSIDI_BANSOS, RUANG_FISKAL,
     SERAPAN_BELANJA, TPT, asof_release, indicator_points,
 };
 use crate::region_graph::RegionGraph;
 use crate::weather_features::WeatherObs;
 
-pub const N_FEATURES: usize = 41;
+pub const N_FEATURES: usize = 42;
 
 /// Feature names; the prefix names the evidence group (see [`feature_group`]). `kal_t_*` describe the target day and
 /// are only filled by [`CommodityPanel::row`].
@@ -50,6 +50,7 @@ pub const FEATURE_NAMES: [&str; N_FEATURES] = [
     "lap_selisih",
     "lap_porsi",
     "makro_ihk_makanan_mtm",
+    "makro_inflasi_mtm",
     "makro_inflasi_yoy",
     "makro_tpt",
     "makro_pertumbuhan_ekonomi",
@@ -70,8 +71,9 @@ pub const FEATURE_NAMES: [&str; N_FEATURES] = [
 
 /// Macro features and the indicator (`MacroPoint::indicator`) each one reads, per regency with the province as
 /// fallback.
-pub const MACRO_FEATURES: [(&str, &str); 7] = [
+pub const MACRO_FEATURES: [(&str, &str); 8] = [
     ("makro_ihk_makanan_mtm", IHK_MAKANAN_MTM),
+    ("makro_inflasi_mtm", INFLASI_MTM),
     ("makro_inflasi_yoy", INFLASI_YOY),
     ("makro_tpt", TPT),
     ("makro_pertumbuhan_ekonomi", PERTUMBUHAN_EKONOMI),

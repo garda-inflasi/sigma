@@ -327,7 +327,8 @@ pub async fn muat_input_pemerataan(
     let mut sumber_neraca: Vec<String> = neraca_rows.iter().map(|r| r.get::<String, _>("sumber")).collect();
     sumber_neraca.sort();
     sumber_neraca.dedup();
-    // Newest finished live cycle up to the reference day, with the longest horizon ≤ 30 days per series.
+    // Newest finished live cycle up to the reference day, with the longest horizon ≤ 30 days per series. A fallback
+    // series only holds the last price: that is no projected change, and it would hide the observed one as 0%.
     let ml_rows = sqlx::query(
         "WITH siklus AS (
              SELECT cycle_id FROM ml_training_cycles
@@ -343,7 +344,7 @@ pub async fn muat_input_pemerataan(
            LEFT JOIN LATERAL (
                 SELECT x.yhat, x.horizon_hari FROM ml_predictions x
                  WHERE x.cycle_id = s.cycle_id AND x.kode_bps = s.kode_bps AND x.komoditas_kode = s.komoditas_kode
-                   AND x.task_type = 'FORECAST' AND x.yhat IS NOT NULL AND x.horizon_hari BETWEEN 1 AND 30
+                   AND NOT s.is_fallback AND x.task_type = 'FORECAST' AND x.yhat IS NOT NULL AND x.horizon_hari BETWEEN 1 AND 30
                  ORDER BY x.horizon_hari DESC, x.created_at DESC
                  LIMIT 1) p ON true
           WHERE length(s.kode_bps) = 4 AND s.kode_bps LIKE $2 || '%'

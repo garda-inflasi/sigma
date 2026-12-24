@@ -91,7 +91,7 @@ describe("OpsMap", () => {
     assert.equal(screen.queryByRole("alert"), null);
   });
 
-  it("neraca kosong: peta dan daftar prioritas memakai prediksi model", async () => {
+  it("neraca kosong: peta dan daftar prioritas memakai perubahan harga terbit", async () => {
     useUi.setState({ lingkunganData: "prod" });
     const kosong = { delta: 0, komoditas: "", status: "tanpa_data", punya_pasar: false } as const;
     api = pasangFetchPalsu({
@@ -107,8 +107,8 @@ describe("OpsMap", () => {
                 wilayah_kode: "1171",
                 tingkat: "KABUPATEN",
                 komoditas_forecast: ["BWM"],
-                prediksi: [
-                  { horizon: 30, tanggal: "2027-01-21", perubahan_pct: 15.2, status: "defisit", komoditas_nama: "Bawang merah", jumlah_komoditas: 10, dari_model: 2 },
+                perubahan: [
+                  { jendela_hari: 30, sejak: "2026-11-22", perubahan_pct: 15.2, status: "defisit", komoditas_nama: "Bawang merah", jumlah_komoditas: 10 },
                 ],
               },
             ],
@@ -117,7 +117,7 @@ describe("OpsMap", () => {
       },
     });
     renderHalaman(<><OpsMap /><OpsWilayahPrioritas /></>, { url: "/operasional" });
-    assert.ok(await screen.findByText("Prediksi perubahan harga terbesar, 30 hari ke depan"));
+    assert.ok(await screen.findByText("Perubahan harga 30 hari terakhir (SP2KP dan PIHPS)"));
     const baris = await screen.findByRole("link", { name: /Kota Banda Aceh/ });
     assert.match(baris.textContent ?? "", /Naik tajam · Bawang merah.*\+15,2%/);
     assert.equal(screen.queryByRole("link", { name: /Kota Sabang/ }), null);

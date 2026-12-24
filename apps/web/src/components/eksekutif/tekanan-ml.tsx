@@ -46,9 +46,20 @@ const hurufKecilAwal = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 const pct = (v: number | null) =>
   v === null ? "–" : formatPersen(v, { signed: true, digits: 2 });
 
+/** Wilayah yang tampil sebelum "Tampilkan semua": provinsi dan delapan tekanan tertinggi. */
+const WILAYAH_AWAL = 9;
+
+/** Provinsi dahulu, lalu tekanan harga tertinggi. Siklus lama tanpa angka itu tetap pada urutannya. */
+const urutTekanan = (daftar: InflasiWilayahMl[]) =>
+  [...daftar].sort((a, b) => {
+    if (a.tingkat !== b.tingkat && (a.tekananHarga || b.tekananHarga))
+      return a.tingkat === "PROVINSI" ? -1 : 1;
+    return (b.tekananHarga?.perubahanPct ?? 0) - (a.tekananHarga?.perubahanPct ?? 0);
+  });
+
 /**
- * Sinyal tekanan indeks harga pangan per wilayah dari siklus pilihan: status (atau "belum dapat diandalkan"),
- * perubahan indeks aktual, penyumbang, dan kurva ringkas proyeksi harga penyumbang utama. Indeks pangan tidak
+ * Tekanan harga pangan per wilayah sampai siklus pilihan: perubahan harga terbit 30 hari dan inflasi resmi BPS terbaru.
+ * Siklus lama tanpa angka itu menampilkan sinyal modelnya (atau "belum dapat diandalkan"), perubahan indeks aktual, penyumbang, dan kurva ringkas proyeksi harga penyumbang utama. Indeks pangan tidak
  * pernah disebut inflasi; wilayah tanpa sinyal tidak dicantumkan.
  */
 export function PanelTekananMl({
@@ -65,6 +76,7 @@ export function PanelTekananMl({
   cycleId: string | undefined;
 }) {
   const [pilih, setPilih] = useState<string>();
+  const [semua, setSemua] = useState(false);
   const adaMakro = makro?.jenis === "tampil" && makro.blok.items.length > 0;
   const adaKlaster =
     wilayah?.jenis === "tampil" &&
@@ -74,7 +86,10 @@ export function PanelTekananMl({
     return <Shimmer className="h-72 w-full shrink-0 rounded-lg" />;
 
   const blok = inflasi.jenis === "tampil" ? inflasi.blok : null;
-  const daftarWilayah = blok?.wilayah ?? [];
+  const daftarWilayah = urutTekanan(blok?.wilayah ?? []);
+  const adaTekanan = daftarWilayah.some((w) => w.tekananHarga);
+  const jendela = daftarWilayah.find((w) => w.tekananHarga)?.tekananHarga?.jendelaHari;
+  const tampil = adaTekanan && !semua ? daftarWilayah.slice(0, WILAYAH_AWAL) : daftarWilayah;
   const aktif =
     daftarWilayah.find((w) => w.wilayahKode === pilih) ?? daftarWilayah[0];
   const andal = blok ? dapatDiandalkan(blok.kelayakan) : false;
@@ -87,7 +102,9 @@ export function PanelTekananMl({
           : "Indikator makro BPS & klaster wilayah"
       }
       deskripsi={
-        blok ? (
+        adaTekanan ? (
+          `Perubahan harga pangan ${jendela} hari terakhir (SP2KP dan PIHPS) dan inflasi resmi BPS. Angka nyata, bukan prediksi.`
+        ) : blok ? (
           <LabelTargetMl target={blok.target} />
         ) : adaMakro ? (
           "Indikator makro BPS & klaster K-Means hasil siklus ML"
@@ -103,7 +120,7 @@ export function PanelTekananMl({
           <PeringatanSiklusMl pesan={inflasi.pesan} />
         )}
         {inflasi.jenis === "kosong" && <KosongMl pesan={inflasi.pesan} />}
-        {blok && !andal && (
+        {blok && !andal && !adaTekanan && (
           <CatatanBelumAndal
             judul={LABEL_BELUM_ANDAL}
             alasan={`${alasanBelumAndal(blok.kelayakan, blok.alasanKelayakan)} Kelas, skor tekanan, dan siklus tidak ditampilkan sebagai prediksi.`}
@@ -114,7 +131,7 @@ export function PanelTekananMl({
             aria-label="Sinyal tekanan per wilayah"
             className="grid gap-2 sm:grid-cols-3"
           >
-            {daftarWilayah.map((w) => (
+            {tampil.map((w) => (
               <li key={w.wilayahKode} className="min-w-0">
                 <KartuWilayah
                   w={w}
@@ -124,6 +141,16 @@ export function PanelTekananMl({
               </li>
             ))}
           </ul>
+        )}
+        {adaTekanan && daftarWilayah.length > WILAYAH_AWAL && (
+          <button
+            type="button"
+            aria-expanded={semua}
+            onClick={() => setSemua((v) => !v)}
+            className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+          >
+            {semua ? "Tampilkan sedikit" : `Tampilkan semua ${daftarWilayah.length} wilayah`}
+          </button>
         )}
         {aktif && <RincianWilayah w={aktif} cycleId={cycleId} />}
         {adaMakro && makro?.jenis === "tampil" && (
@@ -150,6 +177,7 @@ function KartuWilayah({
   onPilih: () => void;
 }) {
   const s = sinyalTekanan(w);
+  const harga = w.tekananHarga;
   return (
     <button
       type="button"
@@ -165,21 +193,37 @@ function KartuWilayah({
           aria-hidden
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            toneClass[s.tone].dot,
+            toneClass[harga ? harga.status : s.tone].dot,
           )}
         />
         <span className="truncate">{namaWilayahMl(w.wilayahKode)}</span>
       </span>
-      <span
-        className="mt-0.5 block truncate text-xs text-muted-foreground"
-        title={s.andal ? s.keterangan : undefined}
-      >
-        {s.andal ? s.judul : LABEL_BELUM_ANDAL}
-      </span>
-      <span className="num mt-1 block text-xs">
-        <Istilah kunci="indeksPangan">Indeks aktual</Istilah> m-t-m{" "}
-        {pct(w.aktual.mtm)} · y-o-y {pct(w.aktual.yoy)}
-      </span>
+      {harga ? (
+        <>
+          <span className="mt-0.5 block text-xs">
+            Harga pangan{" "}
+            <span className="num font-semibold">{pct(harga.perubahanPct)}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+            {w.aktual.mtm === null
+              ? "Bukan kota IHK BPS"
+              : `Inflasi BPS ${bulanPendek(w.aktual.periode)} ${pct(w.aktual.mtm)}`}
+          </span>
+        </>
+      ) : (
+        <>
+          <span
+            className="mt-0.5 block truncate text-xs text-muted-foreground"
+            title={s.andal ? s.keterangan : undefined}
+          >
+            {s.andal ? s.judul : LABEL_BELUM_ANDAL}
+          </span>
+          <span className="num mt-1 block text-xs">
+            <Istilah kunci="indeksPangan">Indeks aktual</Istilah> m-t-m{" "}
+            {pct(w.aktual.mtm)} · y-o-y {pct(w.aktual.yoy)}
+          </span>
+        </>
+      )}
     </button>
   );
 }
@@ -225,12 +269,25 @@ function RincianWilayah({
         <p className="text-[13px] font-medium">
           {namaWilayahMl(w.wilayahKode)}
         </p>
-        <p className="text-xs text-muted-foreground">
-          Indeks aktual per {tanggalBisnis(w.aktual.periode)}: m-t-m{" "}
-          {pct(w.aktual.mtm)}, y-t-d {pct(w.aktual.ytd)}, y-o-y{" "}
-          {pct(w.aktual.yoy)}
-        </p>
-        {s.andal ? (
+        {w.tekananHarga && (
+          <p className="text-xs text-muted-foreground">
+            Harga {w.tekananHarga.jumlahKomoditas} komoditas pangan sejak{" "}
+            {tanggalBisnis(w.tekananHarga.sejak)}:{" "}
+            <span className="num font-medium text-foreground">
+              {pct(w.tekananHarga.perubahanPct)}
+            </span>
+          </p>
+        )}
+        {(!w.tekananHarga || w.aktual.mtm !== null) && (
+          <p className="text-xs text-muted-foreground">
+            {w.tekananHarga
+              ? `Inflasi resmi BPS ${bulanPendek(w.aktual.periode)}`
+              : `Indeks aktual per ${tanggalBisnis(w.aktual.periode)}`}
+            : m-t-m {pct(w.aktual.mtm)}, y-t-d {pct(w.aktual.ytd)}, y-o-y{" "}
+            {pct(w.aktual.yoy)}
+          </p>
+        )}
+        {w.tekananHarga ? null : s.andal ? (
           <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
             <StatusBadge tone={s.tone}>{s.judul}</StatusBadge>
             <span className="text-muted-foreground">{s.keterangan}</span>
@@ -253,7 +310,7 @@ function RincianWilayah({
         </p>
         {utama.length === 0 ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            Tidak ada penyumbang tercatat.
+            Tidak ada harga yang berubah.
           </p>
         ) : (
           <ul
@@ -346,6 +403,16 @@ function RincianWilayah({
     </div>
   );
 }
+
+/** "Nov 2026" dari tanggal awal bulan. */
+const bulanPendek = (periode: string | null) =>
+  periode
+    ? new Date(`${periode.slice(0, 10)}T00:00:00Z`).toLocaleDateString("id-ID", {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "";
 
 /** Nama tampilan indikator makro: nama BPS WebAPI yang dikenal (lihat `namaIndikatorBps`), selain itu nama tabel dirapikan. */
 function formatNamaIndikatorMakro(indikator: string): string {

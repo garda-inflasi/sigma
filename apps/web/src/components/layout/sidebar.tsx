@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import {
   Check,
   ChevronsUpDown,
+  History,
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { DialogRiwayatPipeline } from "@/components/crawler/dialog-riwayat-pipeline";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -348,6 +351,7 @@ function SidebarPipelineWidget({ collapsed }: { collapsed: boolean }) {
   const { data: jobs } = usePipelineJobs(bolehKelola);
   const triggerCrawler = useTriggerCrawler();
   const triggerPipeline = useTriggerPipeline();
+  const [riwayatTerbuka, setRiwayatTerbuka] = useState(false);
 
   if (!bolehKelola) return null;
 
@@ -479,6 +483,17 @@ function SidebarPipelineWidget({ collapsed }: { collapsed: boolean }) {
             Train ML
           </button>
         </div>
+        {can(user, "sumber.lihat") && (
+          <button
+            type="button"
+            onClick={() => setRiwayatTerbuka(true)}
+            className="mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-md text-[11px] font-medium text-muted-foreground transition hover:bg-sidebar-accent hover:text-foreground"
+          >
+            <History className="size-3" strokeWidth={1.75} />
+            Pola &amp; riwayat latih
+          </button>
+        )}
+        <DialogRiwayatPipeline open={riwayatTerbuka} onOpenChange={setRiwayatTerbuka} />
       </div>
     </div>
   );

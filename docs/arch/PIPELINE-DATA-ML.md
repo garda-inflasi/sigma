@@ -196,6 +196,35 @@ Aturan menyalakan komponen: MAPE hari besar membaik **dan** MAPE semua hari tida
 
 Keputusan dan angkanya memakai titik asal yang sama, jadi selisih kecil antarvarian (di bawah kira-kira 0,03 poin) belum meyakinkan. Pada titik asal sejak 2026-01-20 saja, (b) tetap lebih baik daripada (a): 4,417% banding 4,480% untuk semua hari, 4,808% banding 4,942% untuk hari besar.
 
+**Pemilihan model dan rentang sejak 2026-12-24.** Tabel di atas menunjukkan sistem kalah dari baseline. Penyebabnya: pemenang dipilih dari 28 titik asal harian yang saling tumpang tindih, jadi yang menang sering hanya beruntung. Aturan baru di `backtest::select`:
+
+- pembanding selalu harga terakhir (naif musiman 5,58% banding naif 5,35%);
+- 12 lipatan mingguan (sebelumnya 4), minimal separuh bloknya terisi;
+- penantang juga harus ≥5% lebih baik pada gabungan semua daerah komoditas itu;
+- rentang di sekitar harga terakhir diambil dari persentil 10 dan 90 perubahan harga nyata 365 hari, rata-rata deret itu dan komoditasnya (`publish::band_widths`).
+
+| `ml evaluasi --varian b_riwayat`, 250 deret | MAPE semua | MAPE hari besar | Cakupan 80% | Penantang dipakai |
+| ------------------------------------------- | ---------: | --------------: | ----------: | ----------------: |
+| aturan lama                                 |     5,537% |          5,108% |       80,0% |              8,3% |
+| aturan baru                                 | **5,353%** |      **4,906%** |       82,1% |              0,2% |
+
+Semua 12 komoditas membaik. Yang dicoba dan tidak dipakai, karena tidak konsisten di 2025 dan 2026: ridge dan LightGBM dengan jarak ke rata-rata 30/90/180/365 hari, jarak ke median provinsi, dan musim tahunan; penyusutan ke harga terakhir; serta pemilihan per komoditas dengan bukti 180–700 hari. Arah harga hanya punya sinyal konsisten untuk BWM dan CBR-MRH (AUC 0,61–0,70 pada 30 hari).
+
+**Garis yang bergerak bila tidak ada pemenang (`Candidate::Gabungan`).** Bila tidak ada model yang terbukti mengalahkan harga terakhir, yang diterbitkan adalah harga terakhir ditambah separuh rata-rata perubahan menurut GBDT, ridge + Holt-Winters, dan spasial (`backtest::blend`). Ketiganya membaca tren harga, hari besar, cuaca, daerah tetangga, dan indikator BPS. Garisnya tidak lagi lurus, tetapi ini **bukan** peningkatan akurasi:
+
+| 250 deret, Des 2024–Des 2026   | MAPE semua | MAPE hari besar |
+| ------------------------------ | ---------: | --------------: |
+| harga terakhir                 |     5,350% |          4,904% |
+| gabungan, porsi 0,25           |     5,445% |          4,975% |
+| gabungan, porsi 0,5 (dipakai)  | **5,531%** |      **4,998%** |
+| gabungan, porsi 1              |     5,783% |          5,228% |
+
+Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IHK pangan di bawah; porsi 0,5 waktu itu 5,546% dan 5,051%. Arah perubahan 30 hari hanya benar sekitar 47–49%, jadi deretnya tetap ditandai `is_fallback` dan halaman menyebut selisih galatnya. Pemerataan tidak memakai perubahan ini sebagai tekanan harga.
+
+**Inflasi BPS sebagai fitur.** `makro_inflasi_mtm` membaca inflasi bulanan BPS (WebAPI variabel 1, `inflasi_mtm`). `makro_ihk_makanan_mtm` sebelumnya selalu kosong: berkas mentah menempelkan nama bulan ke nama seri, sehingga tiap bulan menjadi seri tersendiri.
+
+**Jadwal.** SP2KP dan BPS WebAPI ikut slot 06:00 WIB. SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin; training dipicu begitu harga harian SP2KP masuk. DJPK tetap 08:00 WIB, Senin–Sabtu.
+
 ## 5. API
 
 `apps/api` membaca kedua database dengan modul `internal/ml` (klien `pkg/platform/mongodb`). API tidak pernah menulis ke Mongo (dijaga tes). Semua waktu kejadian RFC3339 UTC; tanggal bisnis (`periode`, `tanggal` kurva, `last_available_date`, `tanggal_terakhir`) berbentuk `YYYY-MM-DD`.
@@ -213,6 +242,7 @@ Keputusan dan angkanya memakai titik asal yang sama, jadi selisih kecil antarvar
 | ----------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /v1/ml/cycles`           | `prediksi.lihat` | `page` (1), `limit` (24, maks 168), `dari`/`sampai` (`YYYY-MM-DD` tanggal WIB, `sampai` inklusif; atau RFC3339), `status` (dipisah koma: `BERJALAN`, `BERHASIL`, `SEBAGIAN`, `GAGAL`, `FINAL`) | `{tersedia, alasan?, items: Siklus[], total, page, limit}`, terbaru dahulu, semua status. Header `X-Total-Count`. Tanpa Mongo: 200 dengan `tersedia: false`. |
 | `GET /v1/ml/cycles/:cycle_id` | `prediksi.lihat` | `cycle_id` `C{YYYYMMDD}T{HH}Z` (400 bila salah format)                                                                                                                                         | `Siklus` apa pun statusnya. `source_freshness` hanya untuk pemegang `sumber.lihat`. 404 bila tidak ada, 503 bila Mongo tidak tersedia.                       |
+| `GET /v1/ml/riwayat` | `sumber.lihat` | `page`, `limit` (25, maks 100), `jenis` (`LATIH`/`CRAWL`), `status`, `pemicu`, `sumber`, `dari`/`sampai` (tanggal WIB), `cari` | `{items, total, page, limit}`, terbaru dahulu: tiap pelatihan (`ml_training_runs`, termasuk gagal, dilewati, dan diulang) dan tiap crawl (`crawl_runs`). |
 | `GET /v1/ml/freshness`        | `sumber.lihat`   | -                                                                                                                                                                                              | Blok `kesegaran` (§5.3). Tanpa Mongo: 200 dengan `tersedia: false`.                                                                                          |
 
 Peran bawaan: `prediksi.lihat` dimiliki ADMIN_SISTEM, STRATEGIS__, MANAJER_DATA, MANAJER_KEBIJAKAN, MANAJER_MUTU, dan MANAJER_PROGRAM. `sumber.lihat` dimiliki ADMIN_SISTEM, STRATEGIS__, MANAJER_DATA, dan MANAJER_PROGRAM. Peran OPS_* dan MANAJER_PEMBIAYAAN menerima 403.

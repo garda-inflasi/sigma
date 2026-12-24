@@ -13,8 +13,8 @@ export function OpsMap() {
     markers,
     metaStatus,
     memuat,
-    prediksiTampil,
-    horizon,
+    hargaTampil,
+    jendela,
   } = usePetaWilayah();
   const router = useRouter();
   return (
@@ -22,8 +22,8 @@ export function OpsMap() {
       <PanelTitle
         title="Peta status wilayah"
         description={
-          prediksiTampil
-            ? `Prediksi perubahan harga terbesar, ${horizon} hari ke depan`
+          hargaTampil
+            ? `Perubahan harga ${jendela} hari terakhir (SP2KP dan PIHPS)`
             : "Klik wilayah untuk melihat status dan pemicu harganya"
         }
         actions={

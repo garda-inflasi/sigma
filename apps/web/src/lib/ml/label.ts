@@ -61,6 +61,7 @@ const NAMA_MODEL: Record<string, string> = {
   ridge_quantile: "Ridge kuantil",
   ridge_ets_ensemble: "Ensembel ridge + Holt-Winters",
   spatial_sar: "Spasial SAR (atensi graf)",
+  gabungan_model: "Gabungan model (tren, hari besar, cuaca, tetangga)",
   sarimax: "SARIMAX",
   holt_winters: "Holt-Winters",
   lightgbm: "LightGBM",

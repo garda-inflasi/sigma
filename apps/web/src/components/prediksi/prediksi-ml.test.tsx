@@ -214,6 +214,52 @@ describe("PanelTekananMl (eksekutif)", () => {
   });
 });
 
+describe("PanelTekananMl dengan harga nyata", () => {
+  it("menampilkan harga pangan dan inflasi BPS, tanpa catatan model belum andal", async () => {
+    const dasar = EKSEKUTIF_C05 as unknown as {
+      inflasi: { wilayah: Record<string, unknown>[] };
+    };
+    const isi = (kode: string, tingkat: string, perubahan_pct: number, mtm: number | null) => ({
+      ...dasar.inflasi.wilayah[0],
+      wilayah_kode: kode,
+      tingkat,
+      aktual: { periode: mtm === null ? null : "2026-11-01", mtm, yoy: null, ytd: null },
+      penyumbang: [{ komoditas_kode: "BWM", nama: "Bawang merah", andil: 1.2 }],
+      tekanan_harga: {
+        perubahan_pct,
+        jendela_hari: 30,
+        sejak: "2026-11-23",
+        jumlah_komoditas: 9,
+        status: "normal",
+      },
+    });
+    const l = toLampiranMl({
+      ...dasar,
+      inflasi: {
+        ...dasar.inflasi,
+        wilayah: [isi("1106", "KABUPATEN", 1.5, null), isi("1171", "KABUPATEN", 4.25, -0.3), isi("11", "PROVINSI", 2, -0.2)],
+      },
+    } as unknown as typeof EKSEKUTIF_C05);
+    renderHalaman(
+      <PanelTekananMl
+        inflasi={keadaanBlok(l, l.inflasi)}
+        kesegaran={keadaanBlok(l, l.kesegaran)}
+        cycleId={l.siklus?.cycleId}
+      />,
+      { url: "/eksekutif" },
+    );
+    const kartu = screen
+      .getByRole("list", { name: "Sinyal tekanan per wilayah" })
+      .querySelectorAll("li");
+    // Provinsi dahulu, lalu tekanan tertinggi.
+    assert.match(kartu[0].textContent ?? "", /Harga pangan \+2,00%.*Inflasi BPS Nov 2026 .0,20%/);
+    assert.match(kartu[1].textContent ?? "", /\+4,25%/);
+    assert.match(kartu[2].textContent ?? "", /Bukan kota IHK BPS/);
+    assert.ok(screen.getByText(/Angka nyata, bukan prediksi/));
+    assert.equal(screen.queryByText(new RegExp(LABEL_BELUM_ANDAL)), null);
+  });
+});
+
 describe("/prediksi mode Prod dengan konteks baru di blok ML", () => {
   const denganKonteks = (req: PermintaanFetch) => {
     const dasar = PREDIKSI_DETAIL_C05 as unknown as {

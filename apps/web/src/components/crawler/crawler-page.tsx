@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   Database,
+  History,
   Play,
   RefreshCw,
   RotateCcw,
@@ -32,6 +33,7 @@ import {
   type TargetDataset,
 } from "@/components/crawler/dataset-viewer/dataset-viewer-dialog";
 import { DialogBackfill } from "@/components/crawler/dialog-backfill";
+import { DialogRiwayatPipeline } from "@/components/crawler/dialog-riwayat-pipeline";
 import { runBerdata } from "@/components/crawler/dataset-viewer/util";
 import { PageHeader } from "@/components/garda/page-header";
 import { StatusBadge } from "@/components/garda/status-badge";
@@ -87,7 +89,7 @@ const JADWAL_DEFAULT: Record<string, string> = {
   PIHPS: "Harian · 06:00 WIB",
   BMKG: "Harian · 06:00 WIB",
   OPEN_METEO: "Harian · 06:00 WIB",
-  SP2KP: "Senin–Sabtu · 08:00 WIB",
+  SP2KP: "Harian · 06:00 WIB",
   DJPK: "Senin–Sabtu · 08:00 WIB",
   BAPANAS: "Harian · 06:00 WIB",
   LAPANGAN: "Tiap 1 jam (xx:00 WIB)",
@@ -154,6 +156,8 @@ export function CrawlerPage() {
   const bolehLihatData = useCan("sumber.lihat") || sesi?.role === "ADMIN_SISTEM";
   // Dataset viewer: null = tertutup; objek kosong = jelajahi semua dataset.
   const [viewer, setViewer] = useState<TargetDataset | null>(null);
+
+  const [riwayatTerbuka, setRiwayatTerbuka] = useState(false);
 
   const [tab, setTab] = useTabHalaman(TAB, "monitoring");
   const [sseConnected, setSseConnected] = useState(false);
@@ -544,8 +548,15 @@ export function CrawlerPage() {
           />
         }
         actions={
-          bolehEksekusi ? (
+          bolehEksekusi || bolehLihatData ? (
             <div className="flex flex-wrap items-center gap-2">
+              {bolehLihatData && (
+                <Button size="sm" variant="outline" onClick={() => setRiwayatTerbuka(true)}>
+                  <History className="size-3.5 mr-1.5" />
+                  Pola &amp; Riwayat Latih
+                </Button>
+              )}
+              {bolehEksekusi && (<>
               {sesi?.role === "ADMIN_SISTEM" && (
                 <DialogBackfill berjalan={Boolean(snap?.crawler.backfill?.berjalan)} />
               )}
@@ -589,6 +600,7 @@ export function CrawlerPage() {
                 <Play className="size-3.5 mr-1.5" />
                 Crawler → Latih ML
               </Button>
+              </>)}
             </div>
           ) : null
         }
@@ -639,7 +651,7 @@ export function CrawlerPage() {
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
                   <CalendarClock className="size-3.5" />
-                  Harian: 06:00 WIB · DJPK & SP2KP: Senin–Sabtu 08:00 WIB · Lapangan & ML: Tiap jam (slot berikutnya dalam{" "}
+                  Harian: 06:00 WIB · DJPK: Senin–Sabtu 08:00 WIB · Lapangan & ML: Tiap jam (slot berikutnya dalam{" "}
                   <span className="font-mono font-medium text-foreground tabular-nums">
                     {countdown ?? "--m --d"}
                   </span>
@@ -807,6 +819,9 @@ export function CrawlerPage() {
           onOpenChange={(o) => !o && setViewer(null)}
           awal={viewer}
         />
+      )}
+      {bolehLihatData && (
+        <DialogRiwayatPipeline open={riwayatTerbuka} onOpenChange={setRiwayatTerbuka} />
       )}
     </HalamanPas>
   );

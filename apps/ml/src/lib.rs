@@ -11,6 +11,7 @@ pub mod macro_ihk;
 pub mod ops;
 pub mod pipeline;
 pub mod publish;
+pub mod riwayat;
 pub mod series;
 pub mod telemetry;
 pub mod worker;

@@ -15,8 +15,9 @@ use crate::schema::sha256_hex;
 pub const ROLLING_WINDOW_DAYS: u64 = 7;
 /// Hour (WIB) of the slot of [`OFFICIAL_SLOT_SOURCES`], Monday to Saturday.
 pub const OFFICIAL_SLOT_HOUR_WIB: u32 = 8;
-/// Sources of the 08:00 WIB slot; they are left out of the 06:00 slot of the other sources.
-pub const OFFICIAL_SLOT_SOURCES: &[&str] = &["DJPK", "SP2KP"];
+/// Sources of the 08:00 WIB slot; they are left out of the 06:00 slot of the other sources. SP2KP is not one of them:
+/// it publishes a day in the afternoon of that day, and most price series wait for it.
+pub const OFFICIAL_SLOT_SOURCES: &[&str] = &["DJPK"];
 
 /// Current time in Western Indonesia (UTC+7, no daylight saving).
 pub fn to_wib(now: DateTime<Utc>) -> DateTime<FixedOffset> {

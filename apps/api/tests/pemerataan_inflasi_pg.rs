@@ -490,3 +490,41 @@ async fn eksekutif_memuat_semua_daerah_dan_menolak_wilayah_cacat() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{cacat}: {isi}");
     }
 }
+
+/// A fallback series repeats the last price. Counted as a projection it would report 0% pressure and hide what prices
+/// really did in the last 30 days.
+#[tokio::test]
+async fn harga_yang_dipertahankan_bukan_proyeksi() {
+    let Some(u) = Uji::siapkan().await else { return };
+    let cadangan: BTreeSet<(String, String)> = sqlx::query_as(
+        "SELECT kode_bps::text, komoditas_kode::text FROM ml_forecast_series
+          WHERE is_fallback AND cycle_id = (
+                SELECT cycle_id FROM ml_training_cycles
+                 WHERE status IN ('BERHASIL', 'SEBAGIAN') AND NOT is_synthetic AND run_origin = 'live'
+                   AND cycle_id NOT LIKE '%-SHADOW'
+                 ORDER BY cycle_timestamp DESC LIMIT 1)",
+    )
+    .fetch_all(&u.pool)
+    .await
+    .unwrap()
+    .into_iter()
+    .collect();
+    if cadangan.is_empty() {
+        eprintln!("SKIP: siklus terbaru tanpa deret cadangan");
+        return;
+    }
+    let (status, isi) = u.minta_di("GET", RUTE, None, LIHAT, None).await;
+    assert_eq!(status, StatusCode::OK, "{isi}");
+    let mut aktual = 0;
+    for w in daftar(&isi["data"]["wilayah"]) {
+        for t in daftar(&w["rincian_tekanan"]) {
+            let kunci = (
+                w["kode"].as_str().unwrap().to_string(),
+                t["komoditas_kode"].as_str().unwrap().to_string(),
+            );
+            assert!(!(t["sumber"] == "PROYEKSI_ML" && cadangan.contains(&kunci)), "{kunci:?}: {t}");
+            aktual += usize::from(t["sumber"] == "HARGA_AKTUAL");
+        }
+    }
+    assert!(aktual > 0, "tidak ada tekanan dari harga aktual");
+}

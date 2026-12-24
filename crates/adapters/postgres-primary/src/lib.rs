@@ -32,6 +32,7 @@ pub mod pemerataan_ops;
 pub mod perkiraan_ops;
 pub mod prediksi_ops;
 mod rujukan;
+pub mod riwayat_ops;
 pub mod rute_ops;
 mod siklus_engine;
 pub mod sumber_ops;

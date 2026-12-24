@@ -286,7 +286,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     assert.ok(screen.getByRole("list", { name: "Daftar prioritas perbaikan" }));
   });
 
-  it("tanpa neraca: peta diwarnai prediksi model dan tidak pernah menyebut seimbang", async () => {
+  it("tanpa neraca: peta diwarnai perubahan harga terbit dan tidak pernah menyebut seimbang", async () => {
     pasang();
     const mock = mockTambahanEksekutif();
     const tanpaNeraca: RingkasanEksekutif = {
@@ -297,11 +297,11 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
         pemerataan_ringkas: { aliran_teratas: [], total_volume_ton: 0, total_biaya_rp: 0, neraca_tersedia: false },
       }),
     };
-    const p = (horizon: number, perubahanPct: number, status: "defisit" | "waspada") => ({
-      horizon, tanggal: null, perubahanPct, status, komoditas: "Cabai merah keriting", jumlahKomoditas: 10, dariModel: 2,
+    const p = (jendela: number, perubahanPct: number, status: "defisit" | "waspada") => ({
+      jendela, sejak: null, perubahanPct, status, komoditas: "Cabai merah keriting", jumlahKomoditas: 10,
     });
     const wilayahMl = [
-      { wilayahKode: "1171", prediksi: [p(7, 5.5, "waspada"), p(30, 23.1, "defisit")] },
+      { wilayahKode: "1171", perubahan: [p(7, 5.5, "waspada"), p(30, 23.1, "defisit")] },
     ] as unknown as WilayahMl[];
     const { user } = renderHalaman(
       <RingkasanDewan data={tanpaNeraca} wilayahMl={wilayahMl} />,
@@ -311,13 +311,13 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     const bandaAceh = () => within(peta).getByRole("button", { name: /^Kota Banda Aceh:/ });
     assert.match(
       bandaAceh().getAttribute("aria-label") ?? "",
-      /prediksi \+23,1% cabai merah keriting.*neraca belum ada/,
+      /perubahan harga \+23,1% cabai merah keriting.*neraca belum ada/,
     );
     assert.match(bandaAceh().textContent ?? "", /Naik tajam · \+23,1%/);
-    // Daerah tanpa prediksi abu-abu, bukan "stabil".
+    // Daerah tanpa harga abu-abu, bukan "stabil".
     assert.match(
       within(peta).getByRole("button", { name: /^Kab\. Simeulue:/ }).textContent ?? "",
-      /Belum ada prediksi · –/,
+      /Belum ada harga · –/,
     );
     assert.equal(screen.queryByRole("list", { name: "Legenda neraca" })?.textContent?.includes("Defisit") ?? false, false);
 

@@ -59,10 +59,9 @@ import {
 } from "@/lib/peta/neraca-perkiraan";
 import { komoditasByKode } from "@/lib/data/reference";
 import {
-  asalPrediksi,
-  HORIZON_BAWAAN,
+  JENDELA_BAWAAN,
   type LapisanPeta,
-} from "@/lib/peta/prediksi";
+} from "@/lib/peta/perubahan-harga";
 import {
   useCariLokasi,
   useColdStorage,
@@ -95,12 +94,12 @@ const KETERANGAN_STATUS: Record<StatusWilayah, string> = {
   surplus: "Bisa jadi sumber pasokan",
   tanpa_data: "Neraca belum terisi",
 };
-const KETERANGAN_PREDIKSI: Record<StatusWilayah, string> = {
+const KETERANGAN_HARGA: Record<StatusWilayah, string> = {
   defisit: "Naik lebih dari 10%",
   waspada: "Naik lebih dari 5%",
   normal: "Tidak banyak berubah",
   surplus: "Turun lebih dari 6%",
-  tanpa_data: "Model belum menerbitkan",
+  tanpa_data: "Belum ada harga terbit",
 };
 const KETERANGAN_TON: Record<StatusWilayah, string> = {
   defisit: "Produksi di bawah konsumsi",
@@ -124,7 +123,7 @@ export function PetaPage() {
   const [saringStatus, setSaringStatus] = useState<StatusWilayah>();
   const [cycleId] = useSiklusMlTerpilih();
   const [pilihanLapisan, setPilihanLapisan] = useState<LapisanPeta>();
-  const [pilihanHorizon, setPilihanHorizon] = useState(HORIZON_BAWAAN);
+  const [pilihanJendela, setPilihanJendela] = useState(JENDELA_BAWAAN);
   const [komoditasNeraca, setKomoditasNeraca] = useState(KOMODITAS_NERACA_BAWAAN);
   const {
     kueri: { isLoading, error: galatMarker, refetch: muatMarker },
@@ -132,19 +131,18 @@ export function PetaPage() {
     markerNeraca,
     metaStatus: metaDasar,
     lapisan,
-    prediksiTampil,
-    horizon,
-    daftarHorizon,
-    wilayahMl,
+    hargaTampil,
+    jendela,
+    daftarJendela,
     memuat: petaMemuat,
   } = usePetaWilayah({
     cycleId,
     lapisan: pilihanLapisan,
-    horizon: pilihanHorizon,
+    jendela: pilihanJendela,
   });
   // Neraca resmi kosong: lapisan neraca memakai perkiraan per komoditas, bila ada.
   const perluPerkiraan =
-    !prediksiTampil &&
+    !hargaTampil &&
     !!markerNeraca?.length &&
     markerNeraca.every((m) => m.status === "tanpa_data");
   const neracaPeta = useNeracaWilayah(komoditasNeraca, { enabled: perluPerkiraan });
@@ -157,10 +155,6 @@ export function PetaPage() {
     [perkiraanTampil, markerNeraca, neracaPeta.data, markersDasar],
   );
   const metaStatus = perkiraanTampil ? META_PERKIRAAN : metaDasar;
-  const asal = useMemo(
-    () => asalPrediksi(wilayahMl, horizon),
-    [wilayahMl, horizon],
-  );
   const { data: geometri } = useGeometriWilayah(ZOOM_GEOMETRI);
   const { data: rute, isLoading: ruteMemuat, error: galatRute, refetch: muatRute } = useRuteDistribusi();
   const { data: kandidat } = useKandidatColdStorage();
@@ -242,7 +236,7 @@ export function PetaPage() {
       [...(markers ?? [])]
         .filter(
           (m) =>
-            (prediksiTampil || perkiraanTampil || m.punyaPasar) &&
+            (hargaTampil || perkiraanTampil || m.punyaPasar) &&
             (!saringStatus || m.status === saringStatus),
         )
         .sort(
@@ -250,7 +244,7 @@ export function PetaPage() {
             META_STATUS[a.status].urutan - META_STATUS[b.status].urutan ||
             b.delta - a.delta,
         ),
-    [markers, saringStatus, prediksiTampil, perkiraanTampil],
+    [markers, saringStatus, hargaTampil, perkiraanTampil],
   );
 
   // Lokasi dari geolokasi atau klik peta; wilayah hasilnya langsung dipilih di peta.
@@ -276,8 +270,8 @@ export function PetaPage() {
     nilai: markers ? `${jumlahStatus[s]} wilayah` : "–",
     keterangan: (perkiraanTampil
       ? KETERANGAN_TON
-      : prediksiTampil
-        ? KETERANGAN_PREDIKSI
+      : hargaTampil
+        ? KETERANGAN_HARGA
         : KETERANGAN_STATUS)[s],
     tone: TONE_STATUS[s],
     arti: metaStatus[s].arti,
@@ -285,10 +279,10 @@ export function PetaPage() {
     onClick: () => setSaringStatus((v) => (v === s ? undefined : s)),
   }));
 
-  const keteranganLapisan = prediksiTampil
-    ? asal.total > 0
-      ? `Warna mengikuti perubahan harga terbesar di tiap wilayah. ${asal.model} dari ${asal.total} deret harga memakai model; sisanya diperkirakan tetap di harga terakhir karena model belum lebih akurat.`
-      : "Belum ada prediksi yang diterbitkan untuk siklus ini."
+  const keteranganLapisan = hargaTampil
+    ? daftarJendela.length > 0
+      ? `Harga resmi SP2KP dan PIHPS terakhir dibandingkan ${jendela} hari sebelumnya, bukan prediksi. Warna mengikuti komoditas yang naik paling tinggi, atau perubahan terbesar bila tidak ada yang naik lebih dari 5%.`
+      : "Belum ada harga terbit untuk dibandingkan."
     : perkiraanTampil
       ? (keteranganPerkiraan(neracaPeta.data) ?? "")
       : neracaPeta.isLoading
@@ -412,9 +406,9 @@ export function PetaPage() {
                     setPilihanLapisan(l);
                     setSaringStatus(undefined);
                   }}
-                  horizon={horizon}
-                  daftarHorizon={daftarHorizon}
-                  onHorizon={setPilihanHorizon}
+                  jendela={jendela}
+                  daftarJendela={daftarJendela}
+                  onJendela={setPilihanJendela}
                   komoditas={perkiraanTampil ? komoditasNeraca : undefined}
                   onKomoditas={setKomoditasNeraca}
                   keterangan={keteranganLapisan}
@@ -463,8 +457,8 @@ export function PetaPage() {
                 deskripsi={
                   saringStatus
                     ? `Hanya status ${metaStatus[saringStatus].label}`
-                    : prediksiTampil
-                      ? `Perubahan harga terbesar, ${horizon} hari ke depan`
+                    : hargaTampil
+                      ? `Perubahan harga ${jendela} hari terakhir`
                       : perkiraanTampil
                         ? `${komoditasByKode[komoditasNeraca].nama}, perkiraan ton per bulan`
                       : "Urut dari yang paling tertekan"

@@ -1,23 +1,23 @@
 //! Champion–challenger walk-forward backtest of one commodity, with every model refitted per fold.
 //!
-//! Folds: for each horizon `h` in {7, 14, 30} and fold `j` in 0..4 (0 = most recent), a block of seven daily
+//! Folds: for each horizon `h` in {7, 14, 30} and fold `j` in 0..12 (0 = most recent), a block of seven daily
 //! origins ending `anchor - h - 7j`, where `anchor` is the newest cutoff of the commodity's publishable series.
 //! Local models (naive, weekly seasonal naive, Holt-Winters, SARIMAX) are refitted at every origin on the
 //! series up to that origin. Pooled models (GBDT, ridge, spatial SAR) are fitted once per block on rows whose
 //! target was observed by the block's first origin, then scored at each origin of the block. Nothing a model
 //! sees at an origin postdates it.
 //!
-//! Selection (a variant of the baseline-margin guard): the best baseline of naive / seasonal naive anchors the
-//! comparison; a challenger wins when, on the points it shares with that baseline (≥ 70% coverage), its
-//! horizon-balanced MAPE is at least 5% lower **and** it beats the baseline on at least two thirds of the
-//! (horizon × fold) blocks, with at least two blocks. Requiring every single block (the original guard) is too
-//! noisy with seven daily origins per block; the two-thirds rule keeps the "consistently better" intent.
+//! Selection: holding the last price is the reference. A challenger replaces it for a series only when, on the
+//! points it shares with the reference (≥ 70% coverage), its horizon-balanced MAPE is at least 5% lower, it wins at
+//! least two thirds of the (horizon × fold) blocks with at least [`MIN_BLOCKS`] blocks, **and** it is also at least
+//! 5% better over all series of the commodity together ([`commodity_ratios`]). Daily origins overlap, so the four
+//! weeks used before held little independent evidence: over 2024-12..2026-12 the winners they picked were worse than
+//! the last price in every commodity (docs/arch/PIPELINE-DATA-ML.md).
 
 use std::collections::BTreeMap;
 
 use ml_domain::constants::{
-    INFERENCE_MIN_COVERAGE, INFERENCE_SEASON_PERIOD, MIN_BASELINE_MARGIN, MIN_SELECTION_FOLDS,
-    N_SELECTION_FOLDS,
+    INFERENCE_MIN_COVERAGE, INFERENCE_SEASON_PERIOD, MIN_BASELINE_MARGIN,
 };
 use ml_domain::enums::ModelFamily;
 use ml_features::panel::{CommodityPanel, FEATURE_NAMES, N_FEATURES, feature_index};
@@ -32,6 +32,10 @@ use serde::Serialize;
 pub const HORIZONS: [usize; 3] = [7, 14, 30];
 pub const MAX_HORIZON: usize = 30;
 pub const ORIGINS_PER_FOLD: usize = 7;
+/// Weeks of origins a selection looks back on.
+pub const N_FOLDS: usize = 12;
+/// Blocks a challenger must have been scored on: half of all horizons × folds.
+pub const MIN_BLOCKS: usize = HORIZONS.len() * N_FOLDS / 2;
 const RIDGE_LAMBDA: f64 = 0.1;
 const SAR_KAPPA: f64 = 1.0;
 const SAR_LAMBDA: f64 = 0.1;
@@ -195,10 +199,12 @@ pub enum Candidate {
     Gbdt,
     RidgeEts,
     SpatialSar,
+    /// [`blend`]: what is published when no challenger beats the last price.
+    Gabungan,
 }
 
 impl Candidate {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Naive,
         Self::SeasonalNaive,
         Self::HoltWinters,
@@ -206,6 +212,7 @@ impl Candidate {
         Self::Gbdt,
         Self::RidgeEts,
         Self::SpatialSar,
+        Self::Gabungan,
     ];
 
     pub const fn family(self) -> ModelFamily {
@@ -217,6 +224,7 @@ impl Candidate {
             Self::Gbdt => ModelFamily::HgbQuantile,
             Self::RidgeEts => ModelFamily::RidgeEtsEnsemble,
             Self::SpatialSar => ModelFamily::SpatialSar,
+            Self::Gabungan => ModelFamily::Gabungan,
         }
     }
 
@@ -230,6 +238,22 @@ impl Candidate {
     }
 }
 
+/// Models whose predicted changes [`blend`] averages: together they read the price trend, the calendar of big days,
+/// the weather, the neighbours and the BPS indicators.
+pub const BLENDED: [Candidate; 3] = [Candidate::Gbdt, Candidate::RidgeEts, Candidate::SpatialSar];
+/// Share of the mean predicted change that is kept. Over December 2024 to December 2026 the full change errs 5.8%,
+/// half of it 5.5% and the last price 5.4% (docs/arch/PIPELINE-DATA-ML.md).
+pub const BLEND_SHARE: f64 = 0.5;
+
+/// Last price moved by half the mean change that all [`BLENDED`] models predict (log price); `None` without one.
+pub fn blend(last_log: f64, preds: [Option<f64>; BLENDED.len()]) -> Option<f64> {
+    let mut change = 0.0;
+    for p in preds {
+        change += p? - last_log;
+    }
+    Some(last_log + BLEND_SHARE * change / BLENDED.len() as f64)
+}
+
 /// One out-of-sample forecast in log price.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EvalPoint {
@@ -241,7 +265,7 @@ pub struct EvalPoint {
 }
 
 impl EvalPoint {
-    fn key(&self) -> (usize, usize, usize) {
+    pub fn key(&self) -> (usize, usize, usize) {
         (self.h, self.fold, self.origin)
     }
 
@@ -265,7 +289,7 @@ pub struct FoldBlock {
 pub fn fold_blocks(anchor: usize) -> Vec<FoldBlock> {
     let mut out = Vec::new();
     for h in HORIZONS {
-        for fold in 0..N_SELECTION_FOLDS {
+        for fold in 0..N_FOLDS {
             let Some(last) = anchor.checked_sub(h + ORIGINS_PER_FOLD * fold) else {
                 continue;
             };
@@ -354,9 +378,9 @@ pub struct Selection {
     pub ratio: BTreeMap<Candidate, f64>,
 }
 
-pub const METODE_SELEKSI: &str = "walk-forward 4 lipatan × h=7/14/30, 7 titik asal per lipatan, refit tiap lipatan; \
-     pemenang = MAPE luar-sampel seimbang-horizon terendah yang ≥5% lebih baik dari baseline terbaik \
-     (naif/naif musiman) dan menang di ≥2/3 blok lipatan×horizon, cakupan ≥70%";
+pub const METODE_SELEKSI: &str = "walk-forward 12 lipatan × h=7/14/30, 7 titik asal per lipatan, refit tiap lipatan; \
+     pemenang = MAPE luar-sampel seimbang-horizon terendah yang ≥5% lebih baik dari harga terakhir, menang di \
+     ≥2/3 blok lipatan×horizon, cakupan ≥70%, dan ≥5% lebih baik juga pada gabungan semua daerah komoditas itu";
 
 /// Points of a challenger and of the baseline per (horizon, fold) block.
 type BlockPairs<'a> = BTreeMap<(usize, usize), (Vec<&'a EvalPoint>, Vec<&'a EvalPoint>)>;
@@ -371,7 +395,40 @@ fn mape_on(points: &[&EvalPoint]) -> f64 {
     by_h.values().map(|(s, n)| s / *n as f64).sum::<f64>() / by_h.len().max(1) as f64
 }
 
-pub fn select(points: &BTreeMap<Candidate, Vec<EvalPoint>>) -> Selection {
+/// MAPE of every challenger over that of the last price, on their shared points of all given series together.
+pub fn commodity_ratios<'a>(
+    series: impl Iterator<Item = &'a BTreeMap<Candidate, Vec<EvalPoint>>>,
+) -> BTreeMap<Candidate, f64> {
+    let mut pairs: BTreeMap<Candidate, (Vec<&EvalPoint>, Vec<&EvalPoint>)> = BTreeMap::new();
+    for points in series {
+        let base: BTreeMap<_, &EvalPoint> = points
+            .get(&Candidate::Naive)
+            .into_iter()
+            .flatten()
+            .map(|p| (p.key(), p))
+            .collect();
+        for (c, own) in points.iter().filter(|(c, _)| !c.is_baseline()) {
+            let e = pairs.entry(*c).or_default();
+            for p in own {
+                if let Some(b) = base.get(&p.key()) {
+                    e.0.push(p);
+                    e.1.push(b);
+                }
+            }
+        }
+    }
+    pairs
+        .into_iter()
+        .filter(|(_, (a, _))| !a.is_empty())
+        .map(|(c, (a, b))| (c, mape_on(&a) / mape_on(&b).max(1e-9)))
+        .collect()
+}
+
+/// Champion of one series; `commodity` holds the ratios of [`commodity_ratios`] over its commodity.
+pub fn select(
+    points: &BTreeMap<Candidate, Vec<EvalPoint>>,
+    commodity: &BTreeMap<Candidate, f64>,
+) -> Selection {
     let scores: BTreeMap<Candidate, Scores> =
         points.iter().filter_map(|(c, p)| Some((*c, score(p)?))).collect();
     let keyed = |c: Candidate| -> BTreeMap<(usize, usize, usize), &EvalPoint> {
@@ -382,26 +439,7 @@ pub fn select(points: &BTreeMap<Candidate, Vec<EvalPoint>>) -> Selection {
             .map(|p| (p.key(), p))
             .collect()
     };
-    let baseline = match (keyed(Candidate::Naive), keyed(Candidate::SeasonalNaive)) {
-        (n, s) if n.is_empty() && s.is_empty() => Candidate::Naive,
-        (n, s) if s.is_empty() || n.is_empty() => {
-            if n.is_empty() {
-                Candidate::SeasonalNaive
-            } else {
-                Candidate::Naive
-            }
-        }
-        (n, s) => {
-            let shared: Vec<_> = n.keys().filter(|k| s.contains_key(*k)).collect();
-            let a: Vec<&EvalPoint> = shared.iter().map(|k| n[*k]).collect();
-            let b: Vec<&EvalPoint> = shared.iter().map(|k| s[*k]).collect();
-            if !shared.is_empty() && mape_on(&b) < mape_on(&a) {
-                Candidate::SeasonalNaive
-            } else {
-                Candidate::Naive
-            }
-        }
-    };
+    let baseline = Candidate::Naive;
     let base = keyed(baseline);
     let mut ratio = BTreeMap::new();
     let mut eligible: Vec<(Candidate, f64, f64)> = Vec::new();
@@ -424,8 +462,10 @@ pub fn select(points: &BTreeMap<Candidate, Vec<EvalPoint>>) -> Selection {
         }
         let wins = blocks.values().filter(|(m, b)| mape_on(m) < mape_on(b)).count();
         let coverage = shared.len() as f64 / base.len() as f64;
-        let consistent = blocks.len() >= MIN_SELECTION_FOLDS && wins * 3 >= blocks.len() * 2;
-        if coverage >= INFERENCE_MIN_COVERAGE && consistent && r <= 1.0 - MIN_BASELINE_MARGIN {
+        let consistent = blocks.len() >= MIN_BLOCKS && wins * 3 >= blocks.len() * 2;
+        let most = 1.0 - MIN_BASELINE_MARGIN;
+        let proven = commodity.get(&c).is_some_and(|k| *k <= most);
+        if coverage >= INFERENCE_MIN_COVERAGE && consistent && proven && r <= most {
             let rmse = scores.get(&c).map_or(f64::INFINITY, |s| s.rmse);
             eligible.push((c, r, rmse));
         }
@@ -904,6 +944,24 @@ pub fn run_backtest(
         }
         let (all_r, all_h): (Vec<&EvalPoint>, Vec<&EvalPoint>) = pairs.iter().map(|(a, b)| (a, b)).unzip();
         bt.ensemble_weights.insert(s, ensemble_weights(&all_r, &all_h));
+
+        let Some(m) = bt.points.get(&s) else { continue };
+        let of = |c: Candidate| -> BTreeMap<(usize, usize, usize), f64> {
+            m.get(&c).into_iter().flatten().map(|p| (p.key(), p.pred_log)).collect()
+        };
+        let parts = BLENDED.map(of);
+        let blended: Vec<EvalPoint> = m
+            .get(&Candidate::Naive)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                let preds = [0, 1, 2].map(|i| parts[i].get(&p.key()).copied());
+                Some(EvalPoint { pred_log: blend(p.pred_log, preds)?, ..*p })
+            })
+            .collect();
+        for p in blended {
+            push(&mut bt, s, Candidate::Gabungan, p);
+        }
     }
     bt
 }
@@ -1111,7 +1169,7 @@ mod tests {
     #[test]
     fn folds_never_reach_past_the_anchor() {
         let blocks = fold_blocks(120);
-        assert_eq!(blocks.len(), 12);
+        assert_eq!(blocks.len(), HORIZONS.len() * N_FOLDS);
         for b in &blocks {
             assert_eq!(b.origins.len(), ORIGINS_PER_FOLD);
             assert!(b.origins.iter().all(|o| o + b.h <= 120));
@@ -1124,12 +1182,9 @@ mod tests {
     fn weekly_pattern_makes_a_seasonal_model_the_champion() {
         let panel = panel_of(&[("1171", weekly(160, 3))]);
         let bt = run_backtest(&panel, &[0], 159, &ModelOptions::default());
-        let sel = select(&bt.points[&0]);
+        let sel = select(&bt.points[&0], &commodity_ratios(bt.points.values()));
         assert!(
-            matches!(
-                sel.champion,
-                Candidate::SeasonalNaive | Candidate::HoltWinters | Candidate::Sarimax
-            ),
+            matches!(sel.champion, Candidate::HoltWinters | Candidate::Sarimax),
             "champion {:?}, scores {:?}",
             sel.champion,
             sel.scores.iter().map(|(c, s)| (*c, s.mape)).collect::<Vec<_>>()
@@ -1138,7 +1193,7 @@ mod tests {
         let naive = &sel.scores[&Candidate::Naive];
         assert!(champ.mape < naive.mape, "{} vs {}", champ.mape, naive.mape);
         // Every candidate was scored out of sample on several blocks.
-        assert!(sel.scores[&Candidate::HoltWinters].n_fold >= MIN_SELECTION_FOLDS);
+        assert!(sel.scores[&Candidate::HoltWinters].n_fold >= MIN_BLOCKS);
     }
 
     /// Points of a candidate whose error is `err` (fraction) on every origin of the given blocks.
@@ -1163,9 +1218,10 @@ mod tests {
     fn selection_requires_margin_consistency_and_coverage() {
         let blocks: Vec<(usize, usize)> = HORIZONS
             .iter()
-            .flat_map(|&h| (0..3).map(move |f| (h, f)))
+            .flat_map(|&h| (0..N_FOLDS).map(move |f| (h, f)))
             .collect();
         let base = pts(&blocks, |_, _| 0.10);
+        let select = |p: &BTreeMap<Candidate, Vec<EvalPoint>>| select(p, &commodity_ratios(std::iter::once(p)));
         // 3% better everywhere: inside the 5% margin, so the baseline stays.
         let close = BTreeMap::from([
             (Candidate::Naive, base.clone()),
@@ -1180,15 +1236,15 @@ mod tests {
         let sel = select(&clear);
         assert_eq!(sel.champion, Candidate::HoltWinters);
         assert!((sel.ratio[&Candidate::HoltWinters] - 0.8).abs() < 0.01);
-        // Much better on average but only in two of nine blocks: not consistent, the baseline stays.
-        let lucky = pts(&blocks, |h, f| if h == 7 && f < 2 { 0.0 } else { 0.11 });
+        // Much better on average but in a third of the blocks: not consistent, the baseline stays.
+        let lucky = pts(&blocks, |_, f| if f < N_FOLDS / 3 { 0.0 } else { 0.11 });
         let mixed = BTreeMap::from([(Candidate::Naive, base.clone()), (Candidate::Gbdt, lucky)]);
         assert_eq!(select(&mixed).champion, Candidate::Naive);
-        // Better, but scored on only a third of the baseline's points: not enough coverage.
-        let few = pts(&blocks[..3], |_, _| 0.05);
+        // Better, but scored on only half of the baseline's points: not enough coverage.
+        let few = pts(&blocks[..MIN_BLOCKS], |_, _| 0.05);
         let sparse = BTreeMap::from([(Candidate::Naive, base.clone()), (Candidate::SpatialSar, few)]);
         assert_eq!(select(&sparse).champion, Candidate::Naive);
-        // Of two winners the lower ratio wins; the better baseline anchors the comparison.
+        // Of two winners the lower ratio wins; the last price stays the reference.
         let both = BTreeMap::from([
             (Candidate::Naive, base.clone()),
             (Candidate::SeasonalNaive, pts(&blocks, |_, _| 0.09)),
@@ -1198,8 +1254,36 @@ mod tests {
         let sel = select(&both);
         assert_eq!(
             (sel.champion, sel.baseline),
-            (Candidate::Gbdt, Candidate::SeasonalNaive)
+            (Candidate::Gbdt, Candidate::Naive)
         );
+        // Four good weeks are not enough evidence.
+        let month: Vec<(usize, usize)> = blocks.iter().copied().filter(|b| b.1 < 4).collect();
+        let short = BTreeMap::from([
+            (Candidate::Naive, pts(&month, |_, _| 0.10)),
+            (Candidate::HoltWinters, pts(&month, |_, _| 0.05)),
+        ]);
+        assert_eq!(select(&short).champion, Candidate::Naive);
+    }
+
+    #[test]
+    fn a_challenger_must_also_win_over_the_whole_commodity() {
+        let blocks: Vec<(usize, usize)> = HORIZONS
+            .iter()
+            .flat_map(|&h| (0..N_FOLDS).map(move |f| (h, f)))
+            .collect();
+        let series = |err: f64| {
+            BTreeMap::from([
+                (Candidate::Naive, pts(&blocks, |_, _| 0.10)),
+                (Candidate::SpatialSar, pts(&blocks, move |_, _| err)),
+            ])
+        };
+        let (lucky, others) = (series(0.05), series(0.12));
+        let ratios = commodity_ratios([&lucky, &others, &others].into_iter());
+        assert!((ratios[&Candidate::SpatialSar] - 0.29 / 0.30).abs() < 1e-6);
+        assert_eq!(select(&lucky, &ratios).champion, Candidate::Naive);
+        let ratios = commodity_ratios([&lucky, &lucky, &others].into_iter());
+        assert_eq!(select(&lucky, &ratios).champion, Candidate::SpatialSar);
+        assert_eq!(select(&others, &ratios).champion, Candidate::Naive);
     }
 
     #[test]
@@ -1238,6 +1322,13 @@ mod tests {
             }
         }
         assert!(compared > 50, "compared {compared}");
+    }
+
+    #[test]
+    fn the_blend_keeps_half_the_mean_change_and_needs_every_model() {
+        let v = blend(1.0, [Some(1.3), Some(1.0), Some(1.0)]).unwrap();
+        assert!((v - 1.05).abs() < 1e-12);
+        assert_eq!(blend(1.0, [Some(1.3), None, Some(1.0)]), None);
     }
 
     #[test]

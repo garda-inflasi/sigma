@@ -21,15 +21,15 @@ use ml_post::tree_shap::booster_shap;
 use serde_json::{Value, json};
 
 use crate::backtest::{
-    Backtest, Candidate, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, ModelOptions,
-    PooledFit, Scores, Selection, fit_pooled, local_paths_at, run_backtest, select,
+    BLENDED, Backtest, Candidate, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, ModelOptions,
+    PooledFit, Scores, Selection, blend, commodity_ratios, fit_pooled, local_paths_at, run_backtest, select,
 };
 use crate::cards::{
     CardInput, HORTICULTURE_CENTRES, NeighbourFact, XAI_HORIZON_DAYS, build_cards, is_horticulture,
 };
 use crate::fusion::FusedSeries;
 use crate::publish::{
-    MAX_CUTOFF_AGE_DAYS, error_sigma, path_from_anchors, peringatan, quantile_path, sigma_path,
+    ChangeBand, MAX_CUTOFF_AGE_DAYS, band_widths, change_band, error_sigma, path_from_anchors, peringatan, quantile_path, sigma_path,
     symmetric_path, validate_path,
 };
 
@@ -168,6 +168,13 @@ impl Paths<'_> {
                         .collect(),
                     None => ridge,
                 })
+            }
+            Candidate::Gabungan => {
+                let [a, b, c] = BLENDED.map(|m| self.of(m));
+                let (a, b, c) = (a?, b?, c?);
+                (0..a.len().min(b.len()).min(c.len()))
+                    .map(|i| blend(self.last_log, [Some(a[i]), Some(b[i]), Some(c[i])]))
+                    .collect()
             }
             local => self.local.path(local),
         }
@@ -364,6 +371,14 @@ pub(crate) fn commodity_panel(
     build_commodity_panel(&inputs, &ctx)
 }
 
+/// What the selection and the intervals of a commodity rest on.
+struct Evidence {
+    backtest: Backtest,
+    /// Error of each challenger over the last price's, all series together.
+    ratios: BTreeMap<Candidate, f64>,
+    band: ChangeBand,
+}
+
 fn run_commodity(
     input: &PipelineInput<'_>,
     graph: &RegionGraph,
@@ -397,6 +412,11 @@ fn run_commodity(
         .iter()
         .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true, &input.options)?)))
         .collect();
+    let evidence = Evidence {
+        ratios: commodity_ratios(bt.points.values()),
+        band: change_band(&panel, 0..panel.regencies.len(), anchor),
+        backtest: bt,
+    };
     let mut spatial = moran_entry(&panel, graph, anchor, fits.get(&XAI_HORIZON_DAYS));
     spatial["komoditas_siklus"] = json!(kode);
     out.spasial.insert(shown.into(), spatial);
@@ -409,7 +429,7 @@ fn run_commodity(
         let Some(last_log) = panel.log_price[s][o] else {
             continue;
         };
-        match publish_one(input, graph, &panel, &bt, &fits, s, o, last_log, f, &codes) {
+        match publish_one(input, graph, &panel, &evidence, &fits, s, o, last_log, f, &codes) {
             Some(p) => {
                 let fused_index = members[s];
                 *out.winners
@@ -436,7 +456,7 @@ fn publish_one(
     input: &PipelineInput<'_>,
     graph: &RegionGraph,
     panel: &CommodityPanel,
-    bt: &Backtest,
+    evidence: &Evidence,
     fits: &BTreeMap<usize, PooledFit>,
     s: usize,
     o: usize,
@@ -445,9 +465,10 @@ fn publish_one(
     codes: &[&str],
 ) -> Option<Published> {
     let last_price = last_log.exp();
+    let bt = &evidence.backtest;
     let empty = BTreeMap::new();
     let points = bt.points.get(&s).unwrap_or(&empty);
-    let sel = select(points);
+    let sel = select(points, &evidence.ratios);
     let ensemble = bt.ensemble_weights.get(&s).copied().unwrap_or((0.5, 0.5));
     let paths = Paths {
         panel,
@@ -483,12 +504,25 @@ fn publish_one(
         champion = Candidate::Naive;
         median = paths.of(champion);
     }
+    // Without a proven winner the line still follows the models, held back towards the last price; the series stays
+    // marked as a fallback, so nothing downstream counts this change as a proven one.
+    let mut proven = !champion.is_baseline();
+    if champion.is_baseline()
+        && let Some(path) = paths.of(Candidate::Gabungan)
+    {
+        champion = Candidate::Gabungan;
+        median = Some(path);
+    }
     let median = median?;
     let sigma = sigma_for(champion);
-    let mut path = match (champion == Candidate::Gbdt)
-        .then(|| paths.gbdt_widths(&sigma))
-        .flatten()
-    {
+    // A held price has no model error of its own: its interval is what prices really did over the past year.
+    let held = || band_widths(&change_band(panel, std::iter::once(s), o), &evidence.band);
+    let widths = match champion {
+        Candidate::Gbdt => paths.gbdt_widths(&sigma),
+        Candidate::Naive | Candidate::Gabungan => held(),
+        _ => None,
+    };
+    let mut path = match widths {
         Some((below, above)) => quantile_path(f.cutoff, &median, &below, &above),
         None => symmetric_path(f.cutoff, &median, &sigma),
     };
@@ -506,7 +540,11 @@ fn publish_one(
             ));
             champion = Candidate::Naive;
             fallback = true;
-            path = symmetric_path(f.cutoff, &[last_log; 30], &sigma_for(Candidate::Naive));
+            proven = false;
+            path = match held() {
+                Some((below, above)) => quantile_path(f.cutoff, &[last_log; 30], &below, &above),
+                None => symmetric_path(f.cutoff, &[last_log; 30], &sigma_for(Candidate::Naive)),
+            };
             if let Err(again) = validate_path(&mut path, last_price) {
                 tracing::warn!(komoditas = %f.series.commodity_code, kab = %f.series.regency_code, alasan = %again.pesan(), "seri tidak diterbitkan");
                 return None;
@@ -626,9 +664,13 @@ fn publish_one(
         "proyeksi pemenang gagal validasi; dipakai persistensi".to_string()
     } else if champion.is_baseline() {
         format!(
-            "tidak ada penantang yang konsisten ≥5% lebih akurat dari baseline; dipakai {}",
+            "tidak ada penantang yang konsisten ≥5% lebih akurat dari harga terakhir; dipakai {}",
             family.label().to_lowercase()
         )
+    } else if !proven {
+        "belum ada model yang konsisten ≥5% lebih akurat dari harga terakhir; garis mengikuti separuh rata-rata \
+         perubahan menurut GBDT, ridge + Holt-Winters, dan spasial"
+            .to_string()
     } else {
         format!(
             "pemenang uji mundur walk-forward: {} ({:.1}% dari galat baseline)",
@@ -656,7 +698,7 @@ fn publish_one(
         latest_date: f.cutoff,
         unit: f.series.unit.clone(),
         model_name: family,
-        is_fallback: fallback || champion.is_baseline(),
+        is_fallback: !proven,
         reason,
         metrics,
         quantiles,
@@ -767,7 +809,7 @@ mod tests {
             assert!(d.path.iter().all(|q| q.p10 <= q.p50 && q.p50 <= q.p90));
             assert_eq!(d.sumber_harga, "FUSI");
             let m = &d.model_terpilih;
-            assert_eq!(m["kandidat"].as_array().map(Vec::len), Some(7));
+            assert_eq!(m["kandidat"].as_array().map(Vec::len), Some(8));
             assert!(
                 m["kandidat"]
                     .as_array()

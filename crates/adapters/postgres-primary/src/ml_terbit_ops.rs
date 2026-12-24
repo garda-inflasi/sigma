@@ -6,10 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use kernel::KernelError;
 use prediksi::kesegaran::{
-    Asal, FALLBACK_BASELINE, KonteksProyeksi, Peringatan, RingkasModel, SERI_SUMBER_HARI, TitikCrawler,
+    Asal, FALLBACK_BASELINE, HARGA_TERAKHIR, KonteksProyeksi, MODEL_GABUNGAN, Peringatan, RingkasModel, SERI_SUMBER_HARI, TitikCrawler,
     TitikLapangan, kartu_dari_json, model_terpilih_bawaan, model_terpilih_dari_json, peringatan_dari_json,
     seri_dari_baris, seri_dari_json,
 };
@@ -107,6 +107,64 @@ pub struct ForecastTerbit {
     pub peringatan: Value,
 }
 
+/// How far one commodity's published price moved in one regency over the last `jendela_hari` days.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct PerubahanHarga {
+    pub kabupaten_kode: String,
+    pub komoditas_kode: String,
+    pub komoditas_nama: String,
+    pub jendela_hari: i32,
+    /// Day of the older price.
+    pub sejak: NaiveDate,
+    pub perubahan_pct: f64,
+}
+
+/// Windows of [`PerubahanHarga`], in days.
+pub const JENDELA_PERUBAHAN: [i32; 3] = [7, 14, 30];
+
+/// Model published when none beat the last price (`ModelFamily::Gabungan`).
+const MODEL_CADANGAN: &str = "gabungan_model";
+
+/// Official BPS inflation of one region in its newest published month.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InflasiBps {
+    pub periode: NaiveDate,
+    pub mtm: f64,
+    pub yoy: Option<f64>,
+    pub ytd: Option<f64>,
+}
+
+/// Newest month per region from rows `(region, key, month, value)`. BPS publishes the month-on-month rate and the
+/// index first; until the yearly rates follow they are computed from the index, as BPS does.
+fn inflasi_terbaru(rows: &[(String, String, NaiveDate, f64)]) -> BTreeMap<String, InflasiBps> {
+    let mut per: BTreeMap<(&str, &str), BTreeMap<NaiveDate, f64>> = BTreeMap::new();
+    for (wilayah, kunci, periode, nilai) in rows {
+        per.entry((wilayah.as_str(), kunci.as_str())).or_default().insert(*periode, *nilai);
+    }
+    let ambil = |w: &str, kunci: &str, t: NaiveDate| per.get(&(w, kunci)).and_then(|m| m.get(&t)).copied();
+    let laju = |w: &str, t: NaiveDate, dasar: Option<NaiveDate>| {
+        let (kini, lalu) = (ambil(w, "ihk", t)?, ambil(w, "ihk", dasar?)?);
+        (lalu > 0.0).then(|| round_2((kini / lalu - 1.0) * 100.0))
+    };
+    per.iter()
+        .filter(|((_, kunci), _)| *kunci == "inflasi_mtm")
+        .filter_map(|((w, _), bulan)| {
+            let (&periode, &mtm) = bulan.last_key_value()?;
+            let (setahun, desember) = (
+                NaiveDate::from_ymd_opt(periode.year() - 1, periode.month(), 1),
+                NaiveDate::from_ymd_opt(periode.year() - 1, 12, 1),
+            );
+            let isi = InflasiBps {
+                periode,
+                mtm,
+                yoy: ambil(w, "inflasi_yoy", periode).or_else(|| laju(w, periode, setahun)),
+                ytd: ambil(w, "inflasi_ytd", periode).or_else(|| laju(w, periode, desember)),
+            };
+            Some(((*w).to_string(), isi))
+        })
+        .collect()
+}
+
 /// Name of the published model as shown to users.
 pub fn label_model(nama: &str) -> &str {
     match nama {
@@ -119,6 +177,7 @@ pub fn label_model(nama: &str) -> &str {
         "ridge_quantile" => "Ridge kuantil",
         "ridge_ets_ensemble" => "Ensembel ridge + Holt-Winters",
         "spatial_sar" => "Spasial SAR (atensi graf)",
+        MODEL_CADANGAN => "Gabungan model (tren, hari besar, cuaca, tetangga)",
         lain => lain,
     }
 }
@@ -178,15 +237,42 @@ impl ForecastTerbit {
         })
     }
 
+    /// What a series without a proven model shows instead, and how far off it was.
+    fn catatan_cadangan(&self) -> Peringatan {
+        let persen = |m: f64| format!("{m:.1}%").replace('.', ",");
+        if self.model_nama == MODEL_CADANGAN {
+            let meleset = match (self.mape, self.mape_baseline) {
+                (Some(m), Some(b)) => {
+                    format!(" Pada uji data lalu rata-rata meleset {}, harga terakhir saja {}.", persen(m), persen(b))
+                }
+                (Some(m), None) => format!(" Pada uji data lalu rata-rata meleset {}.", persen(m)),
+                _ => String::new(),
+            };
+            return Peringatan::baru(
+                MODEL_GABUNGAN,
+                format!(
+                    "Garis mengikuti gabungan model tren harga, hari besar, cuaca, dan daerah tetangga.{meleset} Arahnya \
+                     belum terbukti; pakai rentang bawah dan atas untuk keputusan."
+                ),
+            );
+        }
+        let meleset = self.mape.map_or(String::new(), |m| format!(" Rata-rata meleset {};", persen(m)));
+        Peringatan::baru(
+            HARGA_TERAKHIR,
+            format!(
+                "Prediksi memakai harga terakhir, karena pada uji data lalu belum ada model yang konsisten lebih \
+                 tepat.{meleset} lihat rentang bawah dan atasnya untuk kemungkinan naik atau turun."
+            )
+            .replace("tepat. lihat", "tepat. Lihat"),
+        )
+    }
+
     /// Context of the series before `lengkapi`: cutoff, model, observed prices, cards and the worker's notes.
     pub fn konteks(&self, siklus: &SiklusMl) -> KonteksProyeksi {
         let (seri_crawler, seri_lapangan) = seri_dari_json(&self.seri_sumber);
         let mut peringatan = peringatan_dari_json(&self.peringatan);
         if self.is_fallback && !peringatan.iter().any(|p| p.kode == FALLBACK_BASELINE) {
-            peringatan.push(Peringatan::baru(
-                FALLBACK_BASELINE,
-                "Model cadangan dipakai: harga terakhir dipertahankan karena belum ada model yang lebih akurat.",
-            ));
+            peringatan.push(self.catatan_cadangan());
         }
         KonteksProyeksi {
             cutoff_data: self.cutoff(),
@@ -407,6 +493,58 @@ impl PgMlTerbitOps {
                 Ok(f)
             })
             .collect()
+    }
+
+    /// Newest official inflation per Aceh region (province and CPI cities) before the month of `cutoff`.
+    pub async fn inflasi_bps(&self, cutoff: NaiveDate) -> Result<BTreeMap<String, InflasiBps>, KernelError> {
+        let rows: Vec<(String, String, NaiveDate, f64)> = sqlx::query_as(
+            "SELECT wilayah_kode::text, kunci::text, periode, nilai FROM indikator_makro
+              WHERE sumber = 'BPS' AND dataset = 'bps_inflasi' AND wilayah_kode LIKE '11%'
+                AND kunci IN ('ihk', 'inflasi_mtm', 'inflasi_yoy', 'inflasi_ytd')
+                AND periode < date_trunc('month', $1::date) AND periode >= $1::date - 800",
+        )
+        .bind(cutoff)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("inflasi_bps", e))?;
+        Ok(inflasi_terbaru(&rows))
+    }
+
+    /// Published price changes up to `cutoff` per regency and commodity. Both prices come from the same source, because
+    /// SP2KP and PIHPS sit at different levels; PIHPS wins when both have the pair. A price older than a week before
+    /// `cutoff`, or before the start of the window, does not count.
+    pub async fn perubahan_harga(&self, cutoff: NaiveDate) -> Result<Vec<PerubahanHarga>, KernelError> {
+        sqlx::query_as(
+            "WITH h AS (
+                 SELECT h.kabupaten_kode, h.komoditas_kode, h.sumber_id, h.tanggal, AVG(h.harga)::float8 AS harga
+                   FROM harga_eksternal h
+                   JOIN sumber_data s ON s.id = h.sumber_id AND s.kode IN ('SRC-BI', 'SRC-SP2KP')
+                  WHERE h.tipe = 'KONSUMEN' AND h.harga > 0 AND h.tanggal BETWEEN $1::date - 44 AND $1::date
+                  GROUP BY 1, 2, 3, 4),
+             akhir AS (
+                 SELECT DISTINCT ON (kabupaten_kode, komoditas_kode, sumber_id) *
+                   FROM h WHERE tanggal >= $1::date - 7
+                  ORDER BY kabupaten_kode, komoditas_kode, sumber_id, tanggal DESC)
+             SELECT DISTINCT ON (a.kabupaten_kode, a.komoditas_kode, j.hari)
+                    a.kabupaten_kode, a.komoditas_kode, k.nama AS komoditas_nama, j.hari AS jendela_hari,
+                    l.tanggal AS sejak, ROUND(((a.harga / l.harga - 1) * 100)::numeric, 1)::float8 AS perubahan_pct
+               FROM akhir a
+               JOIN komoditas k ON k.kode = a.komoditas_kode
+               JOIN sumber_data s ON s.id = a.sumber_id
+              CROSS JOIN UNNEST($2::int[]) AS j(hari)
+              CROSS JOIN LATERAL (
+                    SELECT h.tanggal, h.harga FROM h
+                     WHERE h.kabupaten_kode = a.kabupaten_kode AND h.komoditas_kode = a.komoditas_kode
+                       AND h.sumber_id = a.sumber_id
+                       AND h.tanggal BETWEEN a.tanggal - j.hari - 7 AND a.tanggal - j.hari
+                     ORDER BY h.tanggal DESC LIMIT 1) l
+              ORDER BY a.kabupaten_kode, a.komoditas_kode, j.hari, s.kode",
+        )
+        .bind(cutoff)
+        .bind(&JENDELA_PERUBAHAN[..])
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("perubahan_harga", e))
     }
 
     /// Factors behind one forecast, in percentage points of the price at the 30-day horizon.
@@ -777,9 +915,15 @@ mod tests {
         );
         assert_eq!(m["kandidat"][1]["family"], "naive");
         assert!(k.seri_crawler.is_empty() && k.kartu_kendala.is_empty() && k.peringatan.is_empty());
-        assert!(
-            forecast("naive", None).konteks(&siklus()).peringatan.iter().any(|p| p.kode == FALLBACK_BASELINE)
-        );
+        // Holding the last price is a choice, not a failure; a model that failed keeps its own warning.
+        let pesan = |m: Option<f64>| forecast("naive", m).konteks(&siklus()).peringatan;
+        assert_eq!((pesan(None).len(), pesan(None)[0].kode.as_str()), (1, HARGA_TERAKHIR));
+        assert!(pesan(None)[0].pesan.contains("tepat. Lihat rentang"));
+        assert!(pesan(Some(5.36))[0].pesan.contains("Rata-rata meleset 5,4%; lihat rentang"));
+        let mut gagal = forecast("naive", Some(5.0));
+        gagal.peringatan = json!([{ "kode": FALLBACK_BASELINE, "pesan": "SARIMAX ditolak" }]);
+        let gagal = gagal.konteks(&siklus()).peringatan;
+        assert_eq!((gagal.len(), gagal[0].kode.as_str()), (1, FALLBACK_BASELINE));
 
         let mut baru = forecast("holt_winters", Some(4.0));
         baru.cutoff_data = NaiveDate::from_ymd_opt(2026, 12, 21);
@@ -800,6 +944,33 @@ mod tests {
         );
         let b = baru.bahan(&siklus(), 14, vec![]).unwrap();
         assert_eq!(b.cutoff(), NaiveDate::from_ymd_opt(2026, 12, 21));
+    }
+
+    #[test]
+    fn a_blended_line_says_how_far_off_it_was() {
+        let mut f = forecast("gabungan_model", Some(9.92));
+        (f.is_fallback, f.mape_baseline) = (true, Some(9.8));
+        let p = f.konteks(&siklus()).peringatan;
+        assert_eq!((p.len(), p[0].kode.as_str()), (1, MODEL_GABUNGAN));
+        assert!(p[0].pesan.contains("meleset 9,9%, harga terakhir saja 9,8%"), "{}", p[0].pesan);
+        assert!(!f.is_baseline() && f.catatan_baseline().is_none());
+    }
+
+    #[test]
+    fn yearly_inflation_bps_has_not_published_comes_from_the_index() {
+        let t = |y, m| NaiveDate::from_ymd_opt(y, m, 1).unwrap();
+        let r = |k: &str, p: NaiveDate, v: f64| ("11".to_string(), k.to_string(), p, v);
+        let rows = [
+            r("ihk", t(2025, 11), 100.0),
+            r("ihk", t(2025, 12), 104.0),
+            r("ihk", t(2026, 11), 105.5),
+            r("inflasi_mtm", t(2026, 10), 0.13),
+            r("inflasi_mtm", t(2026, 11), -0.2),
+            r("inflasi_yoy", t(2026, 10), 5.05),
+        ];
+        let isi = &inflasi_terbaru(&rows)["11"];
+        assert_eq!((isi.periode, isi.mtm, isi.yoy, isi.ytd), (t(2026, 11), -0.2, Some(5.5), Some(1.44)));
+        assert!(inflasi_terbaru(&rows[..3]).is_empty());
     }
 
     #[test]

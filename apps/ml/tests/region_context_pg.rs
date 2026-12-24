@@ -25,7 +25,7 @@ async fn region_context_reads_every_source_without_warnings_pg() {
     .execute(&pool)
     .await
     .unwrap();
-    let today = chrono::Utc::now().date_naive();
+    let today = (chrono::Utc::now() + chrono::TimeDelta::hours(7)).date_naive();
     // One official and one seed balance of the same series: only the official one may reach a cycle.
     let kom: String = sqlx::query_scalar("SELECT kode FROM komoditas ORDER BY kode LIMIT 1")
         .fetch_one(&pool)

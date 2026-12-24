@@ -16,10 +16,10 @@ import type {
   WilayahPemerataan,
 } from "@/lib/data/types";
 import { komoditasByKode } from "@/lib/data/reference";
-import type { PrediksiWilayahMl } from "@/lib/api/ml";
+import type { PerubahanHargaWilayah } from "@/lib/api/ml";
 import type { Tone } from "@/lib/design/tokens";
 import {
-  META_PREDIKSI,
+  META_HARGA,
   type MarkerWilayah,
   type StatusWilayah,
 } from "./aceh";
@@ -157,31 +157,31 @@ export function warnaSkala(
   return warna;
 }
 
-export type ModeWarna = "prediksi" | "inflasi" | "risiko";
+export type ModeWarna = "harga" | "inflasi" | "risiko";
 
-/** Prediksi model per kode kab/kota untuk satu horizon. */
-export type PrediksiDaerah = ReadonlyMap<string, PrediksiWilayahMl>;
+/** Perubahan harga terbit per kode kab/kota untuk satu jendela hari. */
+export type PerubahanDaerah = ReadonlyMap<string, PerubahanHargaWilayah>;
 
 export const warnaDaerah = (
   d: DaerahEksekutif,
   mode: ModeWarna,
-  prediksi?: PrediksiDaerah,
+  perubahan?: PerubahanDaerah,
 ) =>
-  mode === "prediksi"
-    ? META_PREDIKSI[prediksi?.get(d.kode)?.status ?? "tanpa_data"].warna
+  mode === "harga"
+    ? META_HARGA[perubahan?.get(d.kode)?.status ?? "tanpa_data"].warna
     : mode === "inflasi"
       ? warnaSkala(SKALA_INFLASI, d.inflasiMtmPct)
       : warnaSkala(SKALA_RISIKO, d.skorRisiko);
 
 /** Legenda untuk satu cara mewarnai. */
 export const skalaMode = (mode: ModeWarna) =>
-  mode === "prediksi"
-    ? STATUS_PREDIKSI.map((s) => META_PREDIKSI[s])
+  mode === "harga"
+    ? STATUS_HARGA.map((s) => META_HARGA[s])
     : mode === "inflasi"
       ? SKALA_INFLASI
       : SKALA_RISIKO;
 
-const STATUS_PREDIKSI: StatusWilayah[] = [
+const STATUS_HARGA: StatusWilayah[] = [
   "surplus",
   "normal",
   "waspada",
@@ -243,31 +243,31 @@ export const teksNeraca = (
     ? "neraca belum ada"
     : formatTonNeraca(d.surplusDefisitTon);
 
-/** Perubahan harga terbesar yang diprediksi, mis. "+23,1% cabai merah keriting". */
-function teksPrediksi(p: PrediksiWilayahMl | undefined): string {
-  if (!p) return "belum ada prediksi";
+/** Perubahan harga terbit, mis. "+23,1% cabai merah keriting". */
+function teksPerubahan(p: PerubahanHargaWilayah | undefined): string {
+  if (!p) return "belum ada";
   return p.komoditas
     ? `${formatPersenBertanda(p.perubahanPct, 1)} ${p.komoditas.toLowerCase()}`
-    : "harga diperkirakan tetap";
+    : "tetap";
 }
 
-export const labelDaerah = (d: DaerahEksekutif, prediksi?: PrediksiDaerah) =>
-  `${d.nama}: ${prediksi ? `prediksi ${teksPrediksi(prediksi.get(d.kode))}, ` : ""}inflasi m-t-m ${formatPersenBertanda(d.inflasiMtmPct)}, ${teksNeraca(d)}, skor risiko ${d.skorRisiko}`;
+export const labelDaerah = (d: DaerahEksekutif, perubahan?: PerubahanDaerah) =>
+  `${d.nama}: ${perubahan ? `perubahan harga ${teksPerubahan(perubahan.get(d.kode))}, ` : ""}inflasi m-t-m ${formatPersenBertanda(d.inflasiMtmPct)}, ${teksNeraca(d)}, skor risiko ${d.skorRisiko}`;
 
 /** Penanda peta Daerah: warna mengikuti mode, cincin dari status neraca, denyut dari tekanan tinggi. */
 export function markerDaerah(
   daerah: DaerahEksekutif[],
   mode: ModeWarna,
-  prediksi?: PrediksiDaerah,
+  perubahan?: PerubahanDaerah,
 ): MarkerWilayah[] {
   const maksTon = Math.max(1, ...daerah.map((d) => Math.abs(d.surplusDefisitTon)));
   return daerah.map((d) => {
-    const p = prediksi?.get(d.kode);
+    const p = perubahan?.get(d.kode);
     const status: StatusWilayah =
-      mode === "prediksi" ? (p?.status ?? "tanpa_data") : "normal";
-    const warna = warnaDaerah(d, mode, prediksi);
+      mode === "harga" ? (p?.status ?? "tanpa_data") : "normal";
+    const warna = warnaDaerah(d, mode, perubahan);
     const nilai =
-      mode === "prediksi"
+      mode === "harga"
         ? formatPersenBertanda(p?.perubahanPct, 1)
         : mode === "inflasi"
           ? formatPersenBertanda(d.inflasiMtmPct)
@@ -279,7 +279,7 @@ export function markerDaerah(
       lng: d.lng,
       delta: p?.perubahanPct ?? 0,
       komoditas:
-        mode === "prediksi"
+        mode === "harga"
           ? (p?.komoditas ?? "")
           : d.komoditasPemicu.join(", "),
       status,
@@ -290,7 +290,7 @@ export function markerDaerah(
           skalaMode(mode).find((s) => s.warna === warna)?.label ??
           "Belum ada data",
         nilai,
-        aria: labelDaerah(d, prediksi),
+        aria: labelDaerah(d, perubahan),
         denyut: tekananTinggi(d),
         cincin:
           d.statusNeraca === "SURPLUS" || d.statusNeraca === "DEFISIT"

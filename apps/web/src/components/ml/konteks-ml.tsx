@@ -43,7 +43,7 @@ export function konteksInflasi(l: LampiranMl | undefined): string | null {
     .filter((w) => w.aktual.yoy !== null)
     .sort((a, c) => (c.aktual.yoy ?? 0) - (a.aktual.yoy ?? 0))[0];
   const aktual = tertinggi
-    ? `Perubahan indeks aktual y-o-y tertinggi: ${namaWilayahMl(tertinggi.wilayahKode)} ${formatPersen(tertinggi.aktual.yoy ?? 0, { signed: true, digits: 2 })}.`
+    ? `${tertinggi.bukanInflasiResmi ? "Perubahan indeks aktual y-o-y" : "Inflasi tahunan BPS"} tertinggi: ${namaWilayahMl(tertinggi.wilayahKode)} ${formatPersen(tertinggi.aktual.yoy ?? 0, { signed: true, digits: 2 })}.`
     : null;
   const m = keadaanBlok(l, l?.makro);
   const makro =

@@ -7885,6 +7885,87 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v1/ml/riwayat:
+    get:
+      summary: Riwayat pelatihan ML dan crawl
+      description: |
+        Memerlukan izin `sumber.lihat`. Satu baris per pelatihan (`ml_training_runs`, termasuk yang gagal, dilewati,
+        atau diulang di jam yang sama) dan per dataset yang di-crawl (`crawl_runs`), terbaru dahulu menurut waktu
+        selesai. Crawl tanpa data baru berstatus `DILEWATI`.
+      operationId: listMlRiwayat
+      tags:
+        - Pipeline ML
+      security:
+        - BearerAuth: []
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: jenis, in: query, schema: {type: string, enum: [LATIH, CRAWL]}}
+        - name: status
+          in: query
+          description: Dipisah koma dari BERHASIL, SEBAGIAN, DILEWATI, GAGAL, BERJALAN.
+          schema: {type: string}
+        - name: pemicu
+          in: query
+          description: Dipisah koma dari JADWAL, CRAWLER, MANUAL, BACKFILL, TIDAK_TERCATAT.
+          schema: {type: string}
+        - {name: sumber, in: query, schema: {type: string, example: SP2KP}}
+        - {name: dari, in: query, description: Tanggal WIB, schema: {type: string, format: date}}
+        - {name: sampai, in: query, description: Tanggal WIB (inklusif), schema: {type: string, format: date}}
+        - {name: cari, in: query, description: "Sumber, dataset, cycle_id, atau pesan", schema: {type: string}}
+      responses:
+        "200":
+          description: Satu halaman riwayat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: OK}
+                  data:
+                    type: object
+                    properties:
+                      total: {type: integer}
+                      page: {type: integer}
+                      limit: {type: integer}
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            jenis: {type: string, enum: [LATIH, CRAWL]}
+                            id: {type: string}
+                            mulai: {type: string, format: date-time}
+                            selesai: {type: string, format: date-time, nullable: true}
+                            durasi_ms: {type: integer, nullable: true, description: "CRAWL: sejak crawl semua dataset dimulai"}
+                            status: {type: string}
+                            pemicu: {type: string}
+                            sumber: {type: string, nullable: true}
+                            dataset: {type: string, nullable: true}
+                            cycle_id: {type: string, nullable: true}
+                            data_sampai: {type: string, format: date, nullable: true, description: Tanggal harga atau data terbaru yang dipakai}
+                            jumlah: {type: integer, description: Deret terbit (LATIH) atau baris baru (CRAWL)}
+                            pesan: {type: string}
+                            ringkasan: {type: object}
+        "400":
+          description: Filter tidak dikenal atau tanggal salah
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Tanpa token atau token tidak sah
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tanpa izin `sumber.lihat`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/ml/cycles/{cycle_id}:
     get:
       summary: Detail satu siklus training
@@ -15135,6 +15216,18 @@ components:
               komoditas_kode: {type: string}
               nama: {type: string}
               andil: {type: number, nullable: true}
+        tekanan_harga:
+          type: object
+          nullable: true
+          description: >-
+            Perubahan indeks harga pangan dari harga terbit (SP2KP atau PIHPS) sampai cutoff siklus, ditimbang bobot IHK
+            asumsi. Bukan prediksi dan bukan inflasi resmi. `penyumbang` berisi andil tiap komoditas (poin).
+          properties:
+            perubahan_pct: {type: number}
+            jendela_hari: {type: integer}
+            sejak: {type: string, format: date, nullable: true}
+            jumlah_komoditas: {type: integer}
+            status: {type: string, enum: [defisit, waspada, normal, surplus]}
         kalibrasi:
           type: object
           properties:
@@ -15346,20 +15439,21 @@ components:
                   komoditas_forecast:
                     type: array
                     items: {type: string}
-                  prediksi:
+                  perubahan:
                     type: array
-                    description: Perubahan harga terbesar yang diprediksi, satu baris per horizon.
+                    description: >-
+                      Perubahan harga terbit (SP2KP atau PIHPS, sumber yang sama) sampai cutoff siklus, satu baris per
+                      jendela 7, 14, dan 30 hari. Memuat kenaikan terbesar di atas 5%, atau perubahan terbesar bila tidak ada.
                     items:
                       type: object
                       properties:
-                        horizon: {type: integer}
-                        tanggal: {type: string, format: date}
+                        jendela_hari: {type: integer}
+                        sejak: {type: string, format: date, description: Tanggal harga pembanding}
                         perubahan_pct: {type: number}
                         status: {type: string, enum: [defisit, waspada, normal, surplus]}
                         komoditas_kode: {type: string, nullable: true}
                         komoditas_nama: {type: string, nullable: true}
                         jumlah_komoditas: {type: integer}
-                        dari_model: {type: integer, description: Deret yang tidak sekadar mempertahankan harga terakhir}
                   inflasi:
                     type: object
                     nullable: true

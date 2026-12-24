@@ -148,34 +148,34 @@ export const META_STATUS: MetaStatus = {
 };
 
 /**
- * Lapisan prediksi model: kelas dan warna sama, tetapi labelnya hanya bicara harga. Prediksi harga tidak
- * membuktikan pasokan berlebih atau kurang.
+ * Lapisan perubahan harga terbit: kelas dan warna sama, tetapi labelnya hanya bicara harga. Harga yang bergerak
+ * tidak membuktikan pasokan berlebih atau kurang.
  */
-export const META_PREDIKSI: MetaStatus = {
+export const META_HARGA: MetaStatus = {
   defisit: {
     ...META_STATUS.defisit,
     label: "Naik tajam",
-    arti: "Ada komoditas yang diprediksi naik lebih dari 10%.",
+    arti: "Ada komoditas yang harganya naik lebih dari 10%.",
   },
   waspada: {
     ...META_STATUS.waspada,
     label: "Naik",
-    arti: "Ada komoditas yang diprediksi naik lebih dari 5%.",
+    arti: "Ada komoditas yang harganya naik lebih dari 5%.",
   },
   normal: {
     ...META_STATUS.normal,
     label: "Stabil",
-    arti: "Perubahan terbesar yang diprediksi antara −6% dan +5%.",
+    arti: "Perubahan harga terbesar antara −6% dan +5%.",
   },
   surplus: {
     ...META_STATUS.surplus,
     label: "Turun",
-    arti: "Ada komoditas yang diprediksi turun lebih dari 6%.",
+    arti: "Ada komoditas yang turun lebih dari 6%, dan tidak ada yang naik lebih dari 5%.",
   },
   tanpa_data: {
     ...META_STATUS.tanpa_data,
-    label: "Belum ada prediksi",
-    arti: "Model belum menerbitkan prediksi untuk wilayah ini.",
+    label: "Belum ada harga",
+    arti: "Belum ada harga terbit untuk dibandingkan di wilayah ini.",
   },
 };
 

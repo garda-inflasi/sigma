@@ -24,7 +24,7 @@ const kartu = async (nama: string) =>
 describe("TabMakro: indikator makro BPS per kelompok", () => {
   it("kelompok urut kontrak, kartu dengan nilai, periode, perubahan POIN vs PERSEN, pembanding, jadwal", async () => {
     api = pasangFetchPalsu({ [`GET ${MAKRO}`]: amplop(mockMakroEksekutif()) });
-    renderHalaman(<TabMakro />, { url: "/eksekutif?tab=makro" });
+    renderHalaman(<TabMakro />, { url: "/eksekutif/makro" });
 
     await screen.findByRole("heading", { name: "Inflasi & harga", level: 2 });
     assert.deepEqual(
@@ -69,7 +69,7 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
   it("catatan kaki agregat dan peringkat kab/kota yang bisa dibuka", async () => {
     api = pasangFetchPalsu({ [`GET ${MAKRO}`]: amplop(mockMakroEksekutif()) });
     const { user } = renderHalaman(<TabMakro />, {
-      url: "/eksekutif?tab=makro",
+      url: "/eksekutif/makro",
     });
 
     const pdrb = await kartu("PDRB atas dasar harga berlaku");
@@ -119,7 +119,7 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
 
   it("tautan detail ke katalog hanya untuk pemegang sumber.lihat", async () => {
     api = pasangFetchPalsu({ [`GET ${MAKRO}`]: amplop(mockMakroEksekutif()) });
-    renderHalaman(<TabMakro />, { url: "/eksekutif?tab=makro" });
+    renderHalaman(<TabMakro />, { url: "/eksekutif/makro" });
     const ntp = await kartu("Nilai Tukar Petani (NTP, 2018=100)");
     assert.equal(
       ntp
@@ -127,18 +127,18 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
           name: "Detail Nilai Tukar Petani (NTP, 2018=100)",
         })
         .getAttribute("href"),
-      "/data/indikator?id=BPS%3Antp",
+      "/data/indikator/BPS:ntp",
     );
     assert.equal(
       hrefIndikator("BPS:pdrb_adhb"),
-      "/data/indikator?id=BPS%3Apdrb_adhb",
+      "/data/indikator/BPS:pdrb_adhb",
     );
   });
 
   it("peran tanpa sumber.lihat: kartu tanpa tautan katalog", async () => {
     api = pasangFetchPalsu({ [`GET ${MAKRO}`]: amplop(mockMakroEksekutif()) });
     renderHalaman(<TabMakro />, {
-      url: "/eksekutif?tab=makro",
+      url: "/eksekutif/makro",
       sesi: penggunaSesi({ role: "MANAJER_KEBIJAKAN" }),
     });
     await kartu("Nilai Tukar Petani (NTP, 2018=100)");
@@ -153,13 +153,13 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
         catatan: [],
       }),
     });
-    renderHalaman(<TabMakro />, { url: "/eksekutif?tab=makro" });
+    renderHalaman(<TabMakro />, { url: "/eksekutif/makro" });
     assert.ok(await screen.findByText("Belum ada indikator makro BPS"));
     assert.equal(
       screen
         .getByRole("link", { name: "Buka jadwal & validitas data" })
         .getAttribute("href"),
-      "/data/indikator?tab=jadwal",
+      "/data/indikator/jadwal",
     );
   });
 
@@ -172,7 +172,7 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
           : amplop(mockMakroEksekutif()),
     });
     const { user } = renderHalaman(<TabMakro />, {
-      url: "/eksekutif?tab=makro",
+      url: "/eksekutif/makro",
     });
     const alert = await screen.findByRole("alert");
     assert.match(alert.textContent ?? "", /Indikator makro gagal dimuat/);
@@ -190,7 +190,7 @@ describe("TabMakro: indikator makro BPS per kelompok", () => {
 describe("ExecutiveDashboard: tab Makro", () => {
   it("tab Makro sesudah Neraca & fiskal, memuat /makro dengan header lingkungan data", async () => {
     api = pasangFetchPalsu({ [`GET ${MAKRO}`]: amplop(mockMakroEksekutif()) });
-    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=makro" });
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif/makro" });
 
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
     assert.equal(tabs.at(-1), "Makro");

@@ -10,7 +10,7 @@ import {
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useSegmenHalaman } from "@/lib/hooks/use-tab-halaman";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -286,10 +286,51 @@ function GeneratorBrief({
   );
 }
 
+/** Isi satu brief dari tautan `/policy-brief/<id>` (mis. "Telaah draf" di dashboard eksekutif). */
+function DetailBrief({
+  id,
+  onClose,
+}: {
+  id: string | undefined;
+  onClose: () => void;
+}) {
+  const { data, isLoading, error } = useBriefDetail(id);
+  return (
+    <Dialog open={!!id} onOpenChange={(buka) => !buka && onClose()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {data ? `Policy brief ${data.periode}` : "Policy brief"}
+          </DialogTitle>
+          <DialogDescription>
+            Telaah isinya, lalu ajukan atau setujui dari daftar brief.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {data ? (
+            <PratinjauBrief brief={data} />
+          ) : isLoading ? (
+            <Shimmer className="h-40 w-full" />
+          ) : (
+            <p role="alert" className="text-sm text-defisit-ink">
+              {error instanceof Error
+                ? error.message
+                : "Brief tidak ditemukan."}
+            </p>
+          )}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function BriefPage() {
-  const params = useSearchParams();
+  const [segmen, ubahSegmen] = useSegmenHalaman();
   const bisaSusun = useCan("brief.susun");
-  const [gen, setGen] = useState(false);
+  // `/policy-brief/susun` membuka generator, `/policy-brief/<id>` membuka satu brief.
+  const gen = segmen.aksi === "susun" && bisaSusun;
+  const setGen = (buka: boolean) =>
+    ubahSegmen({ aksi: buka ? "susun" : undefined, id: undefined });
   const [saring, setSaring] = useState<Saring>();
   const { data, isLoading } = useBriefs();
   const mut = useBulkAction<PolicyBrief>({
@@ -301,9 +342,6 @@ export function BriefPage() {
         a === "telaah" ? "TELAAH" : a === "setujui" ? "DISETUJUI" : r.status,
     }),
   });
-  useEffect(() => {
-    if (params.get("susun") && bisaSusun) setGen(true);
-  }, [params, bisaSusun]);
 
   const urut = useMemo(
     () =>
@@ -519,6 +557,10 @@ export function BriefPage() {
         ]}
       />
       <GeneratorBrief open={gen} onOpenChange={setGen} />
+      <DetailBrief
+        id={segmen.id}
+        onClose={() => ubahSegmen({ id: undefined })}
+      />
     </HalamanPas>
   );
 }

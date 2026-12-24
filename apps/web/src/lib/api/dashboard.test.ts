@@ -25,7 +25,7 @@ describe("toKpiOperasional", () => {
       keterangan_delta: "poin dari pekan lalu",
       tren: [80, 87.4],
       tone: "waspada",
-      href: "/data/harga?status=DIAJUKAN",
+      href: "/data/harga/diajukan",
     });
     assert.deepEqual(kpi, {
       id: "validasi",
@@ -36,7 +36,7 @@ describe("toKpiOperasional", () => {
       keteranganDelta: "poin dari pekan lalu",
       tren: [80, 87.4],
       tone: "waspada",
-      href: "/data/harga?status=DIAJUKAN",
+      href: "/data/harga/diajukan",
     });
   });
 });

@@ -405,7 +405,7 @@ export function AksiTindakLanjut({
             toast.success("Kartu intervensi dibuat", {
               description: `${nama} masuk ke tahap EWS terpicu.`,
             });
-            router.push("/intervensi?siklus=tekanan");
+            router.push("/intervensi/tekanan");
           }}
         >
           <ArrowRightLeft /> Teruskan ke intervensi

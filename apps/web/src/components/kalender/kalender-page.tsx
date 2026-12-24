@@ -9,14 +9,14 @@ import {
   Scale,
   ShieldAlert,
 } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { EmptyState } from "@/components/garda/empty-state";
 import { HalamanPas } from "@/components/garda/halaman-pas";
 import { PageHeader } from "@/components/garda/page-header";
 import { ViewTabs } from "@/components/garda/view-tabs";
 import { useCan } from "@/lib/auth/session-context";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { useDaftarKalender } from "@/lib/query/kalender-hooks";
 import { KelengkapanPeringatan } from "./kelengkapan-peringatan";
 import { PeristiwaDetailSheet } from "./peristiwa-detail-sheet";
@@ -29,16 +29,9 @@ import { TabKalender } from "./tab-kalender";
 import { FILTER_ANTREAN, TabPersetujuan } from "./tab-persetujuan";
 import { TabRegulasi } from "./tab-regulasi";
 
-const TAB = [
-  "kalender",
-  "daftar",
-  "bencana",
-  "regulasi",
-  "persetujuan",
-  "dampak",
-] as const;
+const TAB = TAB_HALAMAN["/data/kalender"];
 
-/** Halaman `/data/kalender` (izin `kalender.lihat`). `?tab=` memilih tab, `?id=` membuka detail peristiwa. */
+/** Halaman `/data/kalender` (izin `kalender.lihat`). `/<tab>` memilih tab, `/<id>` membuka detail peristiwa. */
 export function KalenderPage() {
   const boleh = useCan("kalender.lihat");
   if (!boleh)
@@ -56,23 +49,15 @@ export function KalenderPage() {
 }
 
 function Isi() {
-  const params = useSearchParams();
-  const pathname = usePathname();
-  const router = useRouter();
+  const [segmen, ubahSegmen] = useSegmenHalaman();
   const [tab, setTab] = useTabHalaman(TAB, "kalender");
   const [form, setForm] = useState<SasaranPeristiwa | null>(null);
   const [salin, setSalin] = useState<number | null>(null);
   const antrean = useDaftarKalender(FILTER_ANTREAN);
 
   const ubahId = useCallback(
-    (id: string | null) => {
-      const q = new URLSearchParams(params.toString());
-      if (id) q.set("id", id);
-      else q.delete("id");
-      const s = q.toString();
-      router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
-    },
-    [params, pathname, router],
+    (id: string | null) => ubahSegmen({ id: id ?? undefined }),
+    [ubahSegmen],
   );
 
   return (
@@ -131,7 +116,7 @@ function Isi() {
       {tab === "dampak" && <TabDampak />}
 
       <PeristiwaDetailSheet
-        id={params.get("id") || null}
+        id={segmen.id ?? null}
         onClose={() => ubahId(null)}
         onBuka={ubahId}
         onUbah={(p) => setForm({ jenis: "ubah", peristiwa: p })}

@@ -1,7 +1,8 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { ubahQuery } from "@/lib/hooks/use-tab-halaman";
 import { useCallback } from "react";
 import { bacaLampiranMl, cycleIdSah, daftarSiklusMl } from "@/lib/api/ml";
 import { useCan } from "@/lib/auth/session-context";
@@ -32,19 +33,16 @@ export function useSiklusMlTerpilih(): readonly [
   (cycleId?: string) => void,
 ] {
   const params = useSearchParams();
-  const pathname = usePathname();
-  const router = useRouter();
   const aktif = cycleIdSah(params.get("cycle_id"));
   const ubah = useCallback(
     (cycleId?: string) => {
-      const q = new URLSearchParams(params.toString());
       const id = cycleIdSah(cycleId);
-      if (id) q.set("cycle_id", id);
-      else q.delete("cycle_id");
-      const s = q.toString();
-      router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
+      ubahQuery((q) => {
+        if (id) q.set("cycle_id", id);
+        else q.delete("cycle_id");
+      });
     },
-    [params, pathname, router],
+    [],
   );
   return [aktif, ubah] as const;
 }

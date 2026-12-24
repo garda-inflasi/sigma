@@ -106,7 +106,7 @@ komponen `/pengguna` (happy-dom + Testing Library). Row scope dan pemisahan tuga
 
 **Profil terpadu (8 Nov 2026, [20](20-profile.md)):** migrasi `000123`.
 
-- **Halaman.** `/profil` di dalam konsol punya empat tab (Edit Profil, Ganti Kata Sandi, Verifikasi 2 Langkah, Perangkat & Sesi Aktif) dengan deep link `?tab=`, ditautkan dari menu akun topbar.
+- **Halaman.** `/profil` di dalam konsol punya empat tab (Edit Profil, Ganti Kata Sandi, Verifikasi 2 Langkah, Perangkat & Sesi Aktif) dengan deep link `/profil/<tab>`, ditautkan dari menu akun topbar.
 - **API.** `PATCH /v1/auth/me` mengubah nama dan telepon (E.164) dan tercatat di audit sebagai `UPDATE_PROFIL`. Nama baru langsung tampil di topbar.
 - **Rute lama.** `/keamanan` dialihkan ke tab sesi. `/ganti-password` dan `/mfa` tetap menjadi tujuan alur wajib.
 - **Perbaikan sisa 04-D.** Seeder dan query yang rusak sejak migrasi `000122` diperbaiki: seed demo kembali berhasil, dan `go test ./...` hijau penuh.

@@ -123,19 +123,15 @@ describe("KatalogIndikatorPage: tab Indikator", () => {
     assert.equal(api.ke("GET", DAFTAR)[0].query.toString(), "");
   });
 
-  it("klik baris membuka detail lewat ?id= (id di-encode)", async () => {
+  it("klik baris membuka detail lewat path (/data/indikator/<sumber:kunci>)", async () => {
     pasang();
     const { user } = render("/data/indikator");
     await user.click(
       (await screen.findAllByText("Nilai Tukar Petani (NTP, 2018=100)"))[0],
     );
     await waitFor(() =>
-      assert.equal(
-        new URLSearchParams(window.location.search).get("id"),
-        "BPS:ntp",
-      ),
+      assert.equal(window.location.pathname, "/data/indikator/BPS:ntp"),
     );
-    assert.match(window.location.search, /id=BPS%3Antp/);
     assert.ok(
       await screen.findByRole("dialog", {
         name: "Nilai Tukar Petani (NTP, 2018=100)",
@@ -148,7 +144,7 @@ describe("KatalogIndikatorPage: tab Indikator", () => {
 describe("KatalogIndikatorPage: detail indikator", () => {
   it("metadata, tautan tabel sumber, jadwal, grafik, observasi wilayah × periode, dan riwayat tarik", async () => {
     pasang();
-    const { user } = render("/data/indikator?id=BPS%3Antp");
+    const { user } = render("/data/indikator/BPS:ntp");
     const dialog = await screen.findByRole("dialog", {
       name: "Nilai Tukar Petani (NTP, 2018=100)",
     });
@@ -211,7 +207,7 @@ describe("KatalogIndikatorPage: detail indikator", () => {
 
   it("Tarik ulang di detail memicu crawler untuk sumbernya lalu menonaktifkan tombol", async () => {
     pasang();
-    const { user } = render("/data/indikator?id=BPS%3Antp");
+    const { user } = render("/data/indikator/BPS:ntp");
     const dialog = await screen.findByRole("dialog", {
       name: "Nilai Tukar Petani (NTP, 2018=100)",
     });
@@ -239,7 +235,7 @@ describe("KatalogIndikatorPage: detail indikator", () => {
         body: { code: "NOT_FOUND", message: "tidak ada" },
       },
     });
-    render("/data/indikator?id=BPS%3Ahilang");
+    render("/data/indikator/BPS:hilang");
     const dialog = await screen.findByRole("dialog", {
       name: "Detail indikator",
     });
@@ -257,7 +253,7 @@ describe("KatalogIndikatorPage: tab Jadwal & validitas", () => {
         items: [...BARIS_JADWAL_KONTRAK].reverse(),
       }),
     });
-    const { user } = render("/data/indikator?tab=jadwal");
+    const { user } = render("/data/indikator/jadwal");
     await screen.findByText("Harga konsumen SP2KP");
 
     const rows = barisData();
@@ -314,7 +310,7 @@ describe("KatalogIndikatorPage: tab Jadwal & validitas", () => {
 
   it("crawler berjalan: semua tombol tarik ulang nonaktif dan ada keterangan", async () => {
     pasang({ [`GET ${JOBS}`]: amplop(snapshot(true, ["BPS"])) });
-    render("/data/indikator?tab=jadwal");
+    render("/data/indikator/jadwal");
     assert.ok(
       await screen.findByText(/Crawler sedang berjalan \(BPS WebAPI\)/),
     );
@@ -334,7 +330,7 @@ describe("KatalogIndikatorPage: tab Jadwal & validitas", () => {
 
   it("peran tanpa sumber.kelola/model.kelola melihat jadwal tanpa tombol tarik ulang", async () => {
     pasang();
-    render("/data/indikator?tab=jadwal", {
+    render("/data/indikator/jadwal", {
       sesi: penggunaSesi({ role: "STRATEGIS_BI" }),
     });
     await screen.findByText("Harga konsumen SP2KP");
@@ -346,7 +342,7 @@ describe("KatalogIndikatorPage: tab Jadwal & validitas", () => {
 
   it("peran tanpa izin tarik ulang juga tidak mendapat tombol di detail", async () => {
     pasang();
-    render("/data/indikator?id=BPS%3Antp", {
+    render("/data/indikator/BPS:ntp", {
       sesi: penggunaSesi({ role: "STRATEGIS_BI" }),
     });
     const dialog = await screen.findByRole("dialog", {

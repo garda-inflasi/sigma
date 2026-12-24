@@ -1,6 +1,6 @@
 /**
  * Perangkat tes komponen: render dengan Provider yang sama seperti aplikasi (React Query, sesi, router Next),
- * `fetch` palsu berbasis rute, dan URL halaman yang hidup (pushState/replaceState memperbarui `useSearchParams`).
+ * `fetch` palsu berbasis rute, dan URL halaman yang hidup (pushState/replaceState memperbarui `usePathname` dan `useSearchParams`).
  * Tidak ada modul yang dimock: konteks Next diisi langsung, jadi komponen berjalan dengan kode aslinya.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -9,7 +9,7 @@ import { MotionGlobalConfig } from "motion/react";
 import { cleanup, render, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { after, afterEach } from "node:test";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Toaster, toast } from "sonner";
@@ -45,7 +45,7 @@ after(async () => {
 
 /**
  * Meniru integrasi Next dengan History API: `pushState`/`replaceState` mengubah URL dan memberi tahu
- * `useSearchParams`. Dipasang sekali; `setUrl` mengatur ulang URL antartes.
+ * `usePathname`/`useSearchParams`. Dipasang sekali; `setUrl` mengatur ulang URL antartes.
  */
 const pendengarUrl = new Set<() => void>();
 let patched = false;
@@ -94,23 +94,25 @@ export function tangkapUnduhan() {
   };
 }
 
-function useQueryUrl(): string {
+function useUrl(): string {
   return useSyncExternalStore(
     (cb) => {
       pendengarUrl.add(cb);
       return () => pendengarUrl.delete(cb);
     },
-    () => window.location.search,
-    () => "",
+    () => window.location.pathname + window.location.search,
+    () => "/",
   );
 }
 
 function UrlProvider({ children }: { children: ReactNode }) {
-  const search = useQueryUrl();
+  const [pathname, search = ""] = useUrl().split("?");
   return (
-    <SearchParamsContext.Provider value={new URLSearchParams(search)}>
-      {children}
-    </SearchParamsContext.Provider>
+    <PathnameContext.Provider value={pathname}>
+      <SearchParamsContext.Provider value={new URLSearchParams(search)}>
+        {children}
+      </SearchParamsContext.Provider>
+    </PathnameContext.Provider>
   );
 }
 

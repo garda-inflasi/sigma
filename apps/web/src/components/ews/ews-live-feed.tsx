@@ -161,7 +161,7 @@ export function EwsLiveFeed({ limit = 35, className }: { limit?: number; classNa
                             </div>
 
                             <Link
-                              href={`/ews?id=${a.id}`}
+                              href={`/ews/${a.id}`}
                               className="font-display text-sm font-semibold text-foreground hover:text-data-600 dark:hover:text-data-300 transition-colors line-clamp-1"
                             >
                               {a.judul}
@@ -202,7 +202,7 @@ export function EwsLiveFeed({ limit = 35, className }: { limit?: number; classNa
                         </div>
 
                         <Link
-                          href={`/ews?id=${a.id}`}
+                          href={`/ews/${a.id}`}
                           className="inline-flex items-center gap-0.5 text-data-600 hover:text-data-700 hover:underline dark:text-data-400 font-semibold shrink-0"
                         >
                           Detail <ArrowRight className="size-3" />

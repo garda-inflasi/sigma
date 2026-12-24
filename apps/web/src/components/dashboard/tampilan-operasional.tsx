@@ -152,7 +152,7 @@ export function TampilanOperasional({
         actions={
           <>
             {bisaValidasi && (
-              <SpringLink href="/data/harga?status=DIAJUKAN" variant="soft">
+              <SpringLink href="/data/harga/diajukan" variant="soft">
                 <ClipboardCheck /> Antrean validasi
               </SpringLink>
             )}

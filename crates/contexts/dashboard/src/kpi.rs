@@ -74,13 +74,13 @@ struct Definisi {
 
 const KARTU: [Definisi; 4] = [
     Definisi { id: "entri", label: "Entri harga hari ini", href: "/data/harga", keterangan: "dari 7 hari sebelumnya", hitung: Hitung::Jumlah },
-    Definisi { id: "validasi", label: "Tingkat validasi", href: "/data/harga?status=DIAJUKAN", keterangan: "poin dari pekan lalu", hitung: Hitung::RasioSepekan },
+    Definisi { id: "validasi", label: "Tingkat validasi", href: "/data/harga/diajukan", keterangan: "poin dari pekan lalu", hitung: Hitung::RasioSepekan },
     Definisi { id: "waspada", label: "Komoditas di atas ambang", href: "/ews", keterangan: "komoditas sejak kemarin", hitung: Hitung::Jumlah },
     Definisi { id: "cs", label: "Utilisasi cold storage", href: "/cold-storage", keterangan: "poin dari pekan lalu", hitung: Hitung::Rasio },
 ];
 
 /// Published prices are shown on the price tab: the heatmap and the comparison of the sources.
-const HREF_HARGA: &str = "/operasional?tab=harga";
+const HREF_HARGA: &str = "/operasional/harga";
 
 /// First day of facts the cards of this filter need.
 pub fn awal_fakta(s: &Saringan) -> NaiveDate {

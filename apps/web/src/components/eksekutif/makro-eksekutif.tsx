@@ -1,5 +1,6 @@
 "use client";
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import { ChevronDown, Info, ListTree } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
@@ -32,7 +33,7 @@ import { cn } from "@/lib/utils";
 
 /** Tautan detail indikator di katalog (`?id=` di-encode karena id memuat `:`). */
 export const hrefIndikator = (id: string) =>
-  `/data/indikator?id=${encodeURIComponent(id)}`;
+  hrefHalaman("/data/indikator", { id });
 
 const namaWilayahUtama = (kode: string) =>
   kode === "11" ? "Aceh" : (kabupatenByKode[kode]?.nama ?? namaWilayah(kode));
@@ -76,7 +77,7 @@ export function TabMakro() {
         action={
           lihatKatalog ? (
             <Link
-              href="/data/indikator?tab=jadwal"
+              href="/data/indikator/jadwal"
               className="text-[13px] font-medium text-data-700 underline-offset-4 hover:underline dark:text-data-300"
             >
               Buka jadwal & validitas data

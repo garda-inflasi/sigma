@@ -50,7 +50,7 @@ export function useEwsStream() {
       if (peringatanTampil() && a.severity !== "KRITIS" && severityMeta[a.severity].rank >= 2) {
         const siapTindak = dapatDitindaklanjutiEws(a, MODE_MOCK);
         notifyEws(a, {
-          onView: () => router.push(siapTindak ? `/ews?id=${a.id}` : `/ews?severity=${encodeURIComponent(a.severity)}`),
+          onView: () => router.push(siapTindak ? `/ews/${a.id}` : `/ews/${a.severity.toLowerCase()}`),
           onAck: bolehAkui && siapTindak ? () => ackRef.current({ aksi: "akui", ids: [a.id], label: "Alert diakui" }) : undefined,
         });
       }

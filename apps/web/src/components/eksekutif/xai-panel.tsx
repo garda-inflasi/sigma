@@ -134,7 +134,7 @@ export function XaiPanel({ kode, onKodeChange, className }: { kode: string; onKo
           </dl>
           <div className="flex flex-wrap gap-2">
             {bisaKelola && (
-              <SpringButton size="sm" variant="primary" onClick={() => { toast.success("Kartu intervensi dibuat", { description: `${data.nama} masuk ke tahap EWS terpicu.` }); router.push("/intervensi?siklus=tekanan"); }}>
+              <SpringButton size="sm" variant="primary" onClick={() => { toast.success("Kartu intervensi dibuat", { description: `${data.nama} masuk ke tahap EWS terpicu.` }); router.push("/intervensi/tekanan"); }}>
                 <ArrowRightLeft /> Teruskan ke intervensi
               </SpringButton>
             )}

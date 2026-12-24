@@ -14,7 +14,7 @@ import {
   RefreshCw,
   Rocket,
 } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
@@ -62,7 +62,8 @@ import {
   formatTanggal,
 } from "@/lib/format";
 import { GLOSARIUM } from "@/lib/glosarium";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import {
   useAksiModel,
   useEvaluasiPrediksi,
@@ -94,7 +95,8 @@ import {
 const kabupatenSah = (kode: string | null) =>
   kode && KABUPATEN.some((k) => k.kode === kode) ? kode : KABUPATEN_ML_BAWAAN;
 
-const TAB = ["proyeksi", "komoditas", "simulasi", "model"] as const;
+const TAB = TAB_HALAMAN["/prediksi"];
+const KOMODITAS_BAWAAN = "CBM-KRT";
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
 
 /** Naik di atas 5% perlu tindakan, turun di bawah 3% menguntungkan pembeli; tanpa angka tidak dinilai. */
@@ -298,26 +300,21 @@ function SimulasiSkenario({
 }
 
 export function PrediksiPage() {
-  const params = useSearchParams();
+  const [segmen, ubahSegmen] = useSegmenHalaman();
   const router = useRouter();
-  const pathname = usePathname();
   const [tab, setTab] = useTabHalaman(TAB, "proyeksi");
   const mlAktif = useMlAktif();
-  const [kode, setKode] = useState(params.get("komoditas") ?? "CBM-KRT");
-  // Kabupaten/kota berlaku di kedua mode (Staging: /v1/prediksi?kabupaten=, Prod: lampiran ML) dan tersimpan di URL.
-  const [kabupaten, setKabupatenState] = useState(() =>
-    kabupatenSah(params.get("kabupaten")),
+  // Komoditas dan kabupaten ikut path (`/prediksi/simulasi/CBR-RWT/1174`); nilai bawaan tidak ditulis. Kabupaten berlaku
+  // di kedua mode (Staging: /v1/prediksi?kabupaten=, Prod: lampiran ML).
+  const kode = segmen.komoditas ?? KOMODITAS_BAWAAN;
+  const setKode = useCallback(
+    (komoditas: string) => ubahSegmen({ komoditas }),
+    [ubahSegmen],
   );
+  const kabupaten = kabupatenSah(segmen.kabupaten ?? null);
   const setKabupaten = useCallback(
-    (kab: string) => {
-      setKabupatenState(kab);
-      const q = new URLSearchParams(window.location.search);
-      if (kab === KABUPATEN_ML_BAWAAN) q.delete("kabupaten");
-      else q.set("kabupaten", kab);
-      const qs = q.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    },
-    [router, pathname],
+    (kab: string) => ubahSegmen({ kabupaten: kab }),
+    [ubahSegmen],
   );
   const {
     data: xai,

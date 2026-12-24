@@ -38,6 +38,7 @@ import {
   formatTanggal,
 } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { ease, fadeUp, stagger } from "@/lib/motion/presets";
 import {
   useSumberBulk,
@@ -50,7 +51,7 @@ import { SumberDetail } from "./sumber-detail";
 
 type StatusSumber = SumberData["status"];
 
-const TAB = ["kesehatan", "pipeline"] as const;
+const TAB = TAB_HALAMAN["/sumber-data"];
 
 // Mutu data dihitung server dari eksekusi ingestion nyata (kunci = bidang PipelineSumber["mutu"]).
 const MUTU = [

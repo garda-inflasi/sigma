@@ -59,12 +59,12 @@ describe("ExecutiveDashboard: Ringkasan Dewan Pengarah per daerah", () => {
     assert.match(strip.textContent ?? "", /Prioritas perbaikanKota Banda Aceh/);
 
     await user.click(within(daftar).getAllByRole("button")[1]);
-    assert.ok(router.replace.some((h) => h.includes("tab=daerah")));
+    assert.equal(window.location.pathname, "/eksekutif/daerah");
   });
 
   it("tab Daerah menampilkan peta 23 kab/kota, dampak agregat, dan analisis tetangga", async () => {
     pasang();
-    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=daerah" });
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif/daerah" });
 
     const peta = await screen.findByRole("list", {
       name: "Daftar wilayah di peta",
@@ -108,11 +108,11 @@ describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
 
   it("tab Neraca: tautan neraca pangan dan ruang fiskal", async () => {
     pasang();
-    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=neraca" });
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif/neraca" });
     await screen.findByText(/^Belum ada data neraca pangan\./);
     assert.deepEqual(hrefImpor(), [
-      "/data/impor?tab=neraca-pangan",
-      "/data/impor?tab=ruang-fiskal",
+      "/data/impor/neraca-pangan",
+      "/data/impor/ruang-fiskal",
     ]);
   });
 
@@ -147,7 +147,7 @@ describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
         },
       }),
     );
-    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif?tab=neraca" });
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif/neraca" });
     const beras = await screen.findByRole("region", { name: "Perkiraan beras" });
     assert.match(beras.textContent ?? "", /2,0 kali konsumsi rumah tangga/);
     assert.match(beras.textContent ?? "", /873\.147 ton/);
@@ -163,7 +163,7 @@ describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
   it("peran tanpa sumber.kelola tidak melihat tautan impor", async () => {
     pasang();
     renderHalaman(<ExecutiveDashboard />, {
-      url: "/eksekutif?tab=neraca",
+      url: "/eksekutif/neraca",
       sesi: penggunaSesi({ role: "STRATEGIS_BI" }),
     });
     await screen.findByText(

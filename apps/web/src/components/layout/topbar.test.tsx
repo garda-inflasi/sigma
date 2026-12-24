@@ -69,9 +69,9 @@ describe("Topbar: menu akun", () => {
     assert.deepEqual(urutanMenu(menu), [
       "---",
       "Profil Saya -> /profil",
-      "Ganti Kata Sandi -> /profil?tab=ganti-password",
-      "Verifikasi 2 Langkah -> /profil?tab=mfa",
-      "Perangkat & Sesi Aktif -> /profil?tab=keamanan",
+      "Ganti Kata Sandi -> /profil/ganti-password",
+      "Verifikasi 2 Langkah -> /profil/mfa",
+      "Perangkat & Sesi Aktif -> /profil/keamanan",
       "---",
       "Mode gelap",
       "---",
@@ -91,7 +91,7 @@ describe("Topbar: menu akun", () => {
     assert.match(anak[2].textContent ?? "", /Profil Saya/);
   });
 
-  it("setiap tautan adalah menuitem ber-href yang membuka tab yang benar (deep link ?tab=)", async () => {
+  it("setiap tautan adalah menuitem ber-href yang membuka tab yang benar (/profil/<tab>)", async () => {
     const { user } = renderTopbar();
     const menu = await bukaMenuAkun(user);
 
@@ -103,9 +103,9 @@ describe("Topbar: menu akun", () => {
     );
     assert.deepEqual(tautan, {
       "Profil Saya": "/profil",
-      "Ganti Kata Sandi": "/profil?tab=ganti-password",
-      "Verifikasi 2 Langkah": "/profil?tab=mfa",
-      "Perangkat & Sesi Aktif": "/profil?tab=keamanan",
+      "Ganti Kata Sandi": "/profil/ganti-password",
+      "Verifikasi 2 Langkah": "/profil/mfa",
+      "Perangkat & Sesi Aktif": "/profil/keamanan",
     });
   });
 
@@ -192,15 +192,14 @@ describe("Topbar: siklus ekonomi aktif", () => {
     const pill = await pil();
     assert.equal(pill.textContent?.trim(), "Tekanan harga / defisit");
     assert.equal(pill.getAttribute("title"), "Sejak 4 Nov 2026");
-    assert.equal(pill.getAttribute("href"), "/intervensi?siklus=tekanan");
+    assert.equal(pill.getAttribute("href"), "/intervensi/tekanan");
   });
 
   it("siklus otomatis: keterangan menyebut penentuan otomatis dan ringkasan alasan dari mesin", async () => {
     const nyata = muatFixture<SiklusAktifResponse>("provinsi", "siklus-aktif-otomatis-tekanan");
     renderDenganSiklus(amplop(nyata));
     const pill = await pil();
-    assert.equal(pill.getAttribute("title"), `Ditentukan otomatis sejak 10 Nov 2026. ${nyata.alasan!.ringkasan}`);
-    assert.match(pill.getAttribute("title") ?? "", /^Ditentukan otomatis sejak 10 Nov 2026\. Siklus awal TEKANAN: 6 alert LONJAKAN_HARGA/);
+    assert.equal(pill.getAttribute("title"), "Ditentukan otomatis sejak 10 Nov 2026. Penyebab saat ini: 6 peringatan lonjakan harga, 5 peringatan cuaca ekstrem. Diperiksa 10 Nov 10.00 WIB.");
   });
 
   it("siklus otomatis NORMAL dan SURPLUS: label mengikuti siklus, alasan tetap dipakai", async () => {
@@ -213,7 +212,7 @@ describe("Topbar: siklus ekonomi aktif", () => {
     renderDenganSiklus(amplop(muatFixture<SiklusAktifResponse>("provinsi", "siklus-aktif-otomatis-surplus")));
     pill = await pil();
     assert.equal(pill.textContent?.trim(), "Surplus pangan");
-    assert.match(pill.getAttribute("title") ?? "", /utilisasi stok 82,1% ≥ 50%/);
+    assert.match(pill.getAttribute("title") ?? "", /Penyebab saat ini: cold storage terisi 82,1%\./);
   });
 
   it("siklus belum ada (404 pada basis data yang belum pernah dievaluasi): tajuk tetap tampil tanpa label siklus", async () => {
@@ -295,9 +294,9 @@ describe("Topbar: impersonasi", () => {
     assert.deepEqual(urutanMenu(menu), [
       "---",
       "Profil Saya -> /profil",
-      "Ganti Kata Sandi -> /profil?tab=ganti-password",
-      "Verifikasi 2 Langkah -> /profil?tab=mfa",
-      "Perangkat & Sesi Aktif -> /profil?tab=keamanan",
+      "Ganti Kata Sandi -> /profil/ganti-password",
+      "Verifikasi 2 Langkah -> /profil/mfa",
+      "Perangkat & Sesi Aktif -> /profil/keamanan",
       "---",
       "Beralih / Impersonate Role",
       "Kembali ke Administrator Sistem",

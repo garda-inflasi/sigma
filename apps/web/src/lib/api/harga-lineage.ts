@@ -3,6 +3,7 @@
  * (PRD §1.4). Endpoint: GET /v1/harga/:id/lineage dan /v1/harga/:id/versi.
  */
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import type {
   AksiVersiHarga,
   LineageHarga,
@@ -140,7 +141,7 @@ export function ringkasPerubahan(perubahan: string[]): string {
 
 /** Tautan ke audit trail yang disaring pada entri ini (halaman /audit membaca parameter kueri ini). */
 export function tautanAuditEntri(id: string): string {
-  return `/audit?${new URLSearchParams({ entitas: "entri_harga", entitas_id: id })}`;
+  return hrefHalaman("/audit", { entitas: "entri_harga", entitas_id: id });
 }
 
 export function toVersiEntri(v: VersiEntriResponse): VersiEntriHarga {

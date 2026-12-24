@@ -94,7 +94,7 @@ export function OpsWilayahPrioritas({ className }: { className?: string }) {
           {urut.map((m) => (
             <li key={m.kode}>
               <Link
-                href={`/peta?wilayah=${m.kode}`}
+                href={`/peta/${m.kode}`}
                 className="flex items-center gap-2.5 px-3.5 py-2 transition-colors hover:bg-secondary/60"
               >
                 <span

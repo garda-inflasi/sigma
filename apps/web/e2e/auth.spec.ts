@@ -329,7 +329,7 @@ test("pengguna baru wajib ganti kata sandi, lalu masuk dengan kata sandi baru", 
     // /profil dibuka lebih dulu: tujuan semula (`lanjut`) terakhir harus tetap /cold-storage, beranda peran ini.
     await page.goto("/profil", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/ganti-password(\?|$)/);
-    await page.goto("/profil?tab=mfa", { waitUntil: "domcontentloaded" });
+    await page.goto("/profil/mfa", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/ganti-password(\?|$)/);
     await page.goto("/cold-storage", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/ganti-password(\?|$)/);

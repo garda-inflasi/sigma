@@ -14,7 +14,7 @@
  *    sesi: stack harus dinyalakan lewat `make docker/demo/up`, yang menyetelnya tinggi.
  *  - Tes yang memakai jendela toleransi refresh (10 detik) menunggu sungguhan, tanpa mengubah waktu.
  *  - Tes yang sengaja membuat access token hilang mengizinkan 401 sementara sebelum klien memulihkan sesi.
- *  - Daftar sesi kini tab "Perangkat & Sesi Aktif" di /profil?tab=keamanan (slice 20-B); rute lama /keamanan hanya
+ *  - Daftar sesi kini tab "Perangkat & Sesi Aktif" di /profil/keamanan (slice 20-B); rute lama /keamanan hanya
  *    dialihkan ke sana (pengalihannya diperiksa profil.spec.ts). Mencabut satu sesi memakai konfirmasi inline
  *    ("Konfirmasi cabut"), dan "Keluarkan semua perangkat lain" memakai AlertDialog ("Ya, keluarkan").
  */
@@ -227,7 +227,7 @@ function izinkan401(galat: { izinkan(p: RegExp): void }): void {
   galat.izinkan(/Failed to load resource.*status of 401/);
 }
 
-// ── Tab Perangkat & Sesi Aktif (/profil?tab=keamanan) ────────────────────
+// ── Tab Perangkat & Sesi Aktif (/profil/keamanan) ────────────────────
 
 /** "Keluarkan semua perangkat lain" membuka dialog konfirmasi; "Ya, keluarkan" menjalankannya. */
 async function keluarkanPerangkatLain(page: Page): Promise<void> {
@@ -251,7 +251,7 @@ test("Perangkat & Sesi Aktif mendaftar sesi aktif dan menandai sesi ini; Cabut m
   await tanamCookie(page, ini);
   // Lewat rute lama: /keamanan dialihkan ke tab sesi di halaman profil.
   await buka(page, "/keamanan");
-  await expect(page).toHaveURL(/\/profil\?tab=keamanan$/);
+  await expect(page).toHaveURL(/\/profil\/keamanan$/);
   await expect(
     page.getByRole("tab", { name: "Perangkat & Sesi Aktif" }),
   ).toHaveAttribute("aria-selected", "true");
@@ -300,7 +300,7 @@ test("Keluarkan semua perangkat lain mencabut semua sesi lain dan menyisakan ses
   const b = await masukApi(u.email, u.sandi, UA_IPHONE);
 
   await tanamCookie(page, ini);
-  await buka(page, "/profil?tab=keamanan");
+  await buka(page, "/profil/keamanan");
   const butir = page
     .getByRole("list", { name: "Sesi aktif" })
     .getByRole("listitem");
@@ -332,7 +332,7 @@ test("Keluar dari semua perangkat mengakhiri semua sesi, termasuk yang ini", asy
   const lain = await masukApi(u.email, u.sandi, UA_ANDROID);
 
   await tanamCookie(page, ini);
-  await buka(page, "/profil?tab=keamanan");
+  await buka(page, "/profil/keamanan");
   // Tunggu halaman tenang (hidrasi selesai) supaya klik pertama tidak jatuh ke tombol yang belum interaktif.
   await tungguTenang(page);
   // Diulang bila klik pertama jatuh sebelum hidrasi React selesai (terjadi pada `next dev`, tidak pada build produksi).
@@ -481,7 +481,7 @@ test("garda_access hilang di tengah sesi: aksi data berikutnya pulih senyap tanp
   const lain = await masukApi(u.email, u.sandi, UA_ANDROID);
 
   await tanamCookie(page, ini);
-  await buka(page, "/profil?tab=keamanan");
+  await buka(page, "/profil/keamanan");
   const butir = page
     .getByRole("list", { name: "Sesi aktif" })
     .getByRole("listitem");
@@ -509,7 +509,7 @@ test("garda_access hilang di tengah sesi: aksi data berikutnya pulih senyap tanp
   await expect(
     page.getByText("Perangkat lain dikeluarkan", { exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\/profil\?tab=keamanan$/);
+  await expect(page).toHaveURL(/\/profil\/keamanan$/);
   expect(
     await cookieBrowser(page, "garda_access"),
     "access token baru terpasang",

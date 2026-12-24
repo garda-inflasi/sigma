@@ -125,11 +125,11 @@ describe("tautanAuditPengguna", () => {
   it("menyaring audit pada entitas pengguna dengan id yang di-encode", () => {
     assert.equal(
       tautanAuditPengguna("841c8e22-0f6f-35ed-a0d8-7ca42d78188e"),
-      "/audit?entitas=pengguna&entitas_id=841c8e22-0f6f-35ed-a0d8-7ca42d78188e",
+      "/audit/pengguna/841c8e22-0f6f-35ed-a0d8-7ca42d78188e",
     );
     assert.equal(
       tautanAuditPengguna("a b&c"),
-      "/audit?entitas=pengguna&entitas_id=a+b%26c",
+      "/audit/pengguna/a%20b%26c",
     );
   });
 });

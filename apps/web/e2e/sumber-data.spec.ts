@@ -72,7 +72,7 @@ test.describe("halaman sumber data & pipeline", () => {
 
     // Pipeline dan mutu data pindah ke tab sendiri.
     await page.getByRole("tab", { name: /Pipeline & mutu/ }).click();
-    await expect(page).toHaveURL(/tab=pipeline/);
+    await expect(page).toHaveURL(/\/pipeline$/);
     await expect(page.getByText("Pipeline data")).toBeVisible();
     await expect(page.getByText("Bronze")).toBeVisible();
     await expect(page.getByText("Silver")).toBeVisible();

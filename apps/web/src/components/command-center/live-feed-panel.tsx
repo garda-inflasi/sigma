@@ -87,7 +87,7 @@ export const LiveFeedPanel = memo(function LiveFeedPanel({
           {kritisPinned.map((k) => (
             <Link
               key={k.id}
-              href={`/ews?id=${k.id}`}
+              href={`/ews/${k.id}`}
               className="block rounded-lg border border-rose-300/80 bg-card/95 px-2.5 py-1.5 transition-colors hover:bg-secondary/70 dark:border-rose-900"
             >
               <div className="flex items-center justify-between gap-2">
@@ -136,7 +136,7 @@ export const LiveFeedPanel = memo(function LiveFeedPanel({
                   transition={{ duration: 0.24 }}
                 >
                   <Link
-                    href={`/ews?id=${a.id}`}
+                    href={`/ews/${a.id}`}
                     className={cn(
                       "block rounded-lg border border-border bg-card/70 px-2.5 py-2 transition-colors hover:bg-secondary/70",
                       isBaru && "ring-1 ring-sky-400/70 bg-sky-50/40 dark:bg-sky-950/20",

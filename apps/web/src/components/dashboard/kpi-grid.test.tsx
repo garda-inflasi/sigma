@@ -50,7 +50,7 @@ describe("KpiGrid dengan respons nyata", () => {
     );
     assert.equal(
       kartu("Tingkat validasi").getAttribute("href"),
-      "/data/harga?status=DIAJUKAN",
+      "/data/harga/diajukan",
     );
     assert.equal(
       kartu("Utilisasi cold storage").getAttribute("href"),
@@ -222,7 +222,7 @@ describe("KpiGrid: galat dan kosong", () => {
 
 describe("KpiGrid tanpa entri petugas", () => {
   it("harga resmi menggantikan entri, dan yang belum pernah dicatat bukan 0%", async () => {
-    const dasar = { format: "angka" as const, delta: 0, tren: [200, 209], tone: "data" as const, href: "/operasional?tab=harga" };
+    const dasar = { format: "angka" as const, delta: 0, tren: [200, 209], tone: "data" as const, href: "/operasional/harga" };
     api = pasangFetchPalsu({
       [`GET ${KPI}`]: amplop([
         { ...dasar, id: "entri", label: "Harga resmi 22 Des 2026", nilai: 209, keterangan_delta: "dari terbitan sebelumnya" },

@@ -50,7 +50,7 @@ export function mockKpi(): KpiOperasional[] {
   const util = (cs.reduce((s, f) => s + f.terisiTon, 0) / cs.reduce((s, f) => s + f.kapasitasTon, 0)) * 100;
   return [
     { id: "entri", label: "Entri harga hari ini", nilai: 412, format: "angka", delta: 8.2, keteranganDelta: "vs rata-rata 7 hari", tren: tren(360, 30), tone: "data", href: "/data/harga" },
-    { id: "validasi", label: "Tingkat validasi", nilai: 87.4, format: "persen", delta: 2.1, keteranganDelta: "poin dari pekan lalu", tren: tren(82, 3), tone: "normal", href: "/data/harga?status=DIAJUKAN" },
+    { id: "validasi", label: "Tingkat validasi", nilai: 87.4, format: "persen", delta: 2.1, keteranganDelta: "poin dari pekan lalu", tren: tren(82, 3), tone: "normal", href: "/data/harga/diajukan" },
     { id: "waspada", label: "Komoditas di atas ambang", nilai: waspada, format: "angka", delta: 2, keteranganDelta: "komoditas sejak kemarin", tren: tren(2, 1), tone: "defisit", href: "/ews" },
     { id: "cs", label: "Utilisasi cold storage", nilai: Math.round(util * 10) / 10, format: "persen", delta: -3.4, keteranganDelta: "poin pekan ini", tren: tren(74, 4), tone: "surplus", href: "/cold-storage" },
   ];

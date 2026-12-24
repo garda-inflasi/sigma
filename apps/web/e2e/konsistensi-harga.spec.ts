@@ -31,7 +31,7 @@ test("perubahan harga sama di semua halaman dan alasan siklus terkini", async ({
   };
 
   const sel: Sel[] = (
-    await jawaban("/dashboard/operasional/heatmap", "/operasional?tab=harga")
+    await jawaban("/dashboard/operasional/heatmap", "/operasional/harga")
   ).data.sel;
   expect(sel.length).toBeGreaterThan(100);
   const peta = new Map(
@@ -55,7 +55,7 @@ test("perubahan harga sama di semua halaman dan alasan siklus terkini", async ({
   info.annotations.push({ type: "cocok", description: `${dicocokkan} daerah` });
   expect(dicocokkan).toBeGreaterThan(10);
 
-  await buka(page, "/operasional?tab=harga");
+  await buka(page, "/operasional/harga");
   const kotak = page
     .locator("section", { hasText: "Peta panas harga" })
     .getByRole("button", { name: /^.+, .+: [+−-]?\d/ });

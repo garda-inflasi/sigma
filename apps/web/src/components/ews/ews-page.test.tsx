@@ -75,7 +75,7 @@ const tersorot = () =>
 describe("EwsPage: tautan ?id= menyorot dan membuka alert", () => {
   it("tautan baru memakai id desimal", async () => {
     pasangApi("2");
-    renderHalaman(<EwsPage />, { url: "/ews?id=2" });
+    renderHalaman(<EwsPage />, { url: "/ews/2" });
 
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByRole("heading", { name: alertB.judul });
@@ -84,7 +84,7 @@ describe("EwsPage: tautan ?id= menyorot dan membuka alert", () => {
 
   it("tautan lama dari email atau push memakai kode (EWS-0901) dan menyorot baris yang kodenya sama", async () => {
     pasangApi("EWS-0901");
-    renderHalaman(<EwsPage />, { url: "/ews?id=EWS-0901" });
+    renderHalaman(<EwsPage />, { url: "/ews/EWS-0901" });
 
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByRole("heading", { name: alertA.judul });

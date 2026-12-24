@@ -7,17 +7,12 @@
  * - `POST /v1/impor-data/{jenis}` + `Idempotency-Key`: tulis (API memvalidasi ulang).
  * - `GET /v1/impor-data/ringkasan`: jumlah baris resmi/DEMO, periode terbaru, dan impor terakhir per jenis.
  */
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { MODE_MOCK, apiFetch, mockDelay } from "./client";
 import type { SumberAngka } from "@/lib/data/types";
 import type { BarisBerkas } from "@/lib/impor-data/berkas";
 
-export const JENIS_IMPOR = [
-  "inflasi",
-  "andil",
-  "neraca-pangan",
-  "neraca-wilayah",
-  "ruang-fiskal",
-] as const;
+export const JENIS_IMPOR = TAB_HALAMAN["/data/impor"];
 export type JenisImpor = (typeof JENIS_IMPOR)[number];
 
 /** Sumber yang boleh dipilih untuk impor; `DEMO` tidak pernah boleh lewat impor. */
@@ -100,7 +95,7 @@ export const SPESIFIKASI_IMPOR: Readonly<Record<JenisImpor, SpesifikasiImpor>> =
         },
         {
           label: "Dashboard eksekutif, tab Daerah: inflasi resmi kota IHK",
-          href: "/eksekutif?tab=daerah",
+          href: "/eksekutif/daerah",
         },
         { label: "Policy brief: fakta inflasi", href: "/policy-brief" },
       ],
@@ -162,7 +157,7 @@ export const SPESIFIKASI_IMPOR: Readonly<Record<JenisImpor, SpesifikasiImpor>> =
         {
           label:
             "Dashboard eksekutif, tab Neraca: panel Neraca pangan dan kartu Defisit terbesar",
-          href: "/eksekutif?tab=neraca",
+          href: "/eksekutif/neraca",
         },
         {
           label: "Dashboard operasional: produksi pada kartu harga produsen",
@@ -196,7 +191,7 @@ export const SPESIFIKASI_IMPOR: Readonly<Record<JenisImpor, SpesifikasiImpor>> =
         { label: "Peta surplus–defisit dan rute distribusi", href: "/peta" },
         {
           label: "Dashboard eksekutif, tab Daerah: pemerataan antardaerah",
-          href: "/eksekutif?tab=daerah",
+          href: "/eksekutif/daerah",
         },
       ],
       contoh: {
@@ -220,7 +215,7 @@ export const SPESIFIKASI_IMPOR: Readonly<Record<JenisImpor, SpesifikasiImpor>> =
         {
           label:
             "Dashboard eksekutif, tab Neraca & fiskal: panel Ruang fiskal dan kartu Sisa ruang fiskal",
-          href: "/eksekutif?tab=neraca",
+          href: "/eksekutif/neraca",
         },
       ],
       contoh: {

@@ -24,6 +24,7 @@ import type { Tone } from "@/lib/design/tokens";
 import { formatAngka } from "@/lib/format";
 import { GLOSARIUM } from "@/lib/glosarium";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { stagger } from "@/lib/motion/presets";
 import { useColdStorage } from "@/lib/query/hooks";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -31,7 +32,7 @@ import { FacilityCard, suhuMenyimpang } from "./facility-card";
 import { FacilityDetailSheet } from "./facility-detail-sheet";
 import { StockTable } from "./stock-table";
 
-const TAB = ["fasilitas", "stok"] as const;
+const TAB = TAB_HALAMAN["/cold-storage"];
 
 /** Sisa masa simpan terpendek lebih dulu: stok yang paling mendesak untuk disalurkan. */
 const KRITERIA_AWAL: ColdStorageParams = {

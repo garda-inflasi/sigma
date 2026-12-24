@@ -3,6 +3,7 @@
  * bentuk respons API dan pemetaannya ke model tampilan.
  */
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import { ROLES, type Role } from "@/lib/rbac/roles";
 
 /** Satu perubahan peran sebagaimana dikirim backend Go. */
@@ -71,7 +72,7 @@ export function namaAktor(aktor: PerubahanPeranResponse["aktor"]): string {
 
 /** Tautan ke audit trail yang disaring pada pengguna ini (halaman /audit membaca parameter kueri ini). */
 export function tautanAuditPengguna(userId: string): string {
-  return `/audit?${new URLSearchParams({ entitas: "pengguna", entitas_id: userId })}`;
+  return hrefHalaman("/audit", { entitas: "pengguna", entitas_id: userId });
 }
 
 /** RiwayatPeranResponse (API) → model tampilan. Urutan dari server (terbaru dulu) dipertahankan. */

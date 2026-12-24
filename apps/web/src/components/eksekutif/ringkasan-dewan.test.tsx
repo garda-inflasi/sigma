@@ -60,7 +60,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
   it("menampilkan 23 kab/kota bernama di peta; memilih satu menampilkan penyebab, tetangga, dan rekomendasinya", async () => {
     pasang();
     const { user } = renderHalaman(<RingkasanDewan data={data} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
     });
 
     const peta = await petaDaerah();
@@ -144,7 +144,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
   it("daftar prioritas dan dampak agregat kab → provinsi → nasional terformat", async () => {
     pasang();
     const { user } = renderHalaman(<RingkasanDewan data={data} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
     });
 
     const daftar = screen.getByRole("list", {
@@ -198,7 +198,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
   it("tampilan matriks memuat 23 petak; peta tetap tampil walau batas wilayah gagal dimuat", async () => {
     pasang({ __status: 404, body: {} });
     const { user } = renderHalaman(<RingkasanDewan data={data} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
     });
 
     assert.equal(within(await petaDaerah()).getAllByRole("button").length, 23);
@@ -226,7 +226,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       <MotionConfig reducedMotion="always">
         <RingkasanDewan data={data} />
       </MotionConfig>,
-      { url: "/eksekutif?tab=daerah" },
+      { url: "/eksekutif/daerah" },
     );
     const peta = await petaDaerah();
     assert.equal(within(peta).getAllByRole("button").length, 23);
@@ -247,7 +247,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       ),
     });
     renderHalaman(<RingkasanDewan data={data} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
       sesi,
     });
     await petaDaerah();
@@ -270,7 +270,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       [`GET ${PATH_PEMERATAAN}`]: galatApi(500, "galat internal"),
     });
     renderHalaman(<RingkasanDewan data={data} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
     });
     assert.ok(
       await screen.findByText(
@@ -305,7 +305,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
     ] as unknown as WilayahMl[];
     const { user } = renderHalaman(
       <RingkasanDewan data={tanpaNeraca} wilayahMl={wilayahMl} />,
-      { url: "/eksekutif?tab=daerah" },
+      { url: "/eksekutif/daerah" },
     );
     const peta = await petaDaerah();
     const bandaAceh = () => within(peta).getByRole("button", { name: /^Kota Banda Aceh:/ });
@@ -330,7 +330,7 @@ describe("Ringkasan Dewan Pengarah: peta 23 kab/kota", () => {
       [`GET ${PATH_PEMERATAAN}`]: galatApi(404, "tidak ada"),
     });
     renderHalaman(<RingkasanDewan data={ringkasanEksekutifKosong()} />, {
-      url: "/eksekutif?tab=daerah",
+      url: "/eksekutif/daerah",
     });
     assert.ok(screen.getByText(/Belum ada analisis per kab\/kota/));
     assert.equal(api.panggilan.length, 0);

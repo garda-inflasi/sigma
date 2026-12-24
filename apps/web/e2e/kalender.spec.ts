@@ -66,7 +66,7 @@ test.describe.serial("Kalender Aceh", () => {
 
   test("manajer.data menambah dan mengajukan", async ({ page }) => {
     await masukSebagai(page, "manajerData");
-    await buka(page, "/data/kalender?tab=daftar");
+    await buka(page, "/data/kalender/daftar");
     await page.getByRole("button", { name: "Tambah peristiwa" }).click();
     const formulir = page.getByRole("dialog", { name: "Tambah peristiwa" });
     await formulir.getByLabel("Nama peristiwa").fill(NAMA);
@@ -88,7 +88,7 @@ test.describe.serial("Kalender Aceh", () => {
     page,
   }) => {
     await masukSebagai(page, "strategisBps");
-    await buka(page, "/data/kalender?tab=persetujuan");
+    await buka(page, "/data/kalender/persetujuan");
     const usulan = page.getByRole("article", { name: `Usulan ${NAMA}` });
     await expect(
       usulan.getByRole("table", { name: "Isi peristiwa baru" }),

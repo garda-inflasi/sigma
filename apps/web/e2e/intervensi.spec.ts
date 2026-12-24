@@ -216,7 +216,7 @@ test.describe("kanban intervensi", () => {
   }) => {
     const tahap = await ambilTahapTekanan("manajerKebijakan");
     await masukSebagai(page, "manajerKebijakan");
-    await buka(page, "/intervensi?siklus=tekanan");
+    await buka(page, "/intervensi/tekanan");
     const kolom = page.locator("[data-tahap-id]");
     await expect(kolom).toHaveCount(tahap.length);
     await tungguTenang(page);
@@ -235,7 +235,7 @@ test.describe("kanban intervensi", () => {
       .getByRole("tablist", { name: "Tampilan intervensi" })
       .getByRole("tab", { name: /Persetujuan/ })
       .click();
-    await expect(page).toHaveURL(/tab=persetujuan/);
+    await expect(page).toHaveURL(/\/persetujuan$/);
     const alur = page.getByRole("region", { name: "Alur persetujuan" });
     await expect(alur).toBeVisible();
     await expect(
@@ -257,7 +257,7 @@ test.describe("kanban intervensi", () => {
 
     try {
       await masukSebagai(page, "manajerKebijakan");
-      await buka(page, "/intervensi?siklus=tekanan");
+      await buka(page, "/intervensi/tekanan");
       await expect(page.locator("[data-tahap-id]")).toHaveCount(tahap.length);
 
       await page.getByRole("button", { name: "Tambah intervensi" }).click();
@@ -305,7 +305,7 @@ test.describe("kanban intervensi", () => {
     page,
   }) => {
     await masukSebagai(page, "strategisDjpb");
-    await buka(page, "/intervensi?siklus=tekanan");
+    await buka(page, "/intervensi/tekanan");
     await expect(page.locator("[data-tahap-id]").first()).toBeVisible();
     await tungguTenang(page);
     await expect(

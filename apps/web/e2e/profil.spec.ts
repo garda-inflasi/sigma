@@ -1,7 +1,7 @@
 /**
  * Halaman profil terpadu (/profil, slice 20): navigasi menu akun dan tab, edit profil (nama, telepon), ganti kata
  * sandi dengan meter kekuatan, aktivasi MFA dengan kode cadangan, serta perangkat dan sesi aktif. Rute lama
- * /keamanan dialihkan ke /profil?tab=keamanan; /ganti-password dan /mfa tetap ada sebagai tujuan alur wajib.
+ * /keamanan dialihkan ke /profil/keamanan; /ganti-password dan /mfa tetap ada sebagai tujuan alur wajib.
  *
  * Aturan suite ini:
  *  - Semua yang mengubah profil, kata sandi, MFA, atau sesi memakai pengguna sementara `e2e.<timestamp>.<n>@gardainflasi.id`
@@ -84,20 +84,20 @@ const TAUTAN_MENU = [
   },
   {
     nama: "Ganti Kata Sandi",
-    href: "/profil?tab=ganti-password",
-    url: /\/profil\?tab=ganti-password$/,
+    href: "/profil/ganti-password",
+    url: /\/profil\/ganti-password$/,
     tab: LABEL_TAB.gantiSandi,
   },
   {
     nama: "Verifikasi 2 Langkah",
-    href: "/profil?tab=mfa",
-    url: /\/profil\?tab=mfa$/,
+    href: "/profil/mfa",
+    url: /\/profil\/mfa$/,
     tab: LABEL_TAB.mfa,
   },
   {
     nama: "Perangkat & Sesi Aktif",
-    href: "/profil?tab=keamanan",
-    url: /\/profil\?tab=keamanan$/,
+    href: "/profil/keamanan",
+    url: /\/profil\/keamanan$/,
     tab: LABEL_TAB.sesi,
   },
 ] as const;
@@ -158,7 +158,7 @@ test("navigasi: tiap tautan menu akun membuka /profil dengan tab yang benar", as
   }
 });
 
-test("navigasi: deep link ?tab= membuka tab yang benar; nilai kosong atau tak dikenal jatuh ke Edit Profil", async ({
+test("navigasi: deep link /profil/<tab> membuka tab yang benar; nilai kosong atau tak dikenal jatuh ke Edit Profil", async ({
   page,
 }) => {
   await masukSebagai(page, "superadmin");
@@ -173,11 +173,13 @@ test("navigasi: deep link ?tab= membuka tab yang benar; nilai kosong atau tak di
 
   const dalamTautan: [string, string][] = [
     ["/profil", LABEL_TAB.profil],
-    ["/profil?tab=profil", LABEL_TAB.profil],
-    ["/profil?tab=ganti-password", LABEL_TAB.gantiSandi],
+    ["/profil/profil", LABEL_TAB.profil],
+    ["/profil/ganti-password", LABEL_TAB.gantiSandi],
+    ["/profil/mfa", LABEL_TAB.mfa],
+    ["/profil/keamanan", LABEL_TAB.sesi],
+    ["/profil/aktivitas", LABEL_TAB.aktivitas],
+    // Tautan lama ber-query dialihkan ke path.
     ["/profil?tab=mfa", LABEL_TAB.mfa],
-    ["/profil?tab=keamanan", LABEL_TAB.sesi],
-    ["/profil?tab=aktivitas", LABEL_TAB.aktivitas],
     ["/profil?tab=tidak-dikenal", LABEL_TAB.profil],
     ["/profil?tab=", LABEL_TAB.profil],
   ];
@@ -245,24 +247,24 @@ test("navigasi: klik tab mengganti URL lewat replaceState tanpa menambah riwayat
   });
 });
 
-test("navigasi: tanpa sesi, deep link /profil?tab=mfa diarahkan ke /masuk dengan tujuan semula", async ({
+test("navigasi: tanpa sesi, deep link /profil/mfa diarahkan ke /masuk dengan tujuan semula", async ({
   page,
 }) => {
-  await page.goto("/profil?tab=mfa", { waitUntil: "domcontentloaded" });
+  await page.goto("/profil/mfa", { waitUntil: "domcontentloaded" });
   await expect(page).toHaveURL(
     (url) =>
       url.pathname === "/masuk" &&
-      url.searchParams.get("lanjut") === "/profil?tab=mfa",
+      url.searchParams.get("lanjut") === "/profil/mfa",
   );
 });
 
-test("navigasi: /keamanan dialihkan ke /profil?tab=keamanan; /ganti-password dan /mfa tetap membuka halaman auth", async ({
+test("navigasi: /keamanan dialihkan ke /profil/keamanan; /ganti-password dan /mfa tetap membuka halaman auth", async ({
   page,
 }) => {
   await masukSebagai(page, "superadmin");
 
   await page.goto("/keamanan", { waitUntil: "domcontentloaded" });
-  await expect(page).toHaveURL(/\/profil\?tab=keamanan$/);
+  await expect(page).toHaveURL(/\/profil\/keamanan$/);
   await expect(tabTerpilih(page)).toHaveText(LABEL_TAB.sesi);
   await expect(page.getByRole("list", { name: "Sesi aktif" })).toBeVisible();
 
@@ -313,7 +315,7 @@ test("navigasi: di layar ponsel kelima tab dapat dijangkau dengan target sentuh 
   // Diulang bila klik pertama jatuh sebelum hidrasi React selesai (terjadi pada `next dev`, tidak pada build produksi).
   await expect(async () => {
     await sasaran.click();
-    await expect(page).toHaveURL(/\/profil\?tab=keamanan$/, { timeout: 1500 });
+    await expect(page).toHaveURL(/\/profil\/keamanan$/, { timeout: 1500 });
   }).toPass({ timeout: 10_000 });
   await expect(tabTerpilih(page)).toHaveText(LABEL_TAB.sesi);
 });
@@ -484,7 +486,7 @@ test("Edit Profil: ubah nama dan telepon → toast, menu akun berubah tanpa masu
     try {
       const halamanAdmin = await konteksAdmin.newPage();
       await masukSebagai(halamanAdmin, "superadmin");
-      await buka(halamanAdmin, `/audit?entitas=pengguna&entitas_id=${u.id}`);
+      await buka(halamanAdmin, `/audit/pengguna/${u.id}`);
       await expect(halamanAdmin.getByText(`Objek ${u.id}`)).toBeVisible();
       await tungguTenang(halamanAdmin);
       await expect(
@@ -626,7 +628,7 @@ test("Ganti Kata Sandi: meter kekuatan, validasi, sandi baru mengeluarkan perang
   const kirim = tombolKirimPanel(page);
 
   await tanamSesi(page.context(), ini);
-  await buka(page, "/profil?tab=ganti-password");
+  await buka(page, "/profil/ganti-password");
   await tungguTenang(page);
 
   // Konteks browser kedua = perangkat lain yang masih masuk dengan sandi lama.
@@ -639,7 +641,7 @@ test("Ganti Kata Sandi: meter kekuatan, validasi, sandi baru mengeluarkan perang
   try {
     await tanamSesi(konteks2, lain);
     const page2 = await konteks2.newPage();
-    await page2.goto("/profil?tab=keamanan", { waitUntil: "domcontentloaded" });
+    await page2.goto("/profil/keamanan", { waitUntil: "domcontentloaded" });
     await expect(
       daftarSesi(page2),
       "perangkat lain masih masuk dan melihat dua sesi",
@@ -682,7 +684,7 @@ test("Ganti Kata Sandi: meter kekuatan, validasi, sandi baru mengeluarkan perang
       await inputUlang.fill(baru);
       await kirim.click();
       await expect(page.getByText(/Password lama salah/).first()).toBeVisible();
-      await expect(page).toHaveURL(/\/profil\?tab=ganti-password$/);
+      await expect(page).toHaveURL(/\/profil\/ganti-password$/);
       expect(await statusMe(ini.access), "sesi ini tetap hidup").toBe(200);
     });
 
@@ -702,7 +704,7 @@ test("Ganti Kata Sandi: meter kekuatan, validasi, sandi baru mengeluarkan perang
       await expect(
         page.getByText("Kata sandi diganti", { exact: true }),
       ).toBeVisible();
-      await expect(page).toHaveURL(/\/profil\?tab=ganti-password$/);
+      await expect(page).toHaveURL(/\/profil\/ganti-password$/);
       await expect(tabTerpilih(page)).toHaveText(LABEL_TAB.gantiSandi);
       await expect(inputLama).toHaveValue("");
       await expect(inputBaru).toHaveValue("");
@@ -755,7 +757,7 @@ test("Verifikasi 2 Langkah: aktivasi dengan TOTP menampilkan QR dan 10 kode cada
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: new URL(BASE_URL).origin,
   });
-  await buka(page, "/profil?tab=mfa");
+  await buka(page, "/profil/mfa");
   await tungguTenang(page);
   await expect(tabTerpilih(page)).toHaveText(LABEL_TAB.mfa);
 
@@ -861,7 +863,7 @@ test("Perangkat & Sesi Aktif: badge Sesi Ini, cabut satu sesi dengan konfirmasi 
   const iphone = await masukApi(u.email, u.sandi, UA_IPHONE);
 
   await tanamSesi(page.context(), ini);
-  await buka(page, "/profil?tab=keamanan");
+  await buka(page, "/profil/keamanan");
   await tungguTenang(page);
   const butir = daftarSesi(page);
 
@@ -944,7 +946,7 @@ test("alur wajib: akun wajib ganti kata sandi dialihkan dari /profil ke /ganti-p
   const sesi = await masukApi(u.email, u.sandi, UA_MAC);
   await tanamSesi(page.context(), sesi);
 
-  for (const path of ["/profil", "/profil?tab=mfa", "/profil?tab=keamanan"]) {
+  for (const path of ["/profil", "/profil/mfa", "/profil/keamanan"]) {
     await page.goto(path, { waitUntil: "domcontentloaded" });
     await expect(page, `${path} dialihkan`).toHaveURL(/\/ganti-password(\?|$)/);
   }

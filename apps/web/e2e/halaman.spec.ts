@@ -45,7 +45,7 @@ const AKUN_PERAN: Record<Role, Akun> = {
  * Semua halaman aplikasi yang membutuhkan sesi. /profil (tab bawaan Edit Profil, yang membaca profil dan
  * penugasan akun) dan tab sesi terbuka bagi semua peran tanpa izin khusus, jadi tiap peran ikut menguji
  * bahwa tab-tab itu tidak memanggil API di luar haknya. /keamanan sudah tidak berdiri sendiri: dialihkan ke
- * /profil?tab=keamanan (pengalihannya diperiksa profil.spec.ts). /mfa dan /ganti-password tetap halaman auth.
+ * /profil/keamanan (pengalihannya diperiksa profil.spec.ts). /mfa dan /ganti-password tetap halaman auth.
  */
 const HALAMAN = [
   "/eksekutif",
@@ -68,7 +68,7 @@ const HALAMAN = [
   "/audit",
   "/alur-sistem",
   "/profil",
-  "/profil?tab=keamanan",
+  "/profil/keamanan",
   "/mfa",
   "/lapangan/tugas",
   "/lapangan/riwayat",

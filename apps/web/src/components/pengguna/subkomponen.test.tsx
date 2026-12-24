@@ -152,7 +152,7 @@ describe("RiwayatPeran", () => {
       screen
         .getByRole("link", { name: "Lihat di audit trail" })
         .getAttribute("href"),
-      "/audit?entitas=pengguna&entitas_id=u-ani",
+      "/audit/pengguna/u-ani",
     );
   });
 

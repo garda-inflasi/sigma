@@ -65,7 +65,7 @@ pub async fn kirim_dengan(ops: &PgOps0510, push: &WebPushAdapter, email: &EmailA
 }
 
 fn tautan(alert_id: i64) -> String {
-    format!("/ews?id={alert_id}")
+    format!("/ews/{alert_id}")
 }
 
 /// Sent when at least one device of the user received it.

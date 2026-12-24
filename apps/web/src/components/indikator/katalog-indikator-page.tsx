@@ -1,14 +1,14 @@
 "use client";
 
 import { CalendarClock, ListTree, Loader2, RefreshCw } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 import { HalamanPas } from "@/components/garda/halaman-pas";
 import { PageHeader } from "@/components/garda/page-header";
 import { SpringLink } from "@/components/garda/spring-button";
 import { ViewTabs } from "@/components/garda/view-tabs";
 import { labelSumber } from "@/lib/api/indikator";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { waktuWib } from "@/lib/ml/label";
 import {
   useCrawlerBerjalan,
@@ -19,32 +19,24 @@ import { IndikatorDetailSheet } from "./indikator-detail-sheet";
 import { TabIndikator } from "./tab-indikator";
 import { TabJadwal } from "./tab-jadwal";
 
-const TAB = ["indikator", "jadwal"] as const;
+const TAB = TAB_HALAMAN["/data/indikator"];
 type TabKatalog = (typeof TAB)[number];
 
 /**
  * Katalog indikator (`/data/indikator`, izin `sumber.lihat`): master data tiap indikator yang ditarik crawler, dan
- * jadwal & validitas seluruh dataset. `?tab=jadwal` membuka tab jadwal; `?id=<sumber:kunci>` membuka detail.
+ * jadwal & validitas seluruh dataset. `/jadwal` membuka tab jadwal; `/<sumber:kunci>` membuka detail.
  */
 export function KatalogIndikatorPage() {
-  const params = useSearchParams();
-  const pathname = usePathname();
-  const router = useRouter();
+  const [segmen, ubahSegmen] = useSegmenHalaman();
   const [tab, setTab] = useTabHalaman<TabKatalog>(TAB, "indikator");
-  const id = params.get("id") || null;
+  const id = segmen.id ?? null;
   const crawler = useCrawlerBerjalan();
   const daftar = useDaftarIndikator();
   const jadwal = useJadwalData();
 
   const ubahId = useCallback(
-    (baru: string | null) => {
-      const q = new URLSearchParams(params.toString());
-      if (baru) q.set("id", baru);
-      else q.delete("id");
-      const s = q.toString();
-      router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
-    },
-    [params, pathname, router],
+    (id: string | null) => ubahSegmen({ id: id ?? undefined }),
+    [ubahSegmen],
   );
 
   const dihitung = (tab === "jadwal" ? jadwal.data : daftar.data)

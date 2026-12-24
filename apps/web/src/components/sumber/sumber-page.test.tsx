@@ -153,7 +153,7 @@ describe("SumberPage", () => {
         last_available_date: "2026-12-20",
       }),
     });
-    renderHalaman(<SumberPage />, { url: "/sumber-data?tab=pipeline" });
+    renderHalaman(<SumberPage />, { url: "/sumber-data/pipeline" });
     assert.ok((await screen.findAllByText("56.789")).length);
     assert.ok(screen.getByText("Tidak berubah: 70"));
     assert.ok(screen.getByText("Gagal: 1"));

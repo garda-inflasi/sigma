@@ -77,7 +77,7 @@ const SKENARIO: Skenario[] = [
   {
     peran: "ADMIN_SISTEM",
     akun: "superadmin",
-    halaman: ["/pengguna", "/impersonasi", "/audit", "/master/komoditas", "/master/perubahan", "/sumber-data", "/profil?tab=aktivitas", "/profil?tab=keamanan"],
+    halaman: ["/pengguna", "/impersonasi", "/audit", "/master/komoditas", "/master/perubahan", "/sumber-data", "/profil/aktivitas", "/profil/keamanan"],
   },
 ];
 
@@ -242,7 +242,7 @@ test.describe("interaksi UI baru", () => {
     await tungguTenang(page);
     await pastikanTampil(page);
     await page.getByRole("tab", { name: "Aktivitas Akun" }).click();
-    await expect(page).toHaveURL(/tab=aktivitas/);
+    await expect(page).toHaveURL(/\/aktivitas$/);
     await expect(page.getByRole("group", { name: "Saring aktivitas" })).toBeVisible();
     await tungguTenang(page);
     await potret(page, "interaksi-profil-aktivitas", false);

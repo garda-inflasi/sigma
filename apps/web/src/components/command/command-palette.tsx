@@ -1,5 +1,6 @@
 "use client";
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import {
   ClipboardCheck,
   CornerDownLeft,
@@ -108,7 +109,7 @@ export function CommandPalette() {
         icon: ClipboardCheck,
         perm: "harga.validasi",
         keywords: ["verifikasi"],
-        run: go("/data/harga?status=DIAJUKAN"),
+        run: go("/data/harga/diajukan"),
       },
       {
         id: "brief",
@@ -116,7 +117,7 @@ export function CommandPalette() {
         icon: Sparkles,
         perm: "brief.susun",
         keywords: ["generate", "laporan"],
-        run: go("/policy-brief?susun=1"),
+        run: go("/policy-brief/susun"),
       },
       {
         id: "tekanan",
@@ -124,7 +125,7 @@ export function CommandPalette() {
         icon: SquareKanban,
         perm: "intervensi.lihat",
         keywords: ["intervensi", "defisit"],
-        run: go("/intervensi?siklus=tekanan"),
+        run: go("/intervensi/tekanan"),
       },
       {
         id: "kritis",
@@ -132,7 +133,7 @@ export function CommandPalette() {
         icon: Siren,
         perm: "ews.lihat",
         keywords: ["ews", "darurat"],
-        run: go("/ews?severity=KRITIS"),
+        run: go("/ews/kritis"),
       },
       {
         id: "sinkron",
@@ -232,7 +233,7 @@ export function CommandPalette() {
                 <CommandItem
                   key={k.kode}
                   value={`prediksi ${k.nama} ${k.kode} ${k.kategori}`}
-                  onSelect={() => run(go(`/prediksi?komoditas=${k.kode}`))}
+                  onSelect={() => run(go(hrefHalaman("/prediksi", { komoditas: k.kode })))}
                   className="rounded-md"
                 >
                   <KomoditasIcon
@@ -255,7 +256,7 @@ export function CommandPalette() {
                 <CommandItem
                   key={k.kode}
                   value={`wilayah ${namaWilayah(k.kode)} ${k.ibukota} ${k.kode}`}
-                  onSelect={() => run(go(`/peta?wilayah=${k.kode}`))}
+                  onSelect={() => run(go(`/peta/${k.kode}`))}
                   className="rounded-md"
                 >
                   <MapPin className="size-4 text-muted-foreground" />

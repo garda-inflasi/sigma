@@ -45,7 +45,7 @@ test.describe("neraca pasokan", () => {
     page,
   }) => {
     await masukSebagai(page, "manajerData");
-    await buka(page, "/peta?tab=neraca");
+    await buka(page, "/peta/neraca");
     const panel = page.getByRole("region", { name: "Neraca pasokan" });
     await expect(panel).toBeVisible();
 
@@ -145,7 +145,7 @@ test.describe("riwayat optimasi", () => {
     page,
   }) => {
     await masukSebagai(page, "manajerData");
-    await buka(page, "/peta?tab=optimasi");
+    await buka(page, "/peta/optimasi");
     const riwayat = page.getByLabel("Riwayat optimasi");
     await expect(riwayat).toBeVisible();
     await expect(
@@ -175,7 +175,7 @@ test.describe("riwayat optimasi", () => {
 
     try {
       await masukSebagai(page, "manajerProgram");
-      await buka(page, "/peta?tab=optimasi");
+      await buka(page, "/peta/optimasi");
       const panel = page.getByRole("region", { name: "Optimasi rute" });
       await panel.getByRole("combobox", { name: "Komoditas optimasi" }).click();
       await page.getByRole("option", { name: "Tomat", exact: true }).click();

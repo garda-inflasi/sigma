@@ -233,7 +233,7 @@ describe("label kolom dan tautan audit", () => {
   it("tautan audit menyaring entitas entri_harga pada ID entri", () => {
     assert.equal(
       tautanAuditEntri("1024"),
-      "/audit?entitas=entri_harga&entitas_id=1024",
+      "/audit/entri_harga/1024",
     );
   });
 });

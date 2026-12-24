@@ -1,5 +1,6 @@
 "use client";
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -100,7 +101,7 @@ export function PriceHeatmap({ className }: { className?: string } = {}) {
                       variants={heatCell}
                       onMouseEnter={() => setHover(s)}
                       onFocus={() => setHover(s)}
-                      onClick={() => router.push(`/prediksi?komoditas=${kom.kode}&wilayah=${k.kode}`)}
+                      onClick={() => router.push(hrefHalaman("/prediksi", { komoditas: kom.kode, kabupaten: k.kode }))}
                       whileHover={{ scale: 1.08, zIndex: 2 }}
                       aria-label={`${kom.nama}, ${k.nama}: ${formatPersen(s.delta, { signed: true })}${s.sumber === "EKSTERNAL" ? " (harga eksternal)" : ""}`}
                       className={cn("num relative h-9 rounded-lg text-[11px] font-medium ring-white/70 transition-shadow hover:shadow-ambient hover:ring-2 dark:ring-white/20", s.sumber === "EKSTERNAL" && "outline-dashed outline-1 -outline-offset-2 outline-current")}

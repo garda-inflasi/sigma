@@ -12,7 +12,6 @@ import {
   Sparkles,
   Warehouse,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
@@ -43,7 +42,8 @@ import { ZOOM_GEOMETRI, type Rute } from "@/lib/api/spasial";
 import { useCan } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
 import { formatAngka, formatPersen, formatRupiah } from "@/lib/format";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import {
   META_STATUS,
   type StatusWilayah,
@@ -77,14 +77,7 @@ import { useSiklusMlTerpilih } from "@/lib/query/ml-hooks";
 import { usePetaWilayah } from "@/lib/query/peta-wilayah";
 import { cn } from "@/lib/utils";
 
-const TAB = [
-  "peta",
-  "neraca",
-  "rute",
-  "optimasi",
-  "pemerataan",
-  "kandidat",
-] as const;
+const TAB = TAB_HALAMAN["/peta"];
 const PARAM_CS = {};
 
 const KETERANGAN_STATUS: Record<StatusWilayah, string> = {
@@ -117,9 +110,10 @@ const TONE_STATUS = {
 } as const;
 
 export function PetaPage() {
-  const params = useSearchParams();
+  const [{ wilayah: pilih }, ubahSegmen] = useSegmenHalaman();
   const [tab, setTab] = useTabHalaman(TAB, "peta");
-  const [pilih, setPilih] = useState(params.get("wilayah") ?? undefined);
+  // Wilayah terpilih ikut path (`/peta/1174`, `/peta/neraca/1174`), jadi tautannya bisa dibagikan.
+  const setPilih = (kode: string | undefined) => ubahSegmen({ wilayah: kode });
   const [saringStatus, setSaringStatus] = useState<StatusWilayah>();
   const [cycleId] = useSiklusMlTerpilih();
   const [pilihanLapisan, setPilihanLapisan] = useState<LapisanPeta>();

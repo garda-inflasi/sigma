@@ -14,7 +14,6 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { BulkAction } from "@/components/data-table/bulk-action-bar";
@@ -41,7 +40,8 @@ import { exportCsv } from "@/lib/csv";
 import type { EwsAlert, StatusEws } from "@/lib/data/types";
 import { severityMeta, toneClass, type Severity } from "@/lib/design/tokens";
 import { formatAngka, formatRelatif } from "@/lib/format";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { pesanGalatMuat } from "@/components/garda/panel-galat";
 import { labelKode } from "@/lib/kode";
 import { dapatDitindaklanjutiEws, kritisAktif, pesanTutupMassal } from "@/lib/ews/kritis";
@@ -59,7 +59,7 @@ import { NotifikasiPreferensi } from "./notifikasi-preferensi";
 import { PanelSinyalPipelineMl } from "./sinyal-pipeline-ml";
 import { PemilihSiklusMl } from "@/components/ml/siklus-ml";
 
-const TAB = ["peringatan", "ambang"] as const;
+const TAB = TAB_HALAMAN["/ews"];
 const URUTAN_TINGKAT: Severity[] = ["KRITIS", "SIAGA", "WASPADA", "INFO"];
 const ARTI_TINGKAT: Record<Severity, { singkat: string; arti: string }> = {
   KRITIS: {
@@ -242,9 +242,9 @@ function AturanAmbang() {
 }
 
 export function EwsPage() {
-  const params = useSearchParams();
-  const sev = params.get("severity");
-  const sorot = params.get("id");
+  const [segmen] = useSegmenHalaman();
+  const sev = segmen.tingkat ?? null;
+  const sorot = segmen.id ?? null;
   const [tab, setTab] = useTabHalaman(TAB, "peringatan");
   const { data, isLoading, error, refetch } = useEwsList();
   const patch = (aksi: string) =>
@@ -254,7 +254,7 @@ export function EwsPage() {
         ? "DIESKALASI"
         : "SELESAI") as StatusEws;
   const mut = useAksiEws((r, a) => ({ ...r, status: patch(a) }));
-  // Detail yang terbuka ikut tersegarkan setelah aksi (invalidate di atas); ?id= dari feed langsung membukanya.
+  // Detail yang terbuka ikut tersegarkan setelah aksi (invalidate di atas); /ews/<id> dari feed langsung membukanya.
   const [detailId, setDetailId] = useState<string | null>(sorot);
   useEffect(() => {
     if (sorot) setDetailId(sorot);

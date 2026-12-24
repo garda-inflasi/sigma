@@ -1,7 +1,8 @@
 "use client";
 
 import { ShieldX } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { EmptyState } from "@/components/garda/empty-state";
 import { HalamanPas } from "@/components/garda/halaman-pas";
 import { PageHeader } from "@/components/garda/page-header";
@@ -11,7 +12,7 @@ import { TabCepat } from "./tab-cepat";
 import { TabKebijakan } from "./tab-kebijakan";
 import { TabRiwayat } from "./tab-riwayat";
 
-const TAB = ["kebijakan", "cepat", "riwayat"] as const;
+const TAB = TAB_HALAMAN["/impersonasi"];
 type TabImpersonasi = (typeof TAB)[number];
 
 /**
@@ -21,22 +22,7 @@ type TabImpersonasi = (typeof TAB)[number];
  */
 export function ImpersonasiPage() {
   const boleh = useCan("impersonasi.kelola");
-  const mentah = useSearchParams().get("tab");
-  const tab: TabImpersonasi = TAB.includes(mentah as TabImpersonasi)
-    ? (mentah as TabImpersonasi)
-    : "kebijakan";
-  // History API: berpindah tab tidak perlu memuat ulang data server, dan draf kebijakan tidak terganggu navigasi.
-  const setTab = (nilai: TabImpersonasi) => {
-    const q = new URLSearchParams(window.location.search);
-    if (nilai === "kebijakan") q.delete("tab");
-    else q.set("tab", nilai);
-    const qs = q.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${qs ? `?${qs}` : ""}`,
-    );
-  };
+  const [tab, setTab] = useTabHalaman<TabImpersonasi>(TAB, "kebijakan");
 
   if (!boleh) {
     return (

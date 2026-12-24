@@ -865,7 +865,7 @@ describe("PenggunaPage: dialog ubah pengguna", () => {
       within(dialog)
         .getByRole("link", { name: "Lihat di audit trail" })
         .getAttribute("href"),
-      "/audit?entitas=pengguna&entitas_id=u-ani",
+      "/audit/pengguna/u-ani",
     );
 
     assert.ok(within(dialog).getByRole("tab", { name: "Izin langsung" }), "tab hanya untuk pengelola");

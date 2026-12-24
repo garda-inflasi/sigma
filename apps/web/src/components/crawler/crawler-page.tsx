@@ -60,6 +60,7 @@ import { useCan, useOptionalSession } from "@/lib/auth/session-context";
 import type { Tone } from "@/lib/design/tokens";
 import { formatAngka, formatRelatif, formatTanggal } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { ease } from "@/lib/motion/presets";
 import {
   useCrawlerFreshness,
@@ -72,7 +73,7 @@ import { useJadwalData } from "@/lib/query/indikator-hooks";
 import { qk } from "@/lib/query/keys";
 import { cn } from "@/lib/utils";
 
-const TAB = ["monitoring", "siklus"] as const;
+const TAB = TAB_HALAMAN["/crawler"];
 
 const KATEGORI_TONE: Record<
   SumberKesegaranMlResponse["kategori"],
@@ -745,7 +746,7 @@ export function CrawlerPage() {
           <div className="flex items-center gap-2 shrink-0">
             {bolehLihatData && (
               <Link
-                href="/data/indikator?tab=jadwal"
+                href="/data/indikator/jadwal"
                 title="Validitas, rilis berikutnya, dan rekomendasi tarik ulang tiap dataset"
                 className={cn(
                   "inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap shadow-ambient-xs transition-colors",

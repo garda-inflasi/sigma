@@ -143,7 +143,7 @@ describe("PetaPage: perkiraan neraca", () => {
 
   it("tab Neraca menampilkan kedua sisi hitungan dan labelnya", async () => {
     pasang([marker()], true, [BERAS]);
-    renderHalaman(<PetaPage />, { url: "/peta?tab=neraca" });
+    renderHalaman(<PetaPage />, { url: "/peta/neraca" });
     assert.ok((await screen.findAllByText("1.246,2 ton")).length > 0);
     assert.ok(screen.getAllByText("Perkiraan").length > 0);
     assert.equal(screen.queryByText("Δ harga"), null);
@@ -157,7 +157,7 @@ describe("PetaPage: perkiraan neraca", () => {
         perkiraan: true,
       },
     ]);
-    renderHalaman(<PetaPage />, { url: "/peta?tab=rute" });
+    renderHalaman(<PetaPage />, { url: "/peta/rute" });
     assert.ok((await screen.findAllByText("1.243,8 ton")).length > 0);
     assert.ok(screen.getAllByText("Perkiraan").length > 0);
     assert.ok(screen.getByText(/belum menjadi usulan sampai rencananya disimpan/));

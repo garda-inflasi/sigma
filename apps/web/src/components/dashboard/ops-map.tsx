@@ -45,10 +45,10 @@ export function OpsMap() {
           metaStatus={metaStatus}
           isLoading={memuat}
           className="mt-2 h-72 lg:h-auto lg:min-h-0 lg:flex-1"
-          onSelect={(kode) => router.prefetch(`/peta?wilayah=${kode}`)}
+          onSelect={(kode) => router.prefetch(`/peta/${kode}`)}
           aksiPopup={{
             label: "Buka detail",
-            onClick: (kode) => router.push(`/peta?wilayah=${kode}`),
+            onClick: (kode) => router.push(`/peta/${kode}`),
           }}
         />
       )}

@@ -2937,7 +2937,7 @@ paths:
 
         `audit` memuat paling banyak 100 baris `audit_log` yang menyebut entri (aksi input, atau aksi massal yang
         memuat ID entri di `metadata.ids`), yang terlama lebih dulu; rincian lengkap ada di halaman audit trail
-        (`/audit?entitas=entri_harga&entitas_id={id}`).
+        (`/audit/entri_harga/{id}`).
 
         Akses sama dengan `/v1/harga/{id}/riwayat`: entri dalam cakupan baris pemanggil; di luar cakupan 404.
       operationId: getHargaLineage

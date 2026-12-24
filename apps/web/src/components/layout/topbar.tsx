@@ -177,7 +177,7 @@ export function Topbar() {
           <Link
             href={
               can(user, "intervensi.lihat")
-                ? `/intervensi?siklus=${siklus!.siklus}`
+                ? `/intervensi/${siklus!.siklus}`
                 : "#"
             }
             title={keteranganSiklus(siklus!) || undefined}

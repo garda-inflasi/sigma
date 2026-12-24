@@ -30,6 +30,8 @@ import { PageHeader } from "@/components/garda/page-header";
 import { SpringButton } from "@/components/garda/spring-button";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { ViewTabs } from "@/components/garda/view-tabs";
+import { gantiUrl, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -659,20 +661,9 @@ function MenuAksiPengguna({
 }
 
 export function PenggunaPage() {
-  // Tab ikut URL lewat History API, sama seperti keadaan tabel, supaya berpindah tab tidak memuat ulang data server.
+  // Tab ada di path (`/pengguna/matriks`); keadaan tabel di query, keduanya lewat History API.
   const searchParams = useSearchParams();
-  const tab = searchParams.get("tab") === "matriks" ? "matriks" : "daftar";
-  const setTab = useCallback((nilai: "daftar" | "matriks") => {
-    const q = new URLSearchParams(window.location.search);
-    if (nilai === "daftar") q.delete("tab");
-    else q.set("tab", nilai);
-    const qs = q.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${qs ? `?${qs}` : ""}`,
-    );
-  }, []);
+  const [tab, setTab] = useTabHalaman(TAB_HALAMAN["/pengguna"], "daftar");
   // Keadaan tabel hidup di URL (pencarian, filter, urutan, halaman): muat ulang dan tombol kembali memulihkannya.
   const tabelState = useMemo(
     () => parseStateTabel(searchParams),
@@ -704,15 +695,7 @@ export function PenggunaPage() {
         )
       )
         return;
-      const q = new URLSearchParams(qs);
-      const tabUrl = new URLSearchParams(window.location.search).get("tab");
-      if (tabUrl) q.set("tab", tabUrl);
-      const tujuan = q.toString();
-      window.history[mode === "push" ? "pushState" : "replaceState"](
-        null,
-        "",
-        `${window.location.pathname}${tujuan ? `?${tujuan}` : ""}`,
-      );
+      gantiUrl(window.location.pathname + (qs ? `?${qs}` : ""), mode);
     },
     [],
   );

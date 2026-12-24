@@ -47,7 +47,7 @@ export function EwsSummary({ data }: { data: RingkasanEksekutif["ews"] }) {
           return (
             <Link
               key={s}
-              href={`/ews?severity=${s}`}
+              href={`/ews/${s.toLowerCase()}`}
               className={cn(
                 "min-w-0 rounded-md px-2 py-1 transition-shadow hover:shadow-ambient-sm",
                 t.soft,
@@ -88,7 +88,7 @@ export function InterventionSummary({
           return (
             <li key={s}>
               <Link
-                href={`/intervensi?siklus=${s}`}
+                href={`/intervensi/${s}`}
                 title={m.deskripsi}
                 className={cn(
                   "flex items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-secondary",
@@ -214,7 +214,7 @@ export function LatestBrief() {
             {b.jumlahRekomendasi} rekomendasi · {formatRelatif(b.diperbarui)}
           </p>
           <SpringLink
-            href={`/policy-brief?id=${b.id}`}
+            href={`/policy-brief/${b.id}`}
             size="sm"
             variant={bisaSusun ? "primary" : "soft"}
             className="shrink-0"

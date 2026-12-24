@@ -4,6 +4,7 @@ import { HalamanPas, IsiPas } from "@/components/garda/halaman-pas";
 import { Shimmer } from "@/components/garda/shimmer";
 import { getSession } from "@/lib/auth/session";
 import { can } from "@/lib/rbac/permissions";
+import { periksaSegmen } from "@/lib/rute/periksa-segmen";
 
 export const metadata = { title: "Dashboard operasional" };
 
@@ -24,7 +25,12 @@ function OperasionalSkeleton() {
   );
 }
 
-export default async function OperasionalPage() {
+export default async function OperasionalPage({
+  params,
+}: {
+  params: Promise<{ segmen?: string[] }>;
+}) {
+  await periksaSegmen("/operasional", params);
   const user = await getSession();
 
   return (

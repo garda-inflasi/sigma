@@ -1,7 +1,6 @@
 "use client";
 
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { useRouter } from "next/navigation";
 import { useCallback, useContext, useMemo } from "react";
 import {
   bersihkanFilter,
@@ -9,8 +8,18 @@ import {
   type FilterOperasional,
   type SaringanOperasional,
 } from "@/lib/api/dashboard";
+import { ubahQuery } from "@/lib/hooks/use-tab-halaman";
 
 const MAKS_RENTANG_HARI = 90;
+
+/** Menulis filter ke query URL; tab (path) dan parameter lain seperti `cycle_id` tidak ikut berubah. */
+function tulisFilter(filter?: FilterOperasional) {
+  ubahQuery((q) => {
+    for (const k of ["kabupaten_kode", "komoditas_kode", "dari", "sampai"])
+      q.delete(k);
+    new URLSearchParams(toFilterQuery(filter)).forEach((v, k) => q.set(k, v));
+  });
+}
 
 /** Memeriksa apakah pasangan tanggal dari..sampai valid (dari <= sampai dan rentang <= 90 hari). */
 export function validasiRentangTanggal(
@@ -41,7 +50,6 @@ export function validasiRentangTanggal(
  */
 export function useFilterOperasional() {
   const searchParams = useContext(SearchParamsContext);
-  const router = useRouter();
 
   const mentah = useMemo<FilterOperasional>(
     () =>
@@ -80,29 +88,17 @@ export function useFilterOperasional() {
     [mentah.kabupatenKode, mentah.komoditasKode],
   );
 
-  // Mengubah filter tidak boleh memindahkan pengguna dari tab yang sedang dibuka.
-  const tab = searchParams?.get("tab");
-  const keUrl = useCallback(
-    (f?: FilterOperasional) => {
-      const q = new URLSearchParams(toFilterQuery(f));
-      if (tab) q.set("tab", tab);
-      const s = q.toString();
-      return s ? `/operasional?${s}` : "/operasional";
-    },
-    [tab],
-  );
-
   const setFilter = useCallback(
     (patch: Partial<FilterOperasional>) => {
       const merged = bersihkanFilter({ ...mentah, ...patch });
-      router.replace(keUrl(merged), { scroll: false });
+      tulisFilter(merged);
     },
-    [mentah, router, keUrl],
+    [mentah],
   );
 
   const resetFilter = useCallback(() => {
-    router.replace(keUrl(), { scroll: false });
-  }, [router, keUrl]);
+    tulisFilter();
+  }, []);
 
   const adaFilter = Boolean(
     mentah.kabupatenKode ||

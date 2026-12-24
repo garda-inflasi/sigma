@@ -23,18 +23,18 @@ describe("bacaTabProfil", () => {
 });
 
 describe("hrefTabProfil", () => {
-  it("tab bawaan tanpa query, tab lain dengan ?tab=", () => {
+  it("tab bawaan tanpa query, tab lain sebagai segmen path", () => {
     assert.equal(hrefTabProfil("profil"), "/profil");
-    assert.equal(hrefTabProfil("ganti-password"), "/profil?tab=ganti-password");
-    assert.equal(hrefTabProfil("mfa"), "/profil?tab=mfa");
-    assert.equal(hrefTabProfil("keamanan"), "/profil?tab=keamanan");
-    assert.equal(hrefTabProfil("aktivitas"), "/profil?tab=aktivitas");
+    assert.equal(hrefTabProfil("ganti-password"), "/profil/ganti-password");
+    assert.equal(hrefTabProfil("mfa"), "/profil/mfa");
+    assert.equal(hrefTabProfil("keamanan"), "/profil/keamanan");
+    assert.equal(hrefTabProfil("aktivitas"), "/profil/aktivitas");
   });
 
   it("URL setiap tab terbaca kembali sebagai tab yang sama", () => {
     for (const tab of TAB_PROFIL) {
       const url = new URL(hrefTabProfil(tab), "http://localhost");
-      assert.equal(bacaTabProfil(url.searchParams.get("tab")), tab);
+      assert.equal(bacaTabProfil(url.pathname.split("/")[2]), tab);
     }
   });
 });

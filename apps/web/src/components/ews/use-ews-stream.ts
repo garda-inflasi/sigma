@@ -12,6 +12,7 @@ import { useSession } from "@/lib/auth/session-context";
 import type { EwsAlert } from "@/lib/data/types";
 import { severityMeta } from "@/lib/design/tokens";
 import { dapatDitindaklanjutiEws, terapkanPeristiwaKritis } from "@/lib/ews/kritis";
+import { peringatanTampil } from "@/lib/ews/tampil-peringatan";
 import { useAksiEws } from "@/lib/query/hooks";
 import { qk } from "@/lib/query/keys";
 import { can } from "@/lib/rbac/permissions";
@@ -46,7 +47,7 @@ export function useEwsStream() {
       if (!diumumkan) return;
       catat(a.id);
       // Toast KRITIS dirender PengelolaToastKritis dari data di atas supaya bertahan sampai ditindaklanjuti.
-      if (a.severity !== "KRITIS" && severityMeta[a.severity].rank >= 2) {
+      if (peringatanTampil() && a.severity !== "KRITIS" && severityMeta[a.severity].rank >= 2) {
         const siapTindak = dapatDitindaklanjutiEws(a, MODE_MOCK);
         notifyEws(a, {
           onView: () => router.push(siapTindak ? `/ews?id=${a.id}` : `/ews?severity=${encodeURIComponent(a.severity)}`),

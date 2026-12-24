@@ -25,6 +25,7 @@ import {
   ItemMenuImpersonasi,
   useImpersonasiTersedia,
 } from "@/components/impersonasi/menu-impersonasi";
+import { SakelarPeringatan } from "@/components/ews/sakelar-peringatan";
 import { TombolKembaliPeran } from "@/components/impersonasi/tombol-kembali";
 import {
   DropdownMenu,
@@ -169,6 +170,8 @@ export function Topbar() {
           </span>
           <Kbd>⌘K</Kbd>
         </button>
+
+        {can(user, "ews.lihat") && <SakelarPeringatan />}
 
         {meta && (
           <Link

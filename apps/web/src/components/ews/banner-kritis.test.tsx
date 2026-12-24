@@ -17,7 +17,9 @@ import {
   renderHalaman,
   type FetchPalsu,
 } from "@/test/render";
+import { COOKIE_PERINGATAN } from "@/lib/ews/tampil-peringatan";
 import { BannerKritis } from "./banner-kritis";
+import { SakelarPeringatan } from "./sakelar-peringatan";
 
 const kritis = (id: string, status: EwsAlertResponse["status"] = "BARU"): EwsAlertResponse => ({
   id,
@@ -48,6 +50,9 @@ beforeEach(() => {
   api = pasangFetchPalsu({ "GET /v1/ews": () => amplop(server) });
 });
 afterEach(() => api.pulihkan());
+afterEach(() => {
+  document.cookie = `${COOKIE_PERINGATAN}=; path=/; max-age=0`;
+});
 // Sonner melepas toast dengan timer ~200 ms; tunggu sebelum window tes dibongkar supaya timernya tidak melempar.
 afterEach(() => new Promise<void>((selesai) => setTimeout(selesai, 260)));
 
@@ -171,6 +176,38 @@ describe("BannerKritis", () => {
     await waitFor(() => assert.equal(toast().length, 0));
 
     renderHalaman(<BannerKritis />, { sesi: pemegangAkui() });
+    await waitFor(() => assert.equal(toast().length, 1));
+  });
+
+  it("sakelar mati: banner dan toast hilang, pilihan bertahan setelah muat ulang, lalu dapat dinyalakan lagi", async () => {
+    server = [kritis("1")];
+    const isi = (
+      <>
+        <SakelarPeringatan />
+        <BannerKritis />
+      </>
+    );
+    const sakelar = () => screen.getByRole("switch");
+    const pertama = renderHalaman(isi, { sesi: pemegangAkui() });
+    await waitFor(() => assert.equal(toast().length, 1));
+    assert.equal(sakelar().getAttribute("aria-checked"), "true");
+
+    await pertama.user.click(sakelar());
+    await waitFor(() => assert.equal(toast().length, 0));
+    assert.equal(screen.queryByTestId("banner-kritis"), null);
+    assert.match(document.cookie, /garda_peringatan=mati/);
+    assert.equal(api.ke("POST", "/v1/ews/bulk").length, 0, "status di server tidak berubah");
+    pertama.unmount();
+
+    const kedua = renderHalaman(isi, { sesi: pemegangAkui() });
+    assert.equal(sakelar().getAttribute("aria-checked"), "false");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(screen.queryByTestId("banner-kritis"), null);
+
+    await kedua.user.click(sakelar());
+    await screen.findByTestId("banner-kritis");
     await waitFor(() => assert.equal(toast().length, 1));
   });
 

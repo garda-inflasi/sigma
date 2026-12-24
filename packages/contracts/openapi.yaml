@@ -7980,6 +7980,12 @@ paths:
                             cycle_id: {type: string, nullable: true}
                             data_sampai: {type: string, format: date, nullable: true, description: Tanggal harga atau data terbaru yang dipakai}
                             jumlah: {type: integer, description: Deret terbit (LATIH) atau baris baru (CRAWL)}
+                            baris_baru_siklus:
+                              type: object
+                              nullable: true
+                              description: "CRAWL: baris baru per sumber dari seluruh crawl yang dimulai bersamaan; LATIH: null"
+                              additionalProperties: {type: integer}
+                              example: {SP2KP: 465, PIHPS: 33}
                             pesan: {type: string}
                             ringkasan: {type: object}
         "400":

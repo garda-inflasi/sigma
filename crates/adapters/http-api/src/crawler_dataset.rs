@@ -155,7 +155,7 @@ pub fn label_status(status: &str) -> &str {
 fn lokasi_relatif(r: &RunDataset, s3: Option<&S3ArchiveReader>) -> Option<String> {
     let bucket = s3?.bucket();
     raw_parquet_key(&r.s3_prefix, bucket).ok()?;
-    let folder = r.s3_prefix.trim().strip_prefix("s3://")?.split_once('/')?.1;
+    let folder = r.s3_prefix.trim().strip_prefix("s3://")?.strip_prefix(bucket)?.strip_prefix('/')?;
     Some(folder.to_string())
 }
 

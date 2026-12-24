@@ -62,6 +62,38 @@ pub struct RawBatch {
     pub records: Vec<RawPriceRecord>,
     pub keys: Vec<String>,
     pub rejected: Vec<String>,
+    /// Runs whose turn is over: read, or not usable now or later. A run that failed on a storage error is not here.
+    pub settled: Vec<RawRun>,
+}
+
+/// Runs that no successful training has settled yet. Compared by run and hash, not by time, so a run that is
+/// committed late, or written again under the same id, is never missed.
+pub async fn unsettled_runs(pool: &PgPool, runs: &[RawRun]) -> Result<Vec<RawRun>, DomainError> {
+    let known: BTreeSet<(String, String)> =
+        sqlx::query_as("SELECT crawl_run_id, payload_sha256 FROM public.ml_training_inputs")
+            .fetch_all(pool)
+            .await
+            .map_err(|e| DomainError::Storage(format!("gagal membaca ml_training_inputs: {e}")))?
+            .into_iter()
+            .collect();
+    Ok(runs.iter().filter(|r| !known.contains(&(r.run_id.clone(), r.sha256.clone()))).cloned().collect())
+}
+
+/// Remember the runs a successful training has settled.
+pub async fn settle_runs(pool: &PgPool, runs: &[RawRun]) -> Result<(), DomainError> {
+    let (ids, hashes): (Vec<&str>, Vec<&str>) = runs.iter().map(|r| (r.run_id.as_str(), r.sha256.as_str())).unzip();
+    sqlx::query(
+        "INSERT INTO public.ml_training_inputs (crawl_run_id, payload_sha256)
+         SELECT DISTINCT ON (id) id, sha FROM unnest($1::text[], $2::text[]) AS t(id, sha)
+         ON CONFLICT (crawl_run_id) DO UPDATE
+            SET payload_sha256 = EXCLUDED.payload_sha256, dilatih_pada = now()",
+    )
+    .bind(ids)
+    .bind(hashes)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|e| DomainError::Storage(format!("gagal menyimpan ml_training_inputs: {e}")))
 }
 
 /// List `FRESH` runs with new rows about the last `history_days` days, newest first, without synthetic shadow data.
@@ -151,9 +183,9 @@ fn run_location(run: &RawRun, loc: RawLocation<'_>) -> Option<String> {
     }
     match recorded.strip_prefix("s3://") {
         Some(rest) => rest
-            .split_once('/')
-            .filter(|(bucket, _)| *bucket == loc.bucket)
-            .map(|(_, key)| key.to_string()),
+            .strip_prefix(loc.bucket)
+            .and_then(|r| r.strip_prefix('/'))
+            .map(str::to_string),
         None => (!recorded.starts_with('/')).then(|| recorded.to_string()),
     }
 }
@@ -181,21 +213,29 @@ pub async fn load_runs(
         let is_snapshot = SNAPSHOT_SOURCES.contains(&run.sumber.as_str());
         let series = (run.sumber.as_str(), run.dataset.as_str());
         if is_snapshot && snapshots_done.contains(&series) {
+            batch.settled.push(run.clone());
             continue;
         }
         let Some(location) = run_location(run, loc) else {
             elsewhere += 1;
+            batch.settled.push(run.clone());
             continue;
         };
         match read_run(store, &location, &run.sha256).await {
             Ok((keys, records)) => {
                 batch.keys.extend(keys);
                 batch.records.extend(records);
+                batch.settled.push(run.clone());
                 if is_snapshot {
                     snapshots_done.insert(series);
                 }
             }
-            Err(reason) => batch.rejected.push(format!("{}: {reason}", run.run_id)),
+            Err(refused) => {
+                if !refused.retry {
+                    batch.settled.push(run.clone());
+                }
+                batch.rejected.push(format!("{}: {}", run.run_id, refused.reason));
+            }
         }
     }
     // One line for all of them: after a bucket change this is every older run, in every cycle.
@@ -208,26 +248,41 @@ pub async fn load_runs(
     batch
 }
 
+/// Why a run was not read, and whether the next cycle may succeed.
+struct Refused {
+    reason: String,
+    retry: bool,
+}
+
+impl Refused {
+    fn storage(e: DomainError) -> Self {
+        Self { reason: e.to_string(), retry: true }
+    }
+    fn for_good(reason: String) -> Self {
+        Self { reason, retry: false }
+    }
+}
+
 async fn read_run(
     store: &dyn AsyncObjectStore,
     location: &str,
     expected_sha: &str,
-) -> Result<(Vec<String>, Vec<RawPriceRecord>), String> {
-    let keys = run_keys(store, location).await.map_err(|e| e.to_string())?;
+) -> Result<(Vec<String>, Vec<RawPriceRecord>), Refused> {
+    let keys = run_keys(store, location).await.map_err(Refused::storage)?;
     if keys.is_empty() {
-        return Err(format!("tidak ada berkas .parquet di '{location}'"));
+        return Err(Refused::for_good(format!("tidak ada berkas .parquet di '{location}'")));
     }
     // The recorded hash describes a single file.
     let verify = !expected_sha.is_empty() && keys.len() == 1;
     let mut records = Vec::new();
     for key in &keys {
-        let obj = store.get_bytes(key).await.map_err(|e| e.to_string())?;
+        let obj = store.get_bytes(key).await.map_err(Refused::storage)?;
         if verify && obj.sha256 != expected_sha {
-            return Err(format!(
+            return Err(Refused::for_good(format!(
                 "hash '{key}' tidak cocok dengan crawl_runs (ditimpa lingkungan lain?)"
-            ));
+            )));
         }
-        records.extend(decode_raw_prices_parquet(obj.bytes).map_err(|e| e.to_string())?);
+        records.extend(decode_raw_prices_parquet(obj.bytes).map_err(|e| Refused::for_good(e.to_string()))?);
     }
     Ok((keys, records))
 }
@@ -341,6 +396,7 @@ mod tests {
         assert_eq!(batch.records.len(), 1);
         assert_eq!(batch.records[0].nilai, Some(2.0));
         assert_eq!(batch.rejected.len(), 1, "run tanpa berkas dilaporkan");
+        assert_eq!(batch.settled.len(), 3, "tidak ada yang memicu latihan ulang di siklus berikutnya");
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub mod silver;
 pub mod tx;
 
 pub use crawl::{
-    CrawlDetails, CrawlRunUpsert, RawHargaViewRow, find_failed_sources, has_duplicate_source_sha, latest_successful_crawl_date, paused_sources, read_raw_harga_view, try_lock_crawler_job, upsert_crawl_run,
+    CrawlDetails, CrawlRunUpsert, RawHargaViewRow, find_failed_sources, has_duplicate_source_sha, latest_successful_crawl_date, newest_stored_source_sha, paused_sources, read_raw_harga_view, try_lock_crawler_job, upsert_crawl_run,
 };
 pub use crawl_keys::{
     DatasetScope, commit_run_with_keys, finish_backfill_chunk, finished_backfill_chunks, load_data_keys,

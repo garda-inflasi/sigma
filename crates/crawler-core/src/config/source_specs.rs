@@ -51,6 +51,12 @@ pub fn is_archive_only(dataset: &str) -> bool {
     [SP2KP_MARKET_DATASET.0, SP2KP_VARIANT_DATASET.0, SP2KP_TABULATION_DATASET.0].contains(&dataset)
 }
 
+/// Consumer prices per regency: the only data whose change is a reason to train again. The model also reads weather,
+/// BPS and DJPK figures, but takes their newest values along with the next price.
+pub fn feeds_training(dataset: &str) -> bool {
+    [PIHPS_DAILY_DATASET.0, SP2KP_DATASET.0, BAPANAS_DATASET.0, FIELD_ENTRIES_DATASET.0].contains(&dataset)
+}
+
 pub fn to_dataset(spec: (&str, &str, &str, u32, u32)) -> DatasetDefinition {
     DatasetDefinition::new(spec.0, spec.1, spec.2, spec.3, spec.4)
 }
@@ -120,6 +126,8 @@ pub const BPS_ANNUAL_KEYS: &[(&str, &str, i32)] = &[
 /// Sources with figures of every day, and their datasets that are asked for again during the morning. The SP2KP
 /// statistics are left out: they repeat the same prices and are read once a day.
 pub const DAILY_RECHECK_SOURCES: [&str; 5] = ["PIHPS", "SP2KP", "BAPANAS", "BMKG", "OPEN_METEO"];
+/// Datasets of SP2KP asked for in the afternoon, when it publishes the prices of the day.
+pub const AFTERNOON_RECHECK_DATASETS: [&str; 3] = [SP2KP_DATASET.0, SP2KP_PROVINCE_DATASET.0, SP2KP_HET_DATASET.0];
 pub const DAILY_RECHECK_DATASETS: [&str; 8] = [
     PIHPS_DAILY_DATASET.0,
     SP2KP_DATASET.0,

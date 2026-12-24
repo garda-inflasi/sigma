@@ -827,6 +827,29 @@ mod tests {
     }
 
     /// 1105 is Aceh Barat for SP2KP and Aceh Timur for BPS; the application must read the BPS code.
+    /// Checked by name against the region list SP2KP itself publishes, so a wrong pair cannot confirm itself.
+    #[test]
+    fn all_23_regencies_of_aceh_map_one_to_one_to_bps() {
+        use crawler_core::config::reference_catalog::{REGENCIES, regency_by_code};
+        use std::collections::BTreeSet;
+        let portal = fixture("statistik_kabkota");
+        let rows = portal["data"].as_array().cloned().unwrap_or_default();
+        let ds = to_dataset(SP2KP_DATASET);
+        let (mut stored, mut moved) = (BTreeSet::new(), 0);
+        for row in &rows {
+            let (code, name) = (text(row.get("kode_kab_kota")), text(row.get("nama_kab_kota")));
+            // The region written with every daily price, from which training takes its features.
+            let spec = series(&ds, "harga", format!("BRS-MED:{code}"), "Rp/kg", 52, bps_region(&code), "u");
+            let bps = spec.regency_code.unwrap_or_default();
+            assert_eq!(regency_by_code(&bps).map(|r| r.name), Some(name.as_str()), "SP2KP {code}");
+            moved += usize::from(bps != code);
+            assert!(stored.insert(bps), "{name} memakai kode BPS yang sudah dipakai");
+        }
+        assert_eq!(stored, REGENCIES.iter().map(|r| r.code.to_string()).collect());
+        assert_eq!((rows.len(), SP2KP_TO_BPS_REGIONS.len(), moved), (23, 23, 15));
+        assert_eq!(bps_region("1199"), None, "kode asing tidak ditebak");
+    }
+
     #[test]
     fn regencies_are_asked_for_by_sp2kp_code_and_stored_by_bps_code() {
         let adapter = Sp2kpKemendagAdapter::new("https://x", Some(vec!["1107".into()]));

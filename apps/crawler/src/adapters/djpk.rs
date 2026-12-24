@@ -308,7 +308,7 @@ impl DjpkKemenkeuAdapter {
             combined.request_count += 1;
             match self.regions_of(client, provinsi, newest_year).await {
                 Ok(regions) => regions,
-                Err(e) => return stopped(client, combined, &format!("katalog provinsi {provinsi}"), e),
+                Err(e) => return stopped(client, combined, provinsi, &format!("katalog provinsi {provinsi}"), e),
             }
         };
         let mut in_a_row = 0;
@@ -348,10 +348,9 @@ impl DjpkKemenkeuAdapter {
                         let refused =
                             matches!(e, CrawlerError::RobotsDisallowed(_) | CrawlerError::AntiBotChallenge(_) | CrawlerError::Cancelled);
                         if refused || in_a_row >= MAX_CONSECUTIVE_FAILURES {
-                            return stopped(client, combined, &what, e);
+                            return stopped(client, combined, provinsi, &what, e);
                         }
-                        combined.failed_count += 1;
-                        combined.warnings.push(client.redact_secrets(&format!("{what}: {e}")));
+                        count_failure(client, &mut combined, provinsi, &what, &e);
                     }
                 }
             }
@@ -360,8 +359,19 @@ impl DjpkKemenkeuAdapter {
     }
 }
 
+/// Status in an error text of the HTTP client ("... HTTP 500 dari https://...").
+fn http_status(message: &str) -> Option<u16> {
+    message.split("HTTP ").skip(1).find_map(|rest| rest.get(..3)?.parse().ok())
+}
+
 /// End a piece early. What was read is kept; a source that refuses the crawler before any data is skipped.
-fn stopped(client: &dyn HttpTransport, mut got: FetchOutcome, what: &str, e: CrawlerError) -> Result<FetchOutcome, CrawlerError> {
+fn stopped(
+    client: &dyn HttpTransport,
+    mut got: FetchOutcome,
+    provinsi: &str,
+    what: &str,
+    e: CrawlerError,
+) -> Result<FetchOutcome, CrawlerError> {
     let reason = client.redact_secrets(&format!("{what}: {e}"));
     match e {
         CrawlerError::Cancelled => return Err(e),
@@ -376,9 +386,23 @@ fn stopped(client: &dyn HttpTransport, mut got: FetchOutcome, what: &str, e: Cra
         }
         _ => {}
     }
-    got.failed_count += 1;
-    got.warnings.push(reason);
+    count_failure(client, &mut got, provinsi, what, &e);
     Ok(got)
+}
+
+/// Provinces besides Aceh are extra: the portal answers HTTP 500 for a few of them every time. That is reported, but
+/// does not fail the run.
+fn count_failure(client: &dyn HttpTransport, got: &mut FetchOutcome, provinsi: &str, what: &str, e: &CrawlerError) {
+    let reason = client.redact_secrets(&format!("{what}: {e}"));
+    got.failed_count += 1;
+    let portal_down = matches!(e, CrawlerError::TransientFetch(_) | CrawlerError::HttpFetch(_) | CrawlerError::CircuitOpen(_));
+    if provinsi == ACEH || !portal_down {
+        got.warnings.push(reason);
+        return;
+    }
+    tracing::warn!(provinsi, http_status = http_status(&reason), alasan = %reason, "data provinsi DJPK dilewati: portal gagal menjawab");
+    got.tolerated_count += 1;
+    got.warnings.push(format!("WARN dilewati, {reason}"));
 }
 
 #[async_trait]
@@ -514,6 +538,34 @@ mod tests {
         assert!(parse_apbd_export(&workbook(&[]).replace("Realisasi", "Pagu")).is_err());
         let none = apbd_outcome(&[], (2027, 1), &region("01", "00"), "https://djpk").unwrap_or_default();
         assert!(none.points.is_empty() && none.rejected_counts.contains_key("apbd_belum_tersedia"));
+    }
+
+    /// A portal that answers HTTP 500, as it does for province 39.
+    struct Down;
+
+    #[async_trait]
+    impl HttpTransport for Down {
+        async fn get_json(&self, url: &str, _: &[(&str, String)]) -> Result<Value, CrawlerError> {
+            Err(CrawlerError::TransientFetch(format!("HTTP 500 dari {url}")))
+        }
+        async fn get_text(&self, url: &str, _: &[(&str, String)]) -> Result<String, CrawlerError> {
+            Err(CrawlerError::TransientFetch(format!("HTTP 500 dari {url}")))
+        }
+        fn redact_secrets(&self, text: &str) -> String {
+            text.to_string()
+        }
+    }
+
+    #[tokio::test]
+    async fn http_500_is_a_warning_for_province_39_and_an_error_for_aceh() {
+        let adapter = DjpkKemenkeuAdapter::new("https://djpk.uji/csv_apbd", true, None);
+        let other = adapter.fetch_province(&Down, "39", &[(2026, 12)]).await.unwrap_or_default();
+        assert_eq!((other.failed_count, other.tolerated_count, other.skipped_reason), (1, 1, None));
+        assert!(other.warnings[0].contains("provinsi 39") && other.warnings[0].contains("HTTP 500"), "{:?}", other.warnings);
+        assert_eq!(http_status(&other.warnings[0]), Some(500));
+
+        let aceh = adapter.fetch_province(&Down, ACEH, &[(2026, 12)]).await.unwrap_or_default();
+        assert!(aceh.failed_count > 0 && aceh.tolerated_count == 0, "{aceh:?}");
     }
 
     /// Every year and month of the portal, in Aceh and in a region without a known BPS code.

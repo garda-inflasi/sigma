@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+kernel = { path = "../../kernel" }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 async-trait.workspace = true
@@ -30,4 +31,3 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-kernel = { path = "../../kernel" }

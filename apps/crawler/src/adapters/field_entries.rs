@@ -8,8 +8,11 @@ use crawler_core::config::source_specs::FIELD_ENTRIES_DATASET;
 use crawler_core::domain::{
     CrawlerError, DataPoint, FieldSyncOutcome, Frequency, SourceStatus, TimeSeriesSpec, TriggerType,
 };
+use crawler_core::schema::sha256_hex;
 use crawler_core::validation::validate_price;
-use pg_shared::{CrawlDetails, CrawlRunUpsert, RawHargaViewRow, read_raw_harga_view, upsert_crawl_run};
+use pg_shared::{
+    CrawlDetails, CrawlRunUpsert, RawHargaViewRow, newest_stored_source_sha, read_raw_harga_view, upsert_crawl_run,
+};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -56,6 +59,22 @@ pub fn field_rows_to_points(rows: &[RawHargaViewRow]) -> (Vec<DataPoint>, usize)
     (points, rejected)
 }
 
+/// Hash of what the entries say; the time of the sync is not part of it. Empty without entries.
+fn entries_sha(points: &[DataPoint]) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    let mut lines: Vec<String> = points
+        .iter()
+        .map(|p| {
+            let s = &p.series;
+            format!("{}|{}|{:?}|{}|{:?}", s.series_key, p.period, p.value, s.validation_status, p.attributes)
+        })
+        .collect();
+    lines.sort_unstable();
+    sha256_hex(lines.join("\n").as_bytes())
+}
+
 /// Execute one read-only `ml.v_raw_harga` -> ZSTD Parquet Zone 1 + `public.crawl_runs` sync.
 pub async fn sync_field_entries(
     pool: &PgPool,
@@ -80,8 +99,18 @@ pub async fn sync_field_entries(
     let mut s3_prefix = String::new();
     let mut sha = String::new();
     let mut last_date = points.iter().map(|p| p.period).max();
+    let source_sha = entries_sha(&points);
+    // This runs every hour. Unchanged entries are not stored again: a new file would look like new prices to train on.
+    let unchanged = !points.is_empty()
+        && newest_stored_source_sha(pool, "LAPANGAN", FIELD_ENTRIES_DATASET.0, &writer.storage_root())
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "entri lapangan sebelumnya tidak terbaca; disimpan lagi");
+                None
+            })
+            .is_some_and(|stored| stored == source_sha);
 
-    if !points.is_empty() && writer.has_backend() {
+    if !points.is_empty() && !unchanged && writer.has_backend() {
         let written = writer
             .write_run(
                 &run_id,
@@ -98,15 +127,18 @@ pub async fn sync_field_entries(
         last_date = written.last_available_date;
     }
 
+    let written = if unchanged { 0 } else { points.len() };
     let status = if points.is_empty() {
         SourceStatus::StaleCarriedForward
+    } else if unchanged {
+        SourceStatus::SkippedDuplicate
     } else {
         SourceStatus::Fresh
     };
     let message = format!(
         "entri sah {}, ditulis {}, ditolak {}",
         rows.len(),
-        points.len(),
+        written,
         rejected
     );
 
@@ -121,14 +153,14 @@ pub async fn sync_field_entries(
             started_at: now_utc,
             finished_at: Some(Utc::now()),
             status: status.as_pg_crawl_run_status().into(),
-            new_count: points.len() as i32,
+            new_count: written as i32,
             carried_forward_count: 0,
-            duplicate_count: 0,
+            duplicate_count: (points.len() - written) as i32,
             last_available_date: last_date,
             s3_prefix,
             schema_version: crawler_core::SCHEMA_VERSION.into(),
             payload_sha256: sha,
-            source_sha256: String::new(),
+            source_sha256: source_sha,
             details: CrawlDetails::default(),
             message: message.clone(),
             trigger: trigger.as_str().into(),
@@ -142,7 +174,7 @@ pub async fn sync_field_entries(
     Ok(FieldSyncOutcome {
         run_id,
         status,
-        written_count: points.len(),
+        written_count: written,
         deleted_count: 0,
         rejected_count: rejected,
         carried_forward_count: 0,

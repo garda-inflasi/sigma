@@ -160,6 +160,8 @@ function itemKeputusan(
   const pendorong = inf?.penyumbang
     .filter((p) => p.andil > 0)
     .sort((a, b) => b.andil - a.andil)[0];
+  // Tanpa satu pun angka andil, datanya belum dirilis; itu berbeda dari tidak ada komoditas yang mendorong naik.
+  const tanpaAndil = !inf || inf.penyumbang.length === 0;
   const terburuk = d?.neraca?.items
     .map((i) => ({
       nama: i.nama,
@@ -191,12 +193,18 @@ function itemKeputusan(
     },
     {
       label: "Pendorong terbesar",
-      nilai: !d ? "–" : (pendorong?.nama ?? "Belum ada"),
-      keterangan: pendorong
-        ? `+${pendorong.andil.toFixed(2).replace(".", ",")} poin ke inflasi`
-        : inf && inf.penyumbang.length === 0
-          ? "Menunggu data andil BPS"
-          : "Belum ada andil positif",
+      nilai: !d
+        ? "–"
+        : (pendorong?.nama ?? (tanpaAndil ? "Belum dirilis" : "Tidak ada")),
+      // Selama memuat, tinggi keterangan dipesan agar isi di bawah kartu tidak turun saat data tiba.
+      keterangan: !d ? (
+        <span aria-hidden className="block h-8" />
+      ) : pendorong
+          ? `+${pendorong.andil.toFixed(2).replace(".", ",")} poin ke inflasi`
+          : tanpaAndil
+            ? "Menunggu rilis data andil inflasi BPS"
+            : "Tidak ada komoditas yang mendorong naik",
+      kosong: !!d && tanpaAndil,
       tone: pendorong ? "waspada" : "netral",
       arti: "Komoditas dengan andil terbesar terhadap kenaikan inflasi bulan ini.",
     },
@@ -213,13 +221,16 @@ function itemKeputusan(
           : adaDefisit
             ? terburuk.nama
             : "Tidak ada",
-      keterangan: adaDefisit
+      keterangan: !d ? (
+        <span aria-hidden className="block h-[54px]" />
+      ) : adaDefisit
         ? `Kurang ${formatAngka(Math.abs(terburuk.selisih))} ton/bulan`
         : terburuk
           ? "Semua komoditas mencukupi"
           : beras
-            ? `Perkiraan: produksi ${beras.tahun} ${formatAngka(beras.rasio, 1)}× konsumsi`
+            ? `Produksi ${formatAngka(beras.rasio, 1)}× konsumsi; belum ada neraca resmi`
             : "Belum ada data neraca",
+      lencana: beras ? "Estimasi BPS" : undefined,
       tone: terburuk
         ? adaDefisit
           ? "defisit"
@@ -229,7 +240,9 @@ function itemKeputusan(
           : beras.rasio < 1
             ? "defisit"
             : "normal",
-      arti: GLOSARIUM.neraca,
+      arti: beras
+        ? `Produksi beras ${beras.tahun} dibanding konsumsi rumah tangga, dihitung dari angka produksi, konsumsi, dan penduduk BPS. Bukan neraca pangan resmi, yang belum tersedia.`
+        : GLOSARIUM.neraca,
       onClick: bukaNeraca,
     },
     {
@@ -251,14 +264,18 @@ function itemKeputusan(
   ];
 
   const utama = d?.prioritas?.[0];
-  if (utama) {
+  if (utama || !d) {
     items.push({
       label: "Prioritas perbaikan",
-      nilai: utama.kabupatenNama,
-      keterangan: `${utama.komoditasNama}, tekanan ${formatPersenBertanda(utama.tekananInflasiPct)}`,
-      tone: "defisit",
+      nilai: utama?.kabupatenNama ?? "–",
+      keterangan: utama ? (
+        `${utama.komoditasNama}, tekanan ${formatPersenBertanda(utama.tekananInflasiPct)}`
+      ) : (
+        <span aria-hidden className="block h-4" />
+      ),
+      tone: utama ? "defisit" : "netral",
       arti: "Kab/kota dengan tekanan inflasi dan risiko tertinggi; buka untuk penyebab dan rekomendasi.",
-      onClick: bukaDaerah,
+      onClick: utama && bukaDaerah,
     });
   }
 
@@ -403,6 +420,7 @@ export function ExecutiveDashboard() {
           <DataTerkini
             lampiran={mlAktif ? lampiran.data : undefined}
             inflasi={data?.inflasi?.periode}
+            memuat={isLoading || (mlAktif && lampiran.isLoading)}
           />
           <RingkasanKeputusan
             label="Ringkasan keputusan"

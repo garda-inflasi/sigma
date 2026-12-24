@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
-use crawler_core::config::source_specs::is_archive_only;
+use crawler_core::config::source_specs::{feeds_training, is_archive_only};
 use crawler_core::domain::{
     BLOCKED_CAPTCHA, CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport, RunSummary, SourceAdapter,
     SourceStatus, TriggerType,
@@ -51,9 +51,9 @@ pub struct MlTrigger {
 }
 
 /// Sources the training cycle is built on, most important first.
-const ML_TRIGGER_PRIORITY: &[&str] = &["PIHPS", "SP2KP", "BAPANAS", "LAPANGAN", "OPEN_METEO"];
+const ML_TRIGGER_PRIORITY: &[&str] = &["PIHPS", "SP2KP", "BAPANAS", "LAPANGAN"];
 
-/// Pick the run that justifies a training cycle, or `None` when the crawl stored nothing new.
+/// Pick the run that justifies a training cycle, or `None` when the crawl stored no new consumer price.
 pub fn select_ml_trigger(summaries: &[RunSummary]) -> Option<MlTrigger> {
     let rank = |s: &RunSummary| {
         ML_TRIGGER_PRIORITY
@@ -61,7 +61,7 @@ pub fn select_ml_trigger(summaries: &[RunSummary]) -> Option<MlTrigger> {
             .position(|src| *src == s.source_code)
             .unwrap_or(ML_TRIGGER_PRIORITY.len())
     };
-    let best = summaries.iter().filter(|s| s.has_new_data() && !is_archive_only(&s.dataset_name)).min_by_key(|s| rank(s))?;
+    let best = summaries.iter().filter(|s| s.has_new_data() && feeds_training(&s.dataset_name)).min_by_key(|s| rank(s))?;
     Some(MlTrigger {
         raw_key: best.parquet_key.clone()?,
         sumber: best.source_code.clone(),
@@ -79,8 +79,8 @@ pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> Str
         return "[INFO] ML tidak dipicu: ML_PIPELINE_SERVICE_URL kosong".into();
     }
     let Some(trigger) = select_ml_trigger(summaries) else {
-        tracing::info!("ml-worker tidak dipicu: crawl tidak menghasilkan data baru");
-        return "[INFO] ML tidak dipicu: tidak ada data baru dari crawl ini".into();
+        tracing::info!("ml-worker tidak dipicu: crawl tidak menghasilkan harga konsumen baru");
+        return "[INFO] ML tidak dipicu: tidak ada harga konsumen baru dari crawl ini".into();
     };
     let client = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(c) => c,
@@ -111,6 +111,30 @@ pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> Str
     }
 }
 
+/// New rows per source and dataset of one run, the sources with the most rows first. Datasets without new rows are
+/// left out, so two environments that differ show at once where.
+pub fn new_rows_by_source(summaries: &[RunSummary]) -> String {
+    let mut sources: BTreeMap<&str, (usize, BTreeMap<&str, usize>)> = BTreeMap::new();
+    for s in summaries {
+        let (total, datasets) = sources.entry(&s.source_code).or_default();
+        *total += s.new_count;
+        if s.new_count > 0 {
+            *datasets.entry(&s.dataset_name).or_default() += s.new_count;
+        }
+    }
+    let total: usize = sources.values().map(|(n, _)| n).sum();
+    let mut sources: Vec<_> = sources.into_iter().collect();
+    sources.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+    let parts: Vec<String> = sources
+        .into_iter()
+        .map(|(source, (n, datasets))| {
+            let detail: Vec<String> = datasets.iter().map(|(d, n)| format!("{d} {n}")).collect();
+            if detail.is_empty() { format!("{source} 0") } else { format!("{source} {n} ({})", detail.join(", ")) }
+        })
+        .collect();
+    format!("{total} baris baru: {}", parts.join("; "))
+}
+
 /// Changed values of a stored row are written again; the newest run wins when the data is read.
 const ALLOW_REVISION: bool = true;
 /// Longest wait for another run that is storing the same dataset.
@@ -119,6 +143,9 @@ const WRITE_LOCK_WAIT: Duration = Duration::from_secs(120);
 const EVENT_QUEUE: usize = 32;
 /// End of the run id of a piece whose host was busy. It matches no piece, so the piece stays due.
 const HOST_BUSY: &str = "host-sibuk";
+
+/// The source answered, but has nothing for these days: normal on a holiday or before it publishes.
+const NO_NEW_DATA: &str = "NO_NEW_DATA: sumber belum menerbitkan data baru (misalnya hari libur)";
 
 /// Operator-facing run message: counts plus the first concrete failure reason.
 fn build_run_message(outcome: &FetchOutcome, dedup: DedupSummary) -> String {
@@ -139,6 +166,10 @@ fn build_run_message(outcome: &FetchOutcome, dedup: DedupSummary) -> String {
             outcome.failed_count,
             outcome.request_count.max(outcome.failed_count)
         ));
+    }
+    let nothing = outcome.points.is_empty() && dedup == DedupSummary::default();
+    if nothing && outcome.failed_count == 0 && outcome.rejected_counts.is_empty() {
+        parts.push(NO_NEW_DATA.into());
     }
     if let Some(first) = outcome.warnings.first() {
         let label = if outcome.warnings.len() > 1 { "contoh" } else { "catatan" };
@@ -509,7 +540,15 @@ impl CrawlOrchestrator {
             locks.close().await;
         }
         finished.sort_by_key(|(index, _)| *index);
-        Ok(RunReport { summaries: finished.into_iter().map(|(_, s)| s).collect(), postponed_hosts })
+        let summaries: Vec<RunSummary> = finished.into_iter().map(|(_, s)| s).collect();
+        tracing::info!(
+            pemicu = trigger.as_str(),
+            cek = self.pick.check.as_deref(),
+            mulai = %ctx.started_at.to_rfc3339(),
+            ringkasan = %new_rows_by_source(&summaries),
+            "crawl selesai"
+        );
+        Ok(RunReport { summaries, postponed_hosts })
     }
 
     /// Record why the datasets of a busy host were not crawled, once per dataset and day.
@@ -760,7 +799,7 @@ impl CrawlOrchestrator {
             SourceStatus::Fresh
         } else if result.summary.duplikat > 0 {
             SourceStatus::SkippedDuplicate
-        } else if merged.failed_count > 0 {
+        } else if merged.failed_count > merged.tolerated_count {
             SourceStatus::Error
         } else {
             SourceStatus::StaleCarriedForward
@@ -903,10 +942,16 @@ mod tests {
     use super::*;
 
     fn run(source: &str, status: SourceStatus, new_count: usize) -> RunSummary {
+        use crawler_core::config::source_specs::{PIHPS_DAILY_DATASET, SP2KP_DATASET};
+        let dataset = match source {
+            "PIHPS" => PIHPS_DAILY_DATASET.0,
+            "SP2KP" => SP2KP_DATASET.0,
+            _ => "ds",
+        };
         RunSummary {
             run_id: format!("run-{source}"),
             source_code: source.into(),
-            dataset_name: "ds".into(),
+            dataset_name: dataset.into(),
             crawl_date: "2026-12-21".into(),
             status,
             new_count,
@@ -968,6 +1013,17 @@ mod tests {
         assert_eq!(seven.len(), DAILY_RECHECK_DATASETS.len(), "{seven:?}");
         assert!(seven.iter().all(|k| k.ends_with("-cek_harian07") && !eight.contains(k)), "{seven:?}");
 
+        // The afternoon reads three SP2KP datasets, each hour a piece of its own.
+        use crawler_core::config::source_specs::AFTERNOON_RECHECK_DATASETS;
+        let sp2kp: Vec<Arc<dyn SourceAdapter>> = vec![create_adapter("SP2KP", &orch.cfg, None).map(Arc::from)?];
+        let afternoon = |name: &str| -> Vec<String> {
+            let plan = orch.clone().for_check(name, &AFTERNOON_RECHECK_DATASETS).plan(&sp2kp, ctx, RunRange::default());
+            plan.iter().map(|p| p.key(ctx.trigger)).collect()
+        };
+        let (four, six) = (afternoon("cek_sore16"), afternoon("cek_sore18"));
+        assert_eq!(four.len(), AFTERNOON_RECHECK_DATASETS.len(), "{four:?}");
+        assert!(four.iter().all(|k| k.ends_with("-cek_sore16") && !six.contains(k) && !seven.contains(k)), "{four:?}");
+
         let backfill = keys(&orch, RunContext { trigger: TriggerType::Backfill, ..ctx });
         let years = |dataset: &str| backfill.iter().filter(|k| k.starts_with(&format!("BPS:{dataset}:"))).count();
         assert_eq!((years(BPS_CITY_INFLATION_DATASET), years("bps_inflasi")), (9, 4), "2019 and 2024 up to 2027");
@@ -984,9 +1040,9 @@ mod tests {
         let mut archive = run("SP2KP", SourceStatus::Fresh, 500);
         archive.dataset_name = "sp2kp_harga_pasar_aceh".into();
         assert_eq!(select_ml_trigger(&[archive]), None);
-        // Next to it, a source with changed data still triggers training.
-        let changed = run("BMKG", SourceStatus::Fresh, 74);
-        assert_eq!(select_ml_trigger(&[forced, changed]).map(|t| t.sumber), Some("BMKG".into()));
+        // Next to it, a price that changed still triggers training.
+        let changed = run("SP2KP", SourceStatus::Fresh, 74);
+        assert_eq!(select_ml_trigger(&[forced, changed]).map(|t| t.sumber), Some("SP2KP".into()));
     }
 
     #[test]
@@ -1002,6 +1058,57 @@ mod tests {
         let mixed = [run("OPEN_METEO", SourceStatus::Fresh, 9), run("PIHPS", SourceStatus::Fresh, 5)];
         let trigger = select_ml_trigger(&mixed).map(|t| (t.sumber, t.raw_key, t.run_id));
         assert_eq!(trigger, Some(("PIHPS".into(), "raw/PIHPS.parquet".into(), "run-PIHPS".into())));
+    }
+
+    /// Weather, BPS, DJPK and the SP2KP statistics are read along with the next price, never on their own.
+    #[test]
+    fn only_consumer_prices_start_training() {
+        use crawler_core::config::source_specs as specs;
+        let trigger = |source: &str, dataset: &str| {
+            let mut s = run(source, SourceStatus::Fresh, 40);
+            s.dataset_name = dataset.into();
+            select_ml_trigger(&[s]).is_some()
+        };
+        for (source, dataset) in [
+            ("PIHPS", specs::PIHPS_DAILY_DATASET.0),
+            ("SP2KP", specs::SP2KP_DATASET.0),
+            ("BAPANAS", specs::BAPANAS_DATASET.0),
+            ("LAPANGAN", specs::FIELD_ENTRIES_DATASET.0),
+        ] {
+            assert!(trigger(source, dataset), "{dataset}");
+        }
+        for (source, dataset) in [
+            ("BMKG", specs::BMKG_FORECAST_DATASET.0),
+            ("BMKG", specs::BMKG_WARNINGS_DATASET.0),
+            ("OPEN_METEO", specs::OPEN_METEO_ARCHIVE_DATASET.0),
+            ("SP2KP", specs::SP2KP_MARKET_DATASET.0),
+            ("SP2KP", specs::SP2KP_VARIANT_DATASET.0),
+            ("SP2KP", specs::SP2KP_TABULATION_DATASET.0),
+            ("SP2KP", specs::SP2KP_PROVINCE_DATASET.0),
+            ("SP2KP", specs::SP2KP_HET_DATASET.0),
+            ("DJPK", specs::DJPK_APBD_DATASET.0),
+            ("BPS", specs::BPS_CITY_INFLATION_DATASET),
+        ] {
+            assert!(!trigger(source, dataset), "{dataset}");
+        }
+    }
+
+    #[test]
+    fn new_rows_are_told_apart_by_source() {
+        let mut map = run("SP2KP", SourceStatus::Fresh, 5);
+        map.dataset_name = "sp2kp_peta_provinsi".into();
+        let mut daily = run("SP2KP", SourceStatus::Fresh, 460);
+        daily.dataset_name = "sp2kp_kemendag_harian".into();
+        let text = new_rows_by_source(&[run("PIHPS", SourceStatus::SkippedDuplicate, 0), map, daily]);
+        assert_eq!(text, "465 baris baru: SP2KP 465 (sp2kp_kemendag_harian 460, sp2kp_peta_provinsi 5); PIHPS 0");
+    }
+
+    #[test]
+    fn an_empty_answer_is_no_new_data() {
+        let message = build_run_message(&FetchOutcome { request_count: 23, ..FetchOutcome::default() }, DedupSummary::default());
+        assert!(message.contains("NO_NEW_DATA"), "{message}");
+        let failed = FetchOutcome { request_count: 1, failed_count: 1, ..FetchOutcome::default() };
+        assert!(!build_run_message(&failed, DedupSummary::default()).contains("NO_NEW_DATA"));
     }
 
     #[test]

@@ -87,7 +87,7 @@ const SUMBER = [
 const POLA: { judul: string; isi: string }[] = [
   {
     judul: "Pemicu",
-    isi: "Tiap jam pada menit ke-5, segera setelah crawler membawa data baru, atau tombol Latih Ulang ML.",
+    isi: "Segera setelah crawler membawa harga konsumen baru. Tiap jam dicek lagi dan dilewati bila harganya belum berubah. Tombol Latih Ulang ML selalu melatih.",
   },
   {
     judul: "Data",
@@ -125,6 +125,16 @@ export function teksModel(r: BarisRiwayat): string {
   return Object.entries(r.ringkasan.pemenang ?? {})
     .sort((a, b) => b[1] - a[1])
     .map(([k, n]) => `${namaModel(k).replace(/ \(.*\)$/, "")} ${formatAngka(n)}`)
+    .join(", ");
+}
+
+/** Baris baru satu siklus crawl per sumber, terbanyak dahulu: "SP2KP 465, PIHPS 33". Kosong bila hanya satu sumber. */
+export function teksBaruPerSumber(r: BarisRiwayat): string {
+  const sumber = Object.entries(r.baris_baru_siklus ?? {});
+  if (sumber.length < 2) return "";
+  return sumber
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => `${k} ${formatAngka(n)}`)
     .join(", ");
 }
 
@@ -373,6 +383,7 @@ function Baris({ r }: { r: BarisRiwayat }) {
   const latih = r.jenis === "LATIH";
   const model = latih ? teksModel(r) : "";
   const mape = r.ringkasan.mape_median;
+  const perSumber = teksBaruPerSumber(r);
   return (
     <tr className="border-t border-border/60 align-top hover:bg-secondary/40">
       <td className="num px-3 py-2 whitespace-nowrap">
@@ -421,6 +432,11 @@ function Baris({ r }: { r: BarisRiwayat }) {
         <span className="line-clamp-2 break-words" title={r.pesan}>
           {r.pesan || "–"}
         </span>
+        {perSumber && (
+          <span className="block break-words">
+            Baris baru siklus ini: {perSumber}
+          </span>
+        )}
       </td>
     </tr>
   );

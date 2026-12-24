@@ -30,7 +30,8 @@ use ml_data::medallion::{
     serving_archive_key,
 };
 use ml_data::raw_discovery::{
-    PRICE_SOURCES, RawBatch, RawLocation, WEATHER_SOURCES, list_fresh_runs, load_runs, validate_raw_key,
+    PRICE_SOURCES, RawBatch, RawLocation, WEATHER_SOURCES, list_fresh_runs, load_runs, settle_runs,
+    unsettled_runs, validate_raw_key,
 };
 use ml_data::raw_reader::filter_and_dedup_raw_prices;
 use ml_data::region_context::load_region_context;
@@ -107,6 +108,8 @@ pub struct WorkerOptions {
     pub seed_shadow: bool,
     pub shadow_prefix: Option<String>,
     pub raw_key: Option<String>,
+    /// Skip the cycle when no consumer price arrived since the last successful one. Off for a manual start.
+    pub only_new_prices: bool,
 }
 
 /// Inspect (and optionally delete when `apply == true`) synthetic shadow rows.
@@ -371,6 +374,28 @@ pub(crate) async fn load_live_inputs(
     Ok(LiveInputs { prices, weather })
 }
 
+/// Reason of a skipped cycle; shown in the training history.
+const NO_NEW_PRICES: &str = "tidak ada harga konsumen baru sejak pelatihan terakhir; model yang terbit tetap berlaku";
+
+/// Whether `crawl_runs` lists a price run that no successful training has settled. Without a single price run the
+/// cycle goes on, to report why there is nothing to train on.
+pub async fn has_new_prices(pool: &PgPool, today: NaiveDate, history_days: i64) -> Result<bool, String> {
+    let runs = list_fresh_runs(pool, PRICE_SOURCES, today, history_days).await.map_err(|e| e.to_string())?;
+    if runs.is_empty() {
+        return Ok(true);
+    }
+    match unsettled_runs(pool, &runs).await {
+        Ok(new) => {
+            tracing::info!(berkas = runs.len(), baru = new.len(), "harga baru sejak pelatihan terakhir diperiksa");
+            Ok(!new.is_empty())
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "catatan data latih tidak terbaca; siklus tetap dijalankan");
+            Ok(true)
+        }
+    }
+}
+
 /// Run a single complete ML cycle across S3/R2 + PostgreSQL + Redis.
 pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<CycleRun, String> {
     let started = Instant::now();
@@ -397,6 +422,10 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
         .connect(cfg.database_url.expose())
         .await
         .map_err(|e| format!("gagal konek PostgreSQL: {e}"))?;
+
+    if opts.only_new_prices && opts.mode == RunMode::Live && !has_new_prices(&pool, cutoff, history_days).await? {
+        return Ok(CycleRun::Skipped { reason: NO_NEW_PRICES.into() });
+    }
 
     let open_bucket = |bucket: &str| {
         S3ObjectStore::build(
@@ -432,6 +461,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             observations: Vec::new(),
             status: "tidak dimuat di mode shadow".into(),
         };
+        let mut settled = Vec::new();
         let (raw_records, weather_records, raw_keys) = if opts.seed_shadow {
             let run_id = format!("SHADOW-{}", now.format("%Y%m%dT%H%M%SZ"));
             let records = build_shadow_raw_records(cutoff, &run_id);
@@ -490,6 +520,7 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
             }
             (macro_records, macro_status) = load_macro_records(&raw_store, &pool, loc, cutoff, history_days).await;
             bps = load_bps_indicators(&pool, cutoff).await;
+            settled = inputs.prices.settled;
             (inputs.prices.records, inputs.weather.records, inputs.prices.keys)
         };
 
@@ -851,6 +882,12 @@ pub async fn run_cycle_once(cfg: &MlConfig, opts: &WorkerOptions) -> Result<Cycl
                 .await
                 .map_err(|e| e.to_string())?
         };
+        // Only now: after a failed cycle the same prices still count as new.
+        if shadow.is_none()
+            && let Err(e) = settle_runs(&pool, &settled).await
+        {
+            tracing::warn!(error = %e, "catatan data latih tidak tersimpan; jam berikutnya melatih data yang sama");
+        }
 
         // Advance `trained_ledger.parquet` in Zone 3.
         ledger.record(LedgerEntry {

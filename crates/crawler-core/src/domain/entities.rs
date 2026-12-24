@@ -117,6 +117,9 @@ pub struct FetchOutcome {
     pub failed_series: Vec<TimeSeriesSpec>,
     pub request_count: usize,
     pub failed_count: usize,
+    /// Failures among `failed_count` that lie with the source and cost us no data we use. They leave the piece
+    /// incomplete, but are a warning rather than an error.
+    pub tolerated_count: usize,
     pub skipped_reason: Option<String>,
 }
 
@@ -147,6 +150,7 @@ impl FetchOutcome {
         self.failed_series.extend(other.failed_series);
         self.request_count += other.request_count;
         self.failed_count += other.failed_count;
+        self.tolerated_count += other.tolerated_count;
         if self.skipped_reason.is_none() {
             self.skipped_reason = other.skipped_reason;
         }

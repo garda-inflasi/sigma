@@ -57,6 +57,8 @@ pub fn previous_month(day: NaiveDate) -> NaiveDate {
 /// Hours (WIB) at which the daily prices and the weather are asked for again after the 06:00 run: a source may publish
 /// today's figures at any time of the morning.
 pub const DAILY_RECHECK_HOURS_WIB: [u32; 4] = [7, 8, 9, 10];
+/// Hours (WIB) at which SP2KP is asked again: it publishes the prices of a day in the afternoon of that same day.
+pub const AFTERNOON_RECHECK_HOURS_WIB: [u32; 2] = [16, 18];
 /// Hour (WIB) of the second look of the day for annual tables; the 06:00 run is the first.
 pub const ANNUAL_RECHECK_HOURS_WIB: [u32; 1] = [14];
 

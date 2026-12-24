@@ -853,7 +853,7 @@ impl PgMlTerbitOps {
                     "cycle_id": siklus.cycle_id,
                     "cutoff_data": f.cutoff(),
                     "catatan": format!(
-                        "Terbit otomatis tiap jam dari siklus ML untuk {wilayah}.{}",
+                        "Terbit otomatis dari siklus ML saat ada harga baru untuk {wilayah}.{}",
                         f.catatan_baseline().map(|c| format!(" {c}")).unwrap_or_default()
                     ),
                     "baseline_mape": f.mape_baseline.map(round_2),

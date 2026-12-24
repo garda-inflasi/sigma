@@ -439,7 +439,7 @@ async fn latih(
     if seri.is_empty() {
         return Err(data_belum_cukup(&format!(
             "Belum ada harga konsumen tervalidasi untuk komoditas ini dalam {RIWAYAT_LATIH_HARI} hari terakhir, jadi \
-             model tidak dapat dilatih. Proyeksi dari siklus ML tetap terbit otomatis tiap jam."
+             model tidak dapat dilatih. Proyeksi dari siklus ML tetap terbit otomatis saat ada harga baru."
         )));
     }
     // The call happens outside any database transaction: when it fails, nothing has been written.

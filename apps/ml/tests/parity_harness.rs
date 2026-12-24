@@ -89,9 +89,10 @@ fn constants_and_enums_match_python_garda_ml_verbatim() {
     let kmeans: Vec<usize> = serde_json::from_value(f["model_specs"]["kmeans_range"].clone()).unwrap();
     assert_eq!(kmeans, KMEANS_CLUSTER_RANGE);
 
-    // Enum parity: all 12 ModelFamily keys deserialize cleanly.
+    // Enum parity: every Python ModelFamily key deserializes cleanly. The blend was added after the move to Rust.
     let py_models: Vec<ModelFamily> = serde_json::from_value(f["enums"]["model_family"].clone()).unwrap();
-    assert_eq!(py_models.len(), ModelFamily::ALL.len());
+    assert_eq!(py_models.len() + 1, ModelFamily::ALL.len());
+    assert!(!py_models.contains(&ModelFamily::Gabungan));
     for m in py_models {
         assert!(ModelFamily::ALL.contains(&m));
     }

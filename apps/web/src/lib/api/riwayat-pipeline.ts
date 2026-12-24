@@ -17,6 +17,8 @@ export interface BarisRiwayat {
   data_sampai: string | null;
   /** Deret yang terbit (LATIH) atau baris baru (CRAWL). */
   jumlah: number;
+  /** CRAWL: baris baru per sumber dari seluruh crawl yang dimulai bersamaan. */
+  baris_baru_siklus?: Record<string, number> | null;
   pesan: string;
   ringkasan: {
     pemenang?: Record<string, number> | null;

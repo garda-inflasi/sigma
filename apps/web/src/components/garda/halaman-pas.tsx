@@ -138,6 +138,10 @@ export interface ItemRingkas {
   nilai: ReactNode;
   /** Penjelasan singkat: apa artinya atau apa yang perlu dilakukan. */
   keterangan?: ReactNode;
+  /** Label asal angka, mis. "Estimasi BPS", bila bukan angka resmi. */
+  lencana?: string;
+  /** Datanya belum terbit: nilai tampil redup agar tidak terbaca sebagai angka. */
+  kosong?: boolean;
   tone?: Tone;
   /** Penjelasan istilah saat kursor berada di kartu. */
   arti?: string;
@@ -203,18 +207,36 @@ function SelRingkas({ item }: { item: ItemRingkas }) {
         )}
         <span className="truncate">{item.label}</span>
       </span>
-      <span className="num mt-0.5 block truncate text-lg leading-6 font-semibold text-foreground">
+      <span
+        className={cn(
+          "num mt-0.5 block truncate leading-6",
+          item.kosong
+            ? "text-md font-medium text-muted-foreground"
+            : "text-lg font-semibold text-foreground",
+        )}
+      >
         {item.nilai}
       </span>
+      {item.lencana && (
+        <span className="my-0.5 max-w-full self-start truncate rounded-sm border border-data-500/40 bg-data-50 px-1.5 text-[11px] leading-4 font-medium text-data-800 dark:bg-data-950/40 dark:text-data-200">
+          {item.lencana}
+        </span>
+      )}
       {item.keterangan && (
-        <span className="block truncate text-[11px] leading-4 text-muted-foreground">
+        <span
+          className={cn(
+            "block text-[11px] leading-4 text-muted-foreground",
+            // Keterangan yang menjelaskan ketiadaan atau asal angka harus terbaca utuh.
+            item.kosong || item.lencana ? "line-clamp-2" : "truncate",
+          )}
+        >
           {item.keterangan}
         </span>
       )}
     </>
   );
   const kelas = cn(
-    "glass block h-full w-full min-w-0 rounded-lg px-3 py-2 text-left",
+    "glass flex h-full w-full min-w-0 flex-col justify-start rounded-lg px-3 py-2 text-left",
     (item.href || item.onClick) &&
       "transition-colors hover:bg-secondary focus-visible:ring-[3px] focus-visible:ring-ring/30 focus-visible:outline-none",
     item.aktif && "border-navy-800 dark:border-white",

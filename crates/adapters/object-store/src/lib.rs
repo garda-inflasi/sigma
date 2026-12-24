@@ -5,16 +5,18 @@ pub mod raw_preview;
 use std::sync::Arc;
 
 use arrow_array::RecordBatchReader;
-use kernel::{KernelError, S3Env, SecretString};
+use kernel::{KernelError, S3Env, SecretString, split_bucket};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as ObjPath;
+use object_store::prefix::PrefixStore;
 use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub struct ObjectStoreConfig {
     pub endpoint: String,
     pub region: String,
+    /// Bucket, or `<bucket>/<root>` (see `kernel::split_bucket`).
     pub bucket: String,
     pub access_key_id: SecretString,
     pub secret_access_key: SecretString,
@@ -36,18 +38,23 @@ impl std::fmt::Debug for S3ArchiveReader {
 
 impl S3ArchiveReader {
     pub fn from_config(cfg: &ObjectStoreConfig) -> Result<Self, KernelError> {
+        let (bucket, root) = split_bucket(&cfg.bucket);
         let store = AmazonS3Builder::new()
             .with_endpoint(&cfg.endpoint)
             .with_region(&cfg.region)
-            .with_bucket_name(&cfg.bucket)
+            .with_bucket_name(bucket)
             .with_access_key_id(cfg.access_key_id.expose())
             .with_secret_access_key(cfg.secret_access_key.expose())
             .with_allow_http(cfg.endpoint.starts_with("http://"))
             .build()
             .map_err(|e| KernelError::Internal(format!("gagal init S3 object store: {e}")))?;
 
+        let store: Arc<dyn ObjectStore> = match root {
+            Some(root) => Arc::new(PrefixStore::new(store, root)),
+            None => Arc::new(store),
+        };
         Ok(Self {
-            store: Arc::new(store),
+            store,
             bucket: cfg.bucket.clone(),
         })
     }

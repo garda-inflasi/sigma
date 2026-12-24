@@ -83,6 +83,10 @@ enum Behaviour {
     Panics,
     Captcha,
     LeavesItsHost,
+    /// The source answers without prices, as on a holiday.
+    Empty,
+    /// The only failures are ones the adapter calls harmless.
+    Tolerated,
 }
 
 struct FakeSource {
@@ -145,6 +149,15 @@ impl FakeSource {
             Behaviour::Fails => return Err(CrawlerError::CircuitOpen(self.host.clone())),
             Behaviour::Panics => panic!("uji panic"),
             Behaviour::Captcha => return Ok(vec![FetchOutcome::skipped(BLOCKED_CAPTCHA, "uji")]),
+            Behaviour::Empty => return Ok(vec![FetchOutcome { request_count: 1, ..FetchOutcome::default() }]),
+            Behaviour::Tolerated => {
+                return Ok(vec![FetchOutcome {
+                    request_count: 1,
+                    failed_count: 1,
+                    tolerated_count: 1,
+                    ..FetchOutcome::default()
+                }]);
+            }
             Behaviour::LeavesItsHost => {
                 return client
                     .get_json("https://lain.uji/x", &[])
@@ -616,4 +629,29 @@ async fn losing_the_lock_connection_stops_the_host_and_keeps_the_rest_due_pg() {
     run(&orch, sources(), TriggerType::Scheduled).await;
     assert_eq!(stored(&db, "UJI_PUTUS").await, (5, 5));
     clear(&db, &["UJI_PUTUS"]).await;
+}
+
+/// A holiday answer or a province the portal cannot serve: not red, no training, and stored rows stay as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_answer_keeps_stored_rows_and_starts_no_training_pg() {
+    const CODE: &str = "UJI_LIBUR";
+    let Some(db) = pool(6).await else { return };
+    clear(&db, &[CODE]).await;
+    let probe = Arc::new(Probe::default());
+    let orch = orchestrator("libur", Some(db.clone()), 6);
+    let with = |behaviour| dynamic(vec![FakeSource { behaviour, ..source(CODE, "libur.uji", &probe) }]);
+
+    let first = run(&orch, with(Behaviour::Works), TriggerType::Manual).await;
+    assert_eq!(first.summaries[0].status, SourceStatus::Fresh, "{}", first.summaries[0].message);
+    let before = stored(&db, CODE).await;
+    for (behaviour, says) in [(Behaviour::Empty, "NO_NEW_DATA"), (Behaviour::Tolerated, "gagal 1/1")] {
+        let report = run(&orch, with(behaviour), TriggerType::Manual).await;
+        let s = &report.summaries[0];
+        assert_eq!((s.status, s.new_count), (SourceStatus::StaleCarriedForward, 0), "{}", s.message);
+        assert!(s.message.contains(says), "{}", s.message);
+        assert!(select_ml_trigger(&report.summaries).is_none());
+        assert_eq!(stored(&db, CODE).await, before);
+    }
+    clear(&db, &[CODE]).await;
+    let _ = std::fs::remove_dir_all(folder("libur"));
 }

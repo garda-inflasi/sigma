@@ -61,10 +61,15 @@ pub fn parse_pihps_grid(
     pihps_id: i32,
     source_url: &str,
 ) -> Result<FetchOutcome, CrawlerError> {
-    let Some(rows) = payload.get("data").and_then(Value::as_array) else {
-        return Err(CrawlerError::SchemaValidation(
-            "bentuk respons PIHPS bukan objek dengan daftar `data`".into(),
-        ));
+    let rows = match payload.get("data") {
+        Some(Value::Array(rows)) => rows.as_slice(),
+        // No prices for these days, as on a public holiday. Nothing is read, so nothing stored is touched.
+        Some(Value::Null) => &[],
+        _ => {
+            return Err(CrawlerError::SchemaValidation(
+                "bentuk respons PIHPS bukan objek dengan daftar `data`".into(),
+            ));
+        }
     };
 
     let mut outcome = FetchOutcome {
@@ -260,5 +265,20 @@ impl SourceAdapter for PihpsBiAdapter {
             outcomes.push(self.fetch_window(client, s, e, &targets).await?);
         }
         Ok(outcomes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_holiday_answer_without_prices_is_empty_and_not_an_error() {
+        for payload in [json!({ "data": [] }), json!({ "data": null })] {
+            let out = parse_pihps_grid(&payload, "1171", 1, "u").unwrap_or_else(|e| panic!("{payload}: {e}"));
+            assert!(out.points.is_empty() && out.failed_count == 0, "{payload}");
+        }
+        assert!(parse_pihps_grid(&json!({ "pesan": "galat" }), "1171", 1, "u").is_err());
     }
 }

@@ -29,6 +29,7 @@ pub fn build_control_state(cfg: MlConfig, opts: WorkerOptions) -> PipelineContro
         let mut opts = opts.clone();
         Box::pin(async move {
             progress("MEMULAI", 10, &format!("Menjalankan siklus ML ({})...", describe_trigger(&request)), None);
+            opts.only_new_prices = request.terjadwal || request.sumber.is_some();
             if request.raw_key.is_some() {
                 opts.raw_key = request.raw_key.clone();
             }
@@ -72,6 +73,7 @@ pub async fn run_control_server(cfg: &MlConfig) -> Result<(), String> {
             seed_shadow: false,
             shadow_prefix: None,
             raw_key: None,
+            only_new_prices: false,
         },
     );
     tracing::info!(

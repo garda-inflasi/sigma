@@ -228,6 +228,27 @@ pub async fn has_duplicate_source_sha(
     .map_err(|e| KernelError::Internal(format!("cek duplikat crawl_runs gagal: {e}")))
 }
 
+/// `source_sha256` of the newest stored run of a dataset; `None` without one under `storage_root`.
+pub async fn newest_stored_source_sha(
+    pool: &PgPool,
+    source_code: &str,
+    dataset_name: &str,
+    storage_root: &str,
+) -> Result<Option<String>, KernelError> {
+    sqlx::query_scalar(
+        "SELECT trim(sumber_sha256) FROM public.crawl_runs
+          WHERE sumber = $1 AND dataset = $2 AND status = 'FRESH' AND jumlah_baru > 0 AND starts_with(s3_prefix, $3)
+          ORDER BY selesai DESC NULLS LAST, created_at DESC LIMIT 1",
+    )
+    .bind(source_code)
+    .bind(dataset_name)
+    .bind(storage_root)
+    .fetch_optional(pool)
+    .await
+    .map(Option::flatten)
+    .map_err(|e| KernelError::Internal(format!("baca hash run terbaru gagal: {e}")))
+}
+
 /// Read validated/published field entries strictly through PostgreSQL view `ml.v_raw_harga`.
 pub async fn read_raw_harga_view(pool: &PgPool) -> Result<Vec<RawHargaViewRow>, KernelError> {
     let rows = sqlx::query(

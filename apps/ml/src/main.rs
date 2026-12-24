@@ -158,6 +158,7 @@ async fn main() {
                         seed_shadow,
                         shadow_prefix,
                         raw_key,
+                        only_new_prices: false,
                     },
                 )
                 .await

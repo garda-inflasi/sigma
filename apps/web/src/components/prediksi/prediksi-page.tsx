@@ -112,13 +112,13 @@ const toneProyeksi = (pct: number | null) =>
 const TANPA_PROYEKSI = {
   title: "Belum ada proyeksi harga",
   description:
-    "Proyeksi terbit otomatis setelah siklus ML pertama selesai (tiap jam), atau setelah model komoditas dilatih dan dipromosikan di tab Model.",
+    "Proyeksi terbit otomatis setelah siklus ML pertama selesai, atau setelah model komoditas dilatih dan dipromosikan di tab Model.",
 };
 
 const TANPA_MODEL = {
   title: "Belum ada model",
   description:
-    "Model terbit otomatis dari siklus ML tiap jam, atau latih model komoditas dari harga tervalidasi dengan tombol di atas.",
+    "Model terbit otomatis dari siklus ML saat ada harga baru, atau latih model komoditas dari harga tervalidasi dengan tombol di atas.",
 };
 
 const TEKS_TONE = {

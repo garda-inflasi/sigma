@@ -4,6 +4,9 @@
 //! `S3_<NAME>`. `APP_ENV` cannot serve here: staging runs with `APP_ENV=production` to get the same
 //! security checks as production.
 //!
+//! When environments have to share one bucket, `S3_BUCKET_DEV=<bucket>/<root>` gives dev a root folder of its own. The
+//! stores open that folder as if it were a bucket, so no key can point outside it.
+//!
 //! A mistake must stop the service. Falling back to another bucket would silently mix the data of two
 //! environments, which use identical object keys.
 
@@ -55,9 +58,34 @@ pub struct S3Env {
     pub deploy_env: Option<DeployEnv>,
     pub endpoint: String,
     pub region: String,
+    /// Bucket, or `<bucket>/<root>`; see [`split_bucket`].
     pub bucket: String,
     pub access_key_id: SecretString,
     pub secret_access_key: SecretString,
+}
+
+/// Bucket name and root folder of `<bucket>[/<root>]`.
+pub fn split_bucket(location: &str) -> (&str, Option<&str>) {
+    match location.split_once('/') {
+        Some((bucket, root)) => (bucket, Some(root)),
+        None => (location, None),
+    }
+}
+
+/// Folders every environment writes at its root; as a root of their own they would mix with another environment.
+const DATA_FOLDERS: [&str; 7] = ["raw", "silver", "gold", "models", "memory", "curated", "_shadow"];
+
+fn check_root(location: &str) -> Result<(), KernelError> {
+    let (bucket, root) = split_bucket(location);
+    let simple = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    match root {
+        Some(root) if bucket.is_empty() || !simple(root) || DATA_FOLDERS.contains(&root) => {
+            Err(KernelError::Validation(format!(
+                "akar bucket '{root}' tidak valid; pakai satu nama folder seperti 'dev', bukan folder data"
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl S3Env {
@@ -94,6 +122,17 @@ impl S3Env {
             }
         };
 
+        // A laptop that says "staging" would overwrite the data of the real staging server.
+        if let Some(env @ (DeployEnv::Staging | DeployEnv::Prod)) = deploy_env
+            && !hardened
+        {
+            return Err(KernelError::Validation(format!(
+                "DEPLOY_ENV={0} hanya untuk server (APP_ENV=production); mesin pengembangan memakai DEPLOY_ENV=dev \
+                 dengan S3_BUCKET_DEV sendiri, atau <bucket>/dev bila bucket masih berbagi",
+                env.as_str()
+            )));
+        }
+
         if let Some(env) = deploy_env
             && !per_env.is_empty()
             && bucket_of(env).is_none()
@@ -115,12 +154,15 @@ impl S3Env {
             )));
         }
 
+        let bucket = own("S3_BUCKET").or_else(|| get("S3_BUCKET")).unwrap_or_default();
+        check_root(&bucket)?;
+
         let pick = |name: &str| own(name).or_else(|| get(name)).unwrap_or_default();
         Ok(Self {
             deploy_env,
             endpoint: pick("S3_ENDPOINT"),
             region: get("S3_REGION").unwrap_or_else(|| "auto".into()),
-            bucket: pick("S3_BUCKET"),
+            bucket,
             access_key_id: SecretString::new(pick("S3_ACCESS_KEY_ID")),
             secret_access_key: SecretString::new(pick("S3_SECRET_ACCESS_KEY")),
         })
@@ -182,7 +224,7 @@ mod tests {
 
     #[test]
     fn misconfiguration_never_falls_back_to_another_bucket() {
-        assert!(error(&[("DEPLOY_ENV", "prod"), ("S3_BUCKET_DEV", "d")]).contains("S3_BUCKET_PROD kosong"));
+        assert!(error(&[("APP_ENV", "production"), ("DEPLOY_ENV", "prod"), ("S3_BUCKET_DEV", "d")]).contains("S3_BUCKET_PROD kosong"));
         assert!(error(&[("APP_ENV", "production"), ("S3_BUCKET_PROD", "p")]).contains("DEPLOY_ENV wajib"));
         assert!(error(&[("DEPLOY_ENV", "produksi")]).contains("tidak dikenal"));
         assert!(error(&[("S3_BUCKET_DEV", "x"), ("S3_BUCKET_PROD", "x")]).contains("bucket yang sama"));
@@ -190,8 +232,32 @@ mod tests {
     }
 
     #[test]
+    fn a_development_machine_never_opens_the_bucket_of_a_server() {
+        for name in ["staging", "prod"] {
+            for app_env in ["", "development"] {
+                let text = error(&[THREE, &[("APP_ENV", app_env), ("DEPLOY_ENV", name)]].concat());
+                assert!(text.contains("hanya untuk server"), "{name}/{app_env}: {text}");
+            }
+        }
+        // The bucket of staging named as the one of dev, or none for dev at all.
+        assert!(error(&[("S3_BUCKET_DEV", "s"), ("S3_BUCKET_STAGING", "s")]).contains("bucket yang sama"));
+        assert!(error(&[("DEPLOY_ENV", "dev"), ("S3_BUCKET_STAGING", "s")]).contains("S3_BUCKET_DEV kosong"));
+    }
+
+    #[test]
+    fn dev_may_share_the_bucket_only_with_a_root_of_its_own() {
+        let dev = resolve(&[("DEPLOY_ENV", "dev"), ("S3_BUCKET_DEV", "s/dev"), ("S3_BUCKET_STAGING", "s")]);
+        assert_eq!(dev.map(|c| c.bucket).ok().as_deref(), Some("s/dev"));
+        assert_eq!((split_bucket("s/dev"), split_bucket("s")), (("s", Some("dev")), ("s", None)));
+        for bad in ["s/", "s/raw", "s/gold", "s/a/b", "s/..", "/dev"] {
+            assert!(error(&[("S3_BUCKET_DEV", bad)]).contains("akar bucket"), "{bad}");
+        }
+    }
+
+    #[test]
     fn own_credentials_win_and_stay_out_of_logs() {
         let cfg = resolve(&[
+            ("APP_ENV", "production"),
             ("DEPLOY_ENV", "staging"),
             ("S3_BUCKET_STAGING", "s"),
             ("S3_ACCESS_KEY_ID_STAGING", "ak-s"),

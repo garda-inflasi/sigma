@@ -232,15 +232,22 @@ Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IH
 | --- | --- |
 | Semua sumber selain DJPK | 06:00 setiap hari |
 | Harga dan cuaca (PIHPS, SP2KP harian/HNT/HET, Bapanas, BMKG, Open-Meteo) | lagi pukul 07:00, 08:00, 09:00, 10:00 |
+| SP2KP harian/HNT/HET | lagi pukul 16:00 dan 18:00 |
 | DJPK | 08:00, Senin–Sabtu |
 | BPS bulanan (inflasi, IHK, NTP) | tanggal 1–5 pukul 12:00, 15:00, 18:00 sampai rilis bulan lalu tersimpan; sesudahnya tetap 06:00 |
 | BPS tahunan (PDRB, ketenagakerjaan, pengeluaran, padi, kayu, perikanan) | 06:00 dan 14:00 sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00 |
 
-SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur.
+SP2KP menerbitkan harga suatu hari pada sore hari itu: crawl pagi mendapat harga kemarin, crawl sore harga hari itu. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur; jawaban kosongnya dicatat `STALE_CARRIED_FORWARD` dengan pesan `NO_NEW_DATA`, tidak diulang, dan tidak menyentuh harga yang tersimpan.
+
+DJPK dibaca untuk Aceh saja (`DJPK_CAKUPAN=aceh`), karena aplikasi dan model tidak memakai daerah lain. Dengan `nasional`, provinsi yang dijawab portal dengan galat HTTP dilewati dengan peringatan (kode provinsi dan status HTTP ada di log), tanpa menggagalkan crawl; galat untuk Aceh tetap berstatus `ERROR`.
+
+Setiap crawl menutup log dengan jumlah baris baru per sumber dan dataset. Angka per sumber yang sama tampil di riwayat pipeline (`baris_baru_siklus`), untuk membandingkan dua lingkungan.
 
 **Sumber harga di halaman.** PIHPS dan SP2KP berada pada tingkat harga yang berbeda, jadi perubahan harga selalu dihitung di dalam satu sumber. Aturan pilihnya satu untuk semua (makro `urut_sumber` di `postgres-primary`): PIHPS selama harga terakhirnya paling tua 3 hari dari tanggal acuan, lalu SP2KP. Dipakai peta panas, KPI komoditas waspada, tren harga, EWS lonjakan harga, tekanan harga di Ringkasan Dewan Pengarah, peta wilayah, dan prioritas daerah. Rentangnya memang berbeda: peta panas dan EWS memakai rata-rata 7 hari, ringkasan dan peta memakai 30 hari, proyeksi melihat ke depan.
 
-**Pelatihan.** Setiap crawl (terjadwal, tombol web, CLI, backfill) yang menyimpan data baru memicu siklus ML. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Selain itu siklus berjalan tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala. Pengecualian: tiga statistik SP2KP (pasar, varian, tabulasi) hanya arsip karena harganya sama dengan harga harian yang sudah dilatih.
+**Pelatihan.** Hanya harga konsumen baru (PIHPS, SP2KP harian, Bapanas, entri lapangan) yang memicu siklus ML, dari crawl mana pun. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Cuaca, BPS, DJPK, kalender, dan statistik SP2KP tidak memicu; nilai terbarunya ikut terbaca pada pelatihan berikutnya.
+
+Tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala, worker membandingkan run harga di `crawl_runs` dengan `ml_training_inputs`, yaitu run (dan hash berkasnya) yang sudah masuk pelatihan yang berhasil. Bila tidak ada yang baru, siklus dilewati (`SKIPPED`, di riwayat `DILEWATI`) dan waktu "Model dilatih" tidak berubah. Pelatihan yang gagal tidak mencatat apa pun, jadi jam berikutnya mencoba lagi. Tombol Latih Ulang ML selalu melatih; pakai itu setelah memasang versi model baru atau mengubah kalender.
 
 ### 4.2 Inflasi kota BPS dan prediksinya
 

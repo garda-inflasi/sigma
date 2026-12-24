@@ -360,6 +360,7 @@ async fn jobs_snapshot(live: &G1LiveDeps) -> Result<Value, Response> {
             "logs": [],
             "jadwal": {
                 "harian": "Setiap hari 06:00 WIB, harga dan cuaca lagi 07:00–10:00 tiap jam",
+                "sore": "SP2KP lagi 16:00 dan 18:00 WIB, saat harga hari itu terbit",
                 "bulanan": "Tanggal 1–5 pukul 12:00, 15:00, 18:00 WIB sampai rilis BPS tersimpan; selebihnya 06:00",
                 "tahunan": "06:00 dan 14:00 WIB sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00",
                 "resmi": "Senin–Sabtu 08:00 WIB (DJPK)",

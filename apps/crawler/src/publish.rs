@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use crawler_core::config::bps_table_catalog::{BPS_70_TABLES, BpsTableSourceSpec};
 use crawler_core::config::reference_catalog::{
     BPS_ACEH_PROVINCE_CODE, master_commodity_code, normalize_alias, parse_indonesian_month,
@@ -14,6 +14,7 @@ use crawler_core::config::reference_catalog::{
 use crawler_core::config::source_specs::bps_indicator_specs;
 use crawler_core::domain::{DataPoint, Frequency};
 use kernel::KernelError;
+use kernel::inflasi::laju_ihk;
 use pg_shared::{
     CuacaHarianRow, HargaEksternalRow, HargaRataRow, IndikatorMakroRow, InflasiBulananRow, KatalogIndikatorRow,
     upsert_cuaca_harian, upsert_harga_eksternal, upsert_harga_rata_wilayah, upsert_indikator_makro,
@@ -106,8 +107,10 @@ fn aceh_region(code: &str) -> Option<String> {
         .then(|| code.to_string())
 }
 
-/// Months with the index and all three inflation rates, per region; a month missing any of them is left out,
-/// because every column of `inflasi_bulanan` is required. The 150-city index (`ihk_150_kabkota`) only fills the
+/// Months with the index and the monthly rate, per region; a month missing either is left out.
+///
+/// BPS fills its year-on-year and year-to-date tables days after the index of the same month. Until then both rates are
+/// computed from the index, which is how BPS computes them, and the row is marked `turunan`. The 150-city index (`ihk_150_kabkota`) only fills the
 /// index when the headline one is absent, so on its own it never makes a row.
 pub fn inflation_rows(points: &[DataPoint]) -> Vec<InflasiBulananRow> {
     // ihk, mtm, yoy, ytd, ihk of the 150-city series.
@@ -131,15 +134,24 @@ pub fn inflation_rows(points: &[DataPoint]) -> Vec<InflasiBulananRow> {
         months.entry((region, month)).or_default()[slot] = Some(value);
     }
     months
-        .into_iter()
-        .filter_map(|((wilayah_kode, periode), [ihk, mtm, yoy, ytd, ihk_150])| {
+        .iter()
+        .filter_map(|((wilayah_kode, periode), &[ihk, mtm, yoy, ytd, ihk_150])| {
+            let since = |base: Option<NaiveDate>| {
+                let old = months.get(&(wilayah_kode.clone(), base?))?;
+                // The headline and the 150-city index are never mixed in one rate.
+                match (ihk, old[0], ihk_150, old[4]) {
+                    (Some(now), Some(then), ..) | (None, _, Some(now), Some(then)) => laju_ihk(now, then),
+                    _ => None,
+                }
+            };
             Some(InflasiBulananRow {
-                wilayah_kode,
-                periode,
+                wilayah_kode: wilayah_kode.clone(),
+                periode: *periode,
                 ihk: ihk.or(ihk_150)?,
                 inflasi_mtm: mtm?,
-                inflasi_yoy: yoy?,
-                inflasi_ytd: ytd?,
+                inflasi_yoy: yoy.or_else(|| since(periode.checked_sub_months(Months::new(12))))?,
+                inflasi_ytd: ytd.or_else(|| since(NaiveDate::from_ymd_opt(periode.year() - 1, 12, 1)))?,
+                turunan: yoy.is_none() || ytd.is_none(),
             })
         })
         .collect()
@@ -599,6 +611,7 @@ mod tests {
                     inflasi_mtm: 0.31,
                     inflasi_yoy: 2.14,
                     inflasi_ytd: 1.97,
+                    turunan: false,
                 },
                 InflasiBulananRow {
                     wilayah_kode: "1173".into(),
@@ -607,6 +620,7 @@ mod tests {
                     inflasi_mtm: 0.1,
                     inflasi_yoy: 2.0,
                     inflasi_ytd: 1.5,
+                    turunan: false,
                 },
             ]
         );
@@ -614,6 +628,29 @@ mod tests {
         for asing in ["0000", "12", "1271", "11a1", "111", ""] {
             assert_eq!(aceh_region(asing), None, "{asing}");
         }
+    }
+
+    #[test]
+    fn missing_annual_rates_are_computed_from_the_index_until_bps_publishes_them() {
+        let mut points = vec![
+            monthly("indeks_harga_konsumen", "1171", 11, 1, 114.55),
+            monthly("inflasi_month_to_month", "1171", 11, 1, -0.30),
+        ];
+        // Without the index of a year ago nothing can be said.
+        assert!(inflation_rows(&points).is_empty());
+        for (month, index) in [(11, 109.53), (12, 112.90)] {
+            let mut p = monthly("indeks_harga_konsumen", "1171", month, 1, index);
+            p.period = NaiveDate::from_ymd_opt(2025, month, 1).unwrap_or_default();
+            points.push(p);
+        }
+        let rows = inflation_rows(&points);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].inflasi_yoy, rows[0].inflasi_ytd, rows[0].turunan), (4.58, 1.46, true));
+        // The published figures win as soon as they exist.
+        points.push(monthly("inflasi_year_on_year", "1171", 11, 1, 4.59));
+        points.push(monthly("inflasi_year_to_date", "1171", 11, 1, 1.47));
+        let rows = inflation_rows(&points);
+        assert_eq!((rows[0].inflasi_yoy, rows[0].inflasi_ytd, rows[0].turunan), (4.59, 1.47, false));
     }
 
     fn bps_point(dataset: &str, key: &str, region: &str, period: NaiveDate, value: f64) -> DataPoint {

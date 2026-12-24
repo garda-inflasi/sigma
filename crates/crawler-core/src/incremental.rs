@@ -44,6 +44,24 @@ pub fn official_slot_due(now: DateTime<Utc>) -> Option<NaiveDate> {
     (local.weekday() != Weekday::Sun && local.hour() >= OFFICIAL_SLOT_HOUR_WIB).then(|| local.date_naive())
 }
 
+/// Days of a month on which the inflation release of the month before is looked for.
+pub const RELEASE_WATCH_DAYS: u32 = 5;
+/// Hours (WIB) of the checks on those days, next to the daily 06:00 run. BPS holds its press conference around 11:00.
+pub const RELEASE_WATCH_HOURS_WIB: [u32; 3] = [12, 15, 18];
+
+/// First day of the month before the one of `day`: the newest month whose inflation can be published.
+pub fn previous_month(day: NaiveDate) -> NaiveDate {
+    day.with_day(1).and_then(|d| d.pred_opt()).and_then(|d| d.with_day(1)).unwrap_or(day)
+}
+
+/// `(day, hour)` of the newest release check that is due at `now`; `None` outside the first days of the month or
+/// before the first check of the day. A service that starts late runs only the newest check, not every missed one.
+pub fn release_check_due(now: DateTime<Utc>) -> Option<(NaiveDate, u32)> {
+    let local = to_wib(now);
+    let hour = RELEASE_WATCH_HOURS_WIB.into_iter().rev().find(|h| *h <= local.hour())?;
+    (local.day() <= RELEASE_WATCH_DAYS).then(|| (local.date_naive(), hour))
+}
+
 /// One resumable piece of a backfill (or of a large daily run).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrawlChunk {

@@ -17,6 +17,7 @@ pub mod hnt_ops;
 pub mod iam_master_ops;
 pub mod impor_data_ops;
 pub mod indikator_ops;
+pub mod inflasi_ops;
 pub mod intervensi_ops;
 pub mod kalender_ops;
 pub mod kpi_ops;
@@ -55,6 +56,7 @@ pub use domain::{PgDomainRepo, UserListQuery};
 pub use hnt_ops::{FiskalBaris, HarianBaris, InflasiBaris, PgHntOps, ProyeksiBaris, RataBaris, SaringHnt};
 pub use iam_master_ops::{PgAdminMasterOps, check_audit_log_privileges, verify_catalog_against_db};
 pub use impor_data_ops::{AKSI_IMPOR, HasilImpor, PermintaanImpor, PgImporDataOps, RingkasanImpor};
+pub use inflasi_ops::{KonteksInflasi, PgInflasiOps, PrediksiBaris, RiwayatPrediksi};
 pub use indikator_ops::{FaktaRunDataset, IndikatorBaris, ObservasiBaris, PgIndikatorOps, RunRingkas};
 pub use ews_ops::{
     AturanUpdate, EwsFilter, HasilAksiEws, HasilAturan, HasilEvaluasi, HasilKirim, MAKS_PERCOBAAN_NOTIFIKASI, PesanEws,

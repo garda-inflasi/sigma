@@ -13,6 +13,8 @@ const KUNCI: &[(&str, &str, &[u32])] = &[
     ("inflasi_ytd", "BULANAN", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     ("ihk", "BULANAN", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     ("ihk_150", "BULANAN", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    ("inflasi_mtm_kota", "BULANAN", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    ("inflasi_tahunan_kota", "TAHUNAN", &[1]),
     ("ntp", "BULANAN", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     ("upah_buruh", "BULANAN", &[2, 8]),
     ("produksi_padi", "TAHUNAN", &[1]),
@@ -41,7 +43,7 @@ fn schedule_and_ml_release_dates_are_equal() {
             }
         }
     }
-    assert_eq!(dibandingkan, 5 * (6 * 12 + 2 + 9));
+    assert_eq!(dibandingkan, 5 * (7 * 12 + 2 + 10));
 }
 
 #[test]

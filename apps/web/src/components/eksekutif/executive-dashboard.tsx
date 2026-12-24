@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Map as IkonPeta,
   Scale,
+  TrendingUp,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -30,6 +31,7 @@ import { GLOSARIUM } from "@/lib/glosarium";
 import { formatAngka, formatPersen, formatRupiah } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { useRingkasanEksekutif } from "@/lib/query/hooks";
+import { useInflasi } from "@/lib/query/indikator-hooks";
 import { useUi } from "@/lib/stores/ui-store";
 import { cn } from "@/lib/utils";
 import {
@@ -56,6 +58,7 @@ import { FiscalSpace } from "./fiscal-space";
 import { FoodBalance } from "./food-balance";
 import { InflationHero } from "./inflation-hero";
 import { TabMakro } from "./makro-eksekutif";
+import { TabInflasi } from "./tab-inflasi";
 import { PanelTekananMl } from "./tekanan-ml";
 import { ApbdPanel, PerkiraanBerasPanel } from "./perkiraan-neraca";
 import { PrioritasPerbaikan } from "./prioritas-perbaikan";
@@ -65,10 +68,11 @@ import { XaiPanel } from "./xai-panel";
 
 const KOMODITAS_PILOT = KOMODITAS.filter((k) => k.pilot);
 
-type TabEksekutif = "ringkasan" | "daerah" | "proyeksi" | "neraca" | "makro";
+type TabEksekutif = "ringkasan" | "inflasi" | "daerah" | "proyeksi" | "neraca" | "makro";
 
 const TAB_PENUH: readonly TabEksekutif[] = [
   "ringkasan",
+  "inflasi",
   "daerah",
   "proyeksi",
   "neraca",
@@ -76,6 +80,7 @@ const TAB_PENUH: readonly TabEksekutif[] = [
 ];
 const TAB_TANPA_PROYEKSI: readonly TabEksekutif[] = [
   "ringkasan",
+  "inflasi",
   "daerah",
   "neraca",
   "makro",
@@ -254,6 +259,9 @@ function itemKeputusan(
 
 export function ExecutiveDashboard() {
   const { data, isLoading } = useRingkasanEksekutif();
+  const prediksiProvinsi = useInflasi().data?.prediksi.find(
+    (p) => p.wilayah_kode === "11",
+  );
   const lingkunganData = useUi((s) => s.lingkunganData);
   const mlInfo = useUi((s) => s.mlInfo);
   const [kode, setKode] = useState("CBM-KRT");
@@ -288,6 +296,7 @@ export function ExecutiveDashboard() {
 
   const daftarTab: ViewTab<TabEksekutif>[] = [
     { value: "ringkasan", label: "Ringkasan", icon: <LayoutDashboard /> },
+    { value: "inflasi", label: "Inflasi", icon: <TrendingUp /> },
     { value: "daerah", label: "Daerah", icon: <IkonPeta /> },
     ...(lihatPrediksi
       ? [
@@ -323,6 +332,8 @@ export function ExecutiveDashboard() {
   return (
     <HalamanPas>
       <PageHeader
+        // Enam tab: tombol turun ke baris berikut saat sempit, bukan memotong judul.
+        className="lg:flex-wrap lg:[&>div:first-child]:basis-72"
         title="Ringkasan Dewan Pengarah"
         description="Kondisi inflasi, komoditas bermasalah, dan keputusan pekan ini."
         tabs={
@@ -383,7 +394,13 @@ export function ExecutiveDashboard() {
               {isLoading || !data ? (
                 <Shimmer className="h-80 w-full rounded-lg" />
               ) : data.inflasi ? (
-                <InflationHero data={data.inflasi} />
+                <InflationHero
+                  data={data.inflasi}
+                  prediksi={
+                    data.inflasi.sumber === "DEMO" ? undefined : prediksiProvinsi
+                  }
+                  onDetail={() => setTab("inflasi")}
+                />
               ) : (
                 <Kosong
                   judul="Inflasi tahunan"
@@ -425,6 +442,12 @@ export function ExecutiveDashboard() {
             </div>
           </IsiPas>
         </>
+      )}
+
+      {tab === "inflasi" && (
+        <div className="scrollbar-thin min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <TabInflasi />
+        </div>
       )}
 
       {tab === "daerah" && (

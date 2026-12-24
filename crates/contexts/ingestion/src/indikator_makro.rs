@@ -19,12 +19,14 @@ pub const KATEGORI: [(&str, &str); 7] = [
 ];
 
 /// BPS WebAPI keys in the order the executive summary lists them within a group.
-pub const URUTAN_BPS: [&str; 17] = [
+pub const URUTAN_BPS: [&str; 19] = [
     "inflasi_mtm",
     "inflasi_yoy",
     "inflasi_ytd",
     "ihk",
     "ihk_150",
+    "inflasi_mtm_kota",
+    "inflasi_tahunan_kota",
     "ntp",
     "produksi_padi",
     "upah_buruh",
@@ -46,7 +48,8 @@ pub fn urutan_kunci_bps(kunci: &str) -> usize {
 
 /// Keys left out of the executive summary. `ihk_150` (the national 150-city table) has no Aceh province row, so its
 /// headline would be the national index; `ihk` already shows Aceh, its IHK cities and that national figure.
-pub const BUKAN_EKSEKUTIF: [&str; 1] = ["ihk_150"];
+/// The city tables have a tab of their own.
+pub const BUKAN_EKSEKUTIF: [&str; 3] = ["ihk_150", "inflasi_mtm_kota", "inflasi_tahunan_kota"];
 
 /// Whether a BPS key is shown in the executive summary's macro tab.
 pub fn tampil_di_eksekutif(kunci: &str) -> bool {

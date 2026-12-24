@@ -1488,6 +1488,36 @@
         "x-timeout-secs": 10
       }
     },
+    "/v1/inflasi": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Inflasi bulanan dan tahunan kota inflasi Aceh sejak 2019, dengan prediksi bulan yang belum dirilis BPS",
+        "x-body-limit-bytes": 65536,
+        "x-permission": "dashboard.eksekutif",
+        "x-timeout-secs": 15
+      }
+    },
     "/v1/intervensi": {
       "get": {
         "responses": {
@@ -3593,6 +3623,17 @@
         ],
         "summary": "Trigger pipeline mlv2:8092/run (202)",
         "x-permission": "model.kelola|sumber.kelola"
+      }
+    },
+    "/v1/ml/riwayat": {
+      "get": {
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Riwayat pelatihan ML dan crawl",
+        "x-permission": "sumber.lihat"
       }
     },
     "/v1/policy-brief": {

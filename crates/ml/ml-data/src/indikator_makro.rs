@@ -141,7 +141,7 @@ fn cycle_source(dataset: &str) -> &'static str {
 /// Domain of a BPS dataset in the cycle's macro block.
 pub fn cycle_domain(dataset: &str) -> &'static str {
     match dataset {
-        "bps_inflasi" | "ihk_150_kabkota" => "INFLASI",
+        "bps_inflasi" | "bps_inflasi_kota" | "ihk_150_kabkota" => "INFLASI",
         "bps_tenaga_kerja" => "TENAGA_KERJA",
         "bps_neraca" | DATASET_APBD => "NERACA_EKONOMI",
         "bps_konsumsi_pendapatan" => "KONSUMSI_PENDAPATAN",

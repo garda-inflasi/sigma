@@ -67,7 +67,7 @@ pub fn bps_release_date(kunci: &str, frekuensi: &str, periode: NaiveDate) -> Opt
     let y = periode.year();
     let on = |year: i32, month: u32, day: u32| NaiveDate::from_ymd_opt(year, month, day);
     let calendar = match (kunci, frekuensi) {
-        ("inflasi_mtm" | "inflasi_yoy" | "inflasi_ytd" | "ihk" | "ihk_150" | "ntp", "BULANAN") => {
+        ("inflasi_mtm" | "inflasi_yoy" | "inflasi_ytd" | "ihk" | "ihk_150" | "ntp" | "inflasi_mtm_kota", "BULANAN") => {
             first_of_month(periode)?
                 .checked_add_months(Months::new(1))?
                 .with_day(5)
@@ -78,6 +78,7 @@ pub fn bps_release_date(kunci: &str, frekuensi: &str, periode: NaiveDate) -> Opt
             3..=8 => on(y, 11, 15),
             _ => on(y + 1, 5, 15),
         },
+        ("inflasi_tahunan_kota", "TAHUNAN") => on(y + 1, 1, 5),
         ("produksi_padi", "TAHUNAN") => on(y + 1, 3, 31),
         ("tpt" | "tpak", "TAHUNAN") => on(y + 1, 1, 15),
         ("pdrb_adhb" | "pdrb_adhk" | "pertumbuhan_ekonomi", "TAHUNAN") => on(y + 1, 8, 31),

@@ -842,6 +842,24 @@ impl PgWorkerOps {
         })))
     }
 
+    // ── `inflasi_prediksi` ──
+
+    pub async fn run_inflasi_prediksi(&self, lock_key: i64) -> Result<Option<Value>, KernelError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| KernelError::Internal(format!("inflasi prediksi begin gagal: {e}")))?;
+        if !try_advisory_xact_lock(&mut tx, lock_key).await? {
+            return Ok(None);
+        }
+        let res = crate::inflasi_ops::prediksi_tx(&mut tx, crate::kalender_ops::hari_ini_wib()).await?;
+        tx.commit()
+            .await
+            .map_err(|e| KernelError::Internal(format!("inflasi prediksi commit gagal: {e}")))?;
+        Ok(Some(res))
+    }
+
     // ── `gardactl` helpers ──
 
     pub async fn gardactl_ingest_list(&self) -> Result<Vec<Value>, KernelError> {

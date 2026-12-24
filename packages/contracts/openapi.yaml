@@ -4293,6 +4293,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v1/inflasi:
+    get:
+      summary: Inflasi bulanan dan tahunan kota inflasi Aceh
+      description: |
+        Angka BPS sejak 2019 untuk Provinsi Aceh (`11`), Aceh Tengah (`1106`), Aceh Tamiang (`1114`), Meulaboh
+        (`1107`), Banda Aceh (`1171`), Lhokseumawe (`1174`), dan Indonesia (`0000`), dengan prediksi bulan yang belum
+        dirilis. Aceh Tengah dan Aceh Tamiang baru menjadi kota inflasi pada 2024. Butuh izin `dashboard.eksekutif`.
+
+        Setiap laju membawa `metode`: `RESMI` (tabel BPS), `RASIO_IHK` (dihitung dari IHK, rumus yang sama dengan
+        BPS), atau `RANTAI_BULANAN` (dirangkai dari inflasi bulanan; bisa berbeda sampai 0,03 poin).
+
+        Prediksi bukan angka BPS dan wajib ditampilkan terpisah. Begitu BPS merilis bulan itu, prediksinya pindah ke
+        `riwayat_prediksi` bersama angka aktual.
+      operationId: getInflasi
+      tags:
+        - Dashboard
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Seri inflasi, prediksi, dan status rilis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Inflasi"
+        "403":
+          description: Tanpa izin `dashboard.eksekutif`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/kpi:
     get:
       summary: Mendaftar indikator kinerja (KPI)
@@ -9846,6 +9881,9 @@ components:
             diimpor_pada:
               type: string
               format: date-time
+            turunan:
+              type: boolean
+              description: yoy atau ytd dihitung dari IHK BPS karena BPS belum mengisi tabelnya
             ihk:
               type: number
             yoy:
@@ -10012,6 +10050,114 @@ components:
                       nama: { type: string }
                       ruang_fiskal_pct: { type: number, nullable: true }
                       serapan_belanja_pct: { type: number, nullable: true }
+
+    InflasiAngka:
+      type: object
+      nullable: true
+      properties:
+        nilai:
+          type: number
+          description: Persen
+        metode:
+          type: string
+          enum: [RESMI, RASIO_IHK, RANTAI_BULANAN]
+
+    Inflasi:
+      type: object
+      properties:
+        hari_ini:
+          type: string
+          format: date
+        rilis:
+          type: object
+          properties:
+            periode_terakhir: { type: string, format: date, nullable: true }
+            periode_berikutnya: { type: string, format: date, nullable: true }
+            perkiraan_rilis: { type: string, format: date, nullable: true }
+            ditarik_pada: { type: string, format: date-time, nullable: true }
+        sasaran:
+          type: array
+          items:
+            type: object
+            properties:
+              tahun: { type: integer }
+              bawah: { type: number }
+              atas: { type: number }
+        wilayah:
+          type: array
+          items:
+            type: object
+            properties:
+              kode: { type: string, example: "1171" }
+              nama: { type: string }
+              bulanan:
+                type: array
+                description: Urut naik
+                items:
+                  type: object
+                  properties:
+                    periode: { type: string, format: date }
+                    mtm: { type: number }
+                    ihk: { type: number, nullable: true }
+                    ytd: { $ref: "#/components/schemas/InflasiAngka" }
+                    yoy: { $ref: "#/components/schemas/InflasiAngka" }
+              tahunan:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tahun: { type: integer }
+                    nilai: { type: number }
+                    metode: { type: string, enum: [RESMI, RASIO_IHK, RANTAI_BULANAN] }
+                    selesai:
+                      type: boolean
+                      description: false untuk tahun berjalan (Januari sampai rilis terakhir)
+        prediksi:
+          type: array
+          items:
+            type: object
+            properties:
+              wilayah_kode: { type: string }
+              periode: { type: string, format: date }
+              mtm: { type: number }
+              mtm_bawah: { type: number, description: Batas bawah rentang 80% }
+              mtm_atas: { type: number, description: Batas atas rentang 80% }
+              yoy: { type: number, nullable: true }
+              ytd: { type: number, nullable: true }
+              harga_sampai: { type: string, format: date }
+              siklus_ml: { type: string, nullable: true }
+              model: { type: string }
+              faktor:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    komoditas_kode: { type: string }
+                    nama: { type: string }
+                    perubahan_pct: { type: number }
+              akurasi:
+                type: object
+                description: Uji mundur pada hari yang sama dalam bulan
+                properties:
+                  galat: { type: number, description: Rata-rata meleset model (poin) }
+                  galat_dasar: { type: number, description: Rata-rata meleset bila menebak rata-rata historis (poin) }
+                  arah_benar_pct: { type: number }
+                  jumlah_uji: { type: integer }
+                  hari_batas: { type: integer }
+              diperbarui_pada: { type: string, format: date-time }
+        riwayat_prediksi:
+          type: array
+          description: Prediksi terakhir sebelum rilis, disandingkan dengan angka BPS
+          items:
+            type: object
+            properties:
+              wilayah_kode: { type: string }
+              periode: { type: string, format: date }
+              dibuat_tanggal: { type: string, format: date }
+              mtm: { type: number }
+              mtm_bawah: { type: number }
+              mtm_atas: { type: number }
+              aktual: { type: number }
 
     RingkasanEksekutifResponse:
       type: object

@@ -16,6 +16,7 @@ import {
   makroEksekutif,
   type FilterIndikator,
 } from "@/lib/api/indikator";
+import { dataInflasi } from "@/lib/api/inflasi";
 import { triggerCrawlerJob } from "@/lib/api/pipeline-jobs";
 import { useCan } from "@/lib/auth/session-context";
 import { useUi } from "@/lib/stores/ui-store";
@@ -68,6 +69,18 @@ export function useMakroEksekutif(enabled = true) {
   return useQuery({
     queryKey: qk.eksekutif.makro(),
     queryFn: makroEksekutif,
+    enabled,
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Inflasi per kota dan prediksinya (`GET /v1/inflasi`, izin `dashboard.eksekutif`). */
+export function useInflasi(enabled = true) {
+  useDataEnv();
+  return useQuery({
+    queryKey: qk.eksekutif.inflasi(),
+    queryFn: dataInflasi,
     enabled,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,

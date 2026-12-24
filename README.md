@@ -96,6 +96,9 @@ tidak mengirim permintaan apa pun. Sumber lain (PIHPS, SP2KP, BMKG, Open-Meteo, 
   | `produksi_kayu` | `0000:2165` | Produksi kayu bulat per provinsi | 2025 |
   | `produksi_perikanan` | `0000:1054` | Perikanan tangkap laut per provinsi | 2024 |
 
+  `inflasi_mtm_kota` dan `inflasi_tahunan_kota` (inflasi per kota sejak 2019, domain 0000 variabel 1) tidak perlu diisi
+  di peta: variabelnya sudah tertanam di crawler. Rilis bulanannya dicek otomatis tanggal 1–5.
+
   Indikator tahunan dibaca sampai dua tahun ke belakang karena BPS menerbitkannya dengan jeda.
 - **SP2KP:** kunci tidak wajib. Tanpa kunci, crawler memakai API publik `https://api-sp2kp.kemendag.go.id`, yang menjawab
   tanpa CAPTCHA. Bila Kemendag memberi jalur resmi, isi `SP2KP_API_BASE_URL` dan `SP2KP_API_KEY`; kunci hanya dikirim ke

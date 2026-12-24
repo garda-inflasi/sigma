@@ -29,7 +29,8 @@ pub struct CuacaHarianRow {
 }
 
 /// One month of official headline inflation (BPS) of the province (`11`) or one regency (`11xx`). The four figures
-/// are columns that may not be empty, so a month is only a row when BPS published all of them.
+/// are columns that may not be empty, so a month is only a row when BPS published its index and monthly
+/// rate; the other two rates are then published or computed from the index (`turunan`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct InflasiBulananRow {
     pub wilayah_kode: String,
@@ -39,6 +40,8 @@ pub struct InflasiBulananRow {
     pub inflasi_mtm: f64,
     pub inflasi_yoy: f64,
     pub inflasi_ytd: f64,
+    /// The annual or calendar-year rate was computed from the index, because BPS had not published it yet.
+    pub turunan: bool,
 }
 
 impl InflasiBulananRow {
@@ -224,15 +227,16 @@ pub async fn upsert_inflasi_bulanan(
     let ytd: Vec<f64> = valid.iter().map(|r| r.inflasi_ytd).collect();
     let done = sqlx::query(
         "INSERT INTO public.inflasi_bulanan
-                (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, sumber, diimpor_pada)
+                (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan, sumber, diimpor_pada)
          SELECT DISTINCT ON (x.wilayah_kode, date_trunc('month', x.periode))
                 x.wilayah_kode, date_trunc('month', x.periode)::date, x.ihk::numeric(8,3), x.mtm::numeric(6,2),
-                x.yoy::numeric(6,2), x.ytd::numeric(6,2), $1, NOW()
-           FROM UNNEST($2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[], $7::float8[])
-                AS x(wilayah_kode, periode, ihk, mtm, yoy, ytd)
+                x.yoy::numeric(6,2), x.ytd::numeric(6,2), x.turunan, $1, NOW()
+           FROM UNNEST($2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[], $7::float8[],
+                       $8::bool[])
+                AS x(wilayah_kode, periode, ihk, mtm, yoy, ytd, turunan)
          ON CONFLICT (wilayah_kode, periode) DO UPDATE SET
                 ihk = EXCLUDED.ihk, inflasi_mtm = EXCLUDED.inflasi_mtm, inflasi_yoy = EXCLUDED.inflasi_yoy,
-                inflasi_ytd = EXCLUDED.inflasi_ytd, sumber = EXCLUDED.sumber, diimpor_pada = NOW()",
+                inflasi_ytd = EXCLUDED.inflasi_ytd, turunan = EXCLUDED.turunan, sumber = EXCLUDED.sumber, diimpor_pada = NOW()",
     )
     .bind(sumber)
     .bind(wilayah)
@@ -241,10 +245,27 @@ pub async fn upsert_inflasi_bulanan(
     .bind(mtm)
     .bind(yoy)
     .bind(ytd)
+    .bind(valid.iter().map(|r| r.turunan).collect::<Vec<_>>())
     .execute(pool)
     .await
     .map_err(|e| db("terbitkan inflasi_bulanan", e))?;
     Ok(done.rows_affected())
+}
+
+/// Whether the inflation release of `month` (its first day) is stored for every one of `cities` and for the province.
+pub async fn inflation_release_stored(pool: &PgPool, month: NaiveDate, cities: &[&str]) -> Result<bool, KernelError> {
+    sqlx::query_scalar(
+        "SELECT (SELECT count(DISTINCT wilayah_kode) FROM public.indikator_makro
+                  WHERE sumber = 'BPS' AND kunci = 'inflasi_mtm_kota' AND periode = $1 AND wilayah_kode = ANY($2))
+                = cardinality($2)
+            AND EXISTS (SELECT 1 FROM public.inflasi_bulanan
+                         WHERE wilayah_kode = '11' AND periode = $1 AND sumber = 'BPS')",
+    )
+    .bind(month)
+    .bind(cities)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| db("cek rilis inflasi", e))
 }
 
 #[cfg(test)]
@@ -259,6 +280,7 @@ mod tests {
             inflasi_mtm: mtm,
             inflasi_yoy: 2.1,
             inflasi_ytd: 1.9,
+            turunan: false,
         }
     }
 

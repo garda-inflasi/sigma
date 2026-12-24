@@ -91,6 +91,17 @@ impl BpsIndicatorSpec {
     }
 }
 
+/// Monthly inflation of the Aceh inflation cities since 2019.
+pub const BPS_CITY_INFLATION_DATASET: &str = "bps_inflasi_kota";
+/// Datasets that carry a monthly inflation release; they are checked several times a day until the release is in.
+pub const BPS_RELEASE_DATASETS: [&str; 3] = [BPS_CITY_INFLATION_DATASET, "bps_inflasi", "ihk_150_kabkota"];
+/// Inflation cities of Aceh (2022=100): Aceh Tengah, Meulaboh, Aceh Tamiang, Banda Aceh, Lhokseumawe.
+pub const BPS_ACEH_INFLATION_CITIES: [&str; 5] = ["1106", "1107", "1114", "1171", "1174"];
+/// First year of the city table that is collected.
+pub const BPS_CITY_INFLATION_FIRST_YEAR: i32 = 2019;
+/// First year of the index on the base 2022=100.
+pub const BPS_INDEX_FIRST_YEAR: i32 = 2024;
+
 pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
     (
         "ihk_150_kabkota",
@@ -108,6 +119,19 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
             fallback_var_id: "2245",
             domain_override: "0000",
         }],
+    ),
+    // National table of the 150 inflation cities (bps.go.id statistics-table 1, "Inflasi Bulanan (M-to-M)"). Banda Aceh,
+    // Lhokseumawe and Meulaboh go back to 2019; Aceh Tengah and Aceh Tamiang became inflation cities in 2024. BPS
+    // stopped filling the column "Tahunan" after 2023; later years are derived from the index when they are read.
+    (
+        BPS_CITY_INFLATION_DATASET,
+        "raw_bps_makro",
+        35,
+        0,
+        &[
+            BpsIndicatorSpec { key: "inflasi_mtm_kota", label: "Inflasi bulanan kota inflasi (m-to-m)", kategori: "INFLASI_HARGA", indicator: "inflasi_mtm_kota", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk150, fallback_var_id: "1", domain_override: "0000" },
+            BpsIndicatorSpec { key: "inflasi_tahunan_kota", label: "Inflasi setahun kota inflasi (Januari–Desember)", kategori: "INFLASI_HARGA", indicator: "inflasi_tahunan_kota", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::Ihk150, fallback_var_id: "1", domain_override: "0000" },
+        ],
     ),
     (
         "bps_inflasi",

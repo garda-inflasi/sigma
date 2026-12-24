@@ -5,6 +5,7 @@
 
 pub mod impor_resmi;
 pub mod indikator_makro;
+pub mod inflasi_kota;
 pub mod jadwal_rilis;
 pub mod parsers;
 pub mod ssrf;

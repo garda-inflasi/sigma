@@ -6,6 +6,7 @@ describe("formatJadwal", () => {
   it("menerjemahkan pola cron katalog ke teks Indonesia", () => {
     assert.equal(formatJadwal("0 6 * * *"), "Harian 06.00");
     assert.equal(formatJadwal("0 11 * * *"), "Harian 11.00");
+    assert.equal(formatJadwal("0 6,16,18 * * *"), "Harian 06.00, 16.00, 18.00");
     assert.equal(formatJadwal("0 7 * * 1"), "Mingguan Senin 07.00");
     assert.equal(formatJadwal("0 8 * * 1-6"), "Senin–Sabtu 08.00");
     assert.equal(formatJadwal("0 */3 * * *"), "Tiap 3 jam");

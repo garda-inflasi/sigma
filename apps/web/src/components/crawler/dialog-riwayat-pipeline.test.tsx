@@ -9,7 +9,11 @@ import {
   type FetchPalsu,
 } from "@/test/render";
 import { kueriRiwayat, FILTER_KOSONG } from "@/lib/api/riwayat-pipeline";
-import { DialogRiwayatPipeline, teksDurasi } from "./dialog-riwayat-pipeline";
+import {
+  DialogRiwayatPipeline,
+  teksBaruPerSumber,
+  teksDurasi,
+} from "./dialog-riwayat-pipeline";
 
 const LATIH = {
   jenis: "LATIH",
@@ -48,6 +52,20 @@ beforeEach(() => {
 afterEach(() => api.pulihkan());
 
 const permintaan = () => api.ke("GET", "/v1/ml/riwayat").at(-1)!.query;
+
+describe("teksBaruPerSumber", () => {
+  const baris = (baris_baru_siklus: Record<string, number> | null) =>
+    teksBaruPerSumber({ ...LATIH, jenis: "CRAWL" as const, baris_baru_siklus });
+
+  it("menyebut tiap sumber, terbanyak dahulu, termasuk yang nol", () => {
+    assert.equal(baris({ PIHPS: 0, BMKG: 74, SP2KP: 1465 }), "SP2KP 1.465, BMKG 74, PIHPS 0");
+  });
+
+  it("kosong untuk pelatihan dan crawl satu sumber", () => {
+    assert.equal(baris(null), "");
+    assert.equal(baris({ LAPANGAN: 3 }), "");
+  });
+});
 
 describe("DialogRiwayatPipeline", () => {
   it("menampilkan pola training dan riwayat latih, termasuk yang gagal, dengan pemicunya", async () => {

@@ -932,7 +932,7 @@ impl PgPrediksiOps {
         bahan.lengkapi(hari_ini_wib());
         let Some(harga) = bahan.harga_dasar else {
             return Err(KernelError::Conflict(format!(
-                "Harga terakhir {} belum tercatat. Coba lagi setelah siklus ML berikutnya selesai (tiap jam).",
+                "Harga terakhir {} belum tercatat. Coba lagi setelah siklus ML berikutnya selesai.",
                 bahan.komoditas_nama
             )));
         };

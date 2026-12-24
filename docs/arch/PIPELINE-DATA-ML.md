@@ -232,15 +232,38 @@ Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IH
 | --- | --- |
 | Semua sumber selain DJPK | 06:00 setiap hari |
 | Harga dan cuaca (PIHPS, SP2KP harian/HNT/HET, Bapanas, BMKG, Open-Meteo) | lagi pukul 07:00, 08:00, 09:00, 10:00 |
+| SP2KP harian/HNT/HET | lagi pukul 16:00 dan 18:00 |
 | DJPK | 08:00, Senin–Sabtu |
 | BPS bulanan (inflasi, IHK, NTP) | tanggal 1–5 pukul 12:00, 15:00, 18:00 sampai rilis bulan lalu tersimpan; sesudahnya tetap 06:00 |
 | BPS tahunan (PDRB, ketenagakerjaan, pengeluaran, padi, kayu, perikanan) | 06:00 dan 14:00 sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00 |
 
-SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur.
+SP2KP menerbitkan harga suatu hari pada sore hari itu: crawl pagi mendapat harga kemarin, crawl sore harga hari itu. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur; jawaban kosongnya dicatat `STALE_CARRIED_FORWARD` dengan pesan `NO_NEW_DATA`, tidak diulang, dan tidak menyentuh harga yang tersimpan.
+
+DJPK dibaca untuk Aceh saja (`DJPK_CAKUPAN=aceh`), karena aplikasi dan model tidak memakai daerah lain. Dengan `nasional`, provinsi yang dijawab portal dengan galat HTTP dilewati dengan peringatan (kode provinsi dan status HTTP ada di log), tanpa menggagalkan crawl; galat untuk Aceh tetap berstatus `ERROR`.
+
+Setiap crawl menutup log dengan jumlah baris baru per sumber dan dataset. Angka per sumber yang sama tampil di riwayat pipeline (`baris_baru_siklus`), untuk membandingkan dua lingkungan.
 
 **Sumber harga di halaman.** PIHPS dan SP2KP berada pada tingkat harga yang berbeda, jadi perubahan harga selalu dihitung di dalam satu sumber. Aturan pilihnya satu untuk semua (makro `urut_sumber` di `postgres-primary`): PIHPS selama harga terakhirnya paling tua 3 hari dari tanggal acuan, lalu SP2KP. Dipakai peta panas, KPI komoditas waspada, tren harga, EWS lonjakan harga, tekanan harga di Ringkasan Dewan Pengarah, peta wilayah, dan prioritas daerah. Rentangnya memang berbeda: peta panas dan EWS memakai rata-rata 7 hari, ringkasan dan peta memakai 30 hari, proyeksi melihat ke depan.
 
-**Pelatihan.** Setiap crawl (terjadwal, tombol web, CLI, backfill) yang menyimpan data baru memicu siklus ML. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Selain itu siklus berjalan tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala. Pengecualian: tiga statistik SP2KP (pasar, varian, tabulasi) hanya arsip karena harganya sama dengan harga harian yang sudah dilatih.
+**Pelatihan.** Hanya harga konsumen baru (PIHPS, SP2KP harian, Bapanas, entri lapangan) yang memicu siklus ML, dari crawl mana pun. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Cuaca, BPS, DJPK, kalender, dan statistik SP2KP tidak memicu; nilai terbarunya ikut terbaca pada pelatihan berikutnya.
+
+Tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala, worker membandingkan run harga di `crawl_runs` dengan `ml_training_inputs`, yaitu run (dan hash berkasnya) yang sudah masuk pelatihan yang berhasil. Bila tidak ada yang baru, siklus dilewati (`SKIPPED`, di riwayat `DILEWATI`) dan waktu "Model dilatih" tidak berubah. Pelatihan yang gagal tidak mencatat apa pun, jadi jam berikutnya mencoba lagi. Tombol Latih Ulang ML selalu melatih; pakai itu setelah memasang versi model baru atau mengubah kalender.
+
+**Evaluasi prediksi yang terbit (tab Evaluasi di `/prediksi`).** `ml evaluasi --terbit` memutar ulang siklus per minggu lewat fungsi yang sama dengan penerbitan (`pipeline::published_path`), jadi yang dinilai adalah garis dan rentang yang benar-benar tampil, termasuk gabungan. Bawaannya hanya membaca; `--simpan` menulis satu evaluasi baru ke `ml_evaluasi_model` dan `ml_evaluasi_model_ukuran` dalam satu transaksi, tanpa menimpa yang lama. Bucket hanya dibaca. Tidak dijalankan saat halaman dibuka atau di dalam siklus pelatihan.
+
+| Uji mundur 2026-12-24, 250 deret, 289.356 titik, 1 Des 2024 s.d. 23 Des 2026 | 7 hari | 14 hari | 30 hari |  Gabungan | Hari besar |
+| ---------------------------------------------------------------------------- | -----: | ------: | ------: | --------: | ---------: |
+| MAPE model terbit                                                            |  3,28% |   5,24% |   8,05% | **5,52%** |      5,06% |
+| MAPE harga terakhir                                                          |  3,19% |   5,11% |   7,73% | **5,34%** |      4,88% |
+| Cakupan rentang 80%                                                          |  84,3% |   82,0% |   79,3% |     81,9% |      82,6% |
+
+- **Kesimpulan.** Interval 95% selisih MAPE gabungan +0,12 s.d. +0,25 poin, tidak memuat 0: model terbit sedikit lebih buruk daripada harga terakhir. Interval 95% MAPE-nya 4,72%–6,50%. Per komoditas hanya BWM yang belum terbukti berbeda.
+- **Beda dengan tabel di atas (5,531% dan 5,350%).** Harga yang hanya diteruskan dari hari sebelumnya tidak lagi dihitung sebagai harga nyata (60.055 titik dikeluarkan; cara lama menerima sampai 3 hari), dan tiap jarak berbobot sama.
+- **Metrik.** Rumusnya di `ml_eval::published`, dipakai bersama oleh uji mundur dan realisasi. MAE dan RMSE (Rp) hanya per komoditas. Rasio memakai MAE per komoditas dan MAPE untuk gabungan. Interval 95%: moving block bootstrap 6 minggu, semua deret bersama, 2.000 ulangan, seed tetap; `null` beserta alasan bila kurang dari 26 minggu.
+- **Kebocoran.** `--audit 8` menjalankan pipeline pada data yang dipotong di 8 hari. Pada 3.910 titik MAPE-nya 4,8042%, dibanding 4,8077% saat diputar ulang. Selisih per prediksi rata-rata 0,06% dan paling besar 4,5% (CBM-BSR). Sebabnya belum dipastikan; dugaan: pilihan sumber utama dan rasio antarsumber di `fusion.rs` dihitung dari seluruh riwayat. BPS dan DJPK dibatasi menurut tanggal rilis yang dihitung, tetapi revisi angka lama tidak tersimpan.
+- **Bias pemilihan.** Pengaturan dipilih dengan melihat sebagian masa uji ini, jadi hasilnya bukan data uji yang belum pernah dilihat.
+- **Realisasi.** Prediksi terbit dari siklus nyata; satu per deret, tanggal target, dan jarak: yang terakhir terbit sebelum hari target (WIB). Syaratnya `periode = tanggal_terakhir + horizon_hari`, sehingga baris sebelum 21 Desember 2026 yang menyimpan tanggal siklus sebagai `periode` tidak ikut. Harga nyatanya dari sumber resmi yang sama dengan harga terakhir prediksi itu. Jatuh tempo pertama 28 Desember 2026.
+- **Jadwal.** Worker ML menghitung ulang pukul 11:30 dan 19:30 WIB, sesudah crawl pagi dan sore; jadwal yang terlewat saat layanan mati disusul. Tombol "Hitung ulang" di tab Evaluasi (`POST /v1/ml/evaluasi/run`, izin `model.kelola` atau `sumber.kelola`) memulainya kapan saja. Perhitungan berjalan sebagai proses anak berprioritas rendah di samping pelatihan, dengan `ML_EVALUASI_UTAS=1`: sekitar 8 menit di Mac dan memori puncak 0,55 GB tanpa audit. Yang gagal tidak menyentuh hasil lama dan menunggu jadwal berikutnya.
 
 ### 4.2 Inflasi kota BPS dan prediksinya
 
@@ -270,6 +293,8 @@ SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat 
 | `GET /v1/ml/cycles`           | `prediksi.lihat` | `page` (1), `limit` (24, maks 168), `dari`/`sampai` (`YYYY-MM-DD` tanggal WIB, `sampai` inklusif; atau RFC3339), `status` (dipisah koma: `BERJALAN`, `BERHASIL`, `SEBAGIAN`, `GAGAL`, `FINAL`) | `{tersedia, alasan?, items: Siklus[], total, page, limit}`, terbaru dahulu, semua status. Header `X-Total-Count`. Tanpa Mongo: 200 dengan `tersedia: false`. |
 | `GET /v1/ml/cycles/:cycle_id` | `prediksi.lihat` | `cycle_id` `C{YYYYMMDD}T{HH}Z` (400 bila salah format)                                                                                                                                         | `Siklus` apa pun statusnya. `source_freshness` hanya untuk pemegang `sumber.lihat`. 404 bila tidak ada, 503 bila Mongo tidak tersedia.                       |
 | `GET /v1/ml/riwayat` | `sumber.lihat` | `page`, `limit` (25, maks 100), `jenis` (`LATIH`/`CRAWL`), `status`, `pemicu`, `sumber`, `dari`/`sampai` (tanggal WIB), `cari` | `{items, total, page, limit}`, terbaru dahulu: tiap pelatihan (`ml_training_runs`, termasuk gagal, dilewati, dan diulang) dan tiap crawl (`crawl_runs`). |
+| `GET /v1/prediksi/evaluasi` | `prediksi.lihat` | `komoditas` (kosong = semua) | `{komoditas_kode, komoditas_tersedia, uji_mundur, realisasi}` seluruh Aceh. Bagian tanpa data membawa `tersedia: false` dan `alasan`. `POST` pada path yang sama tetap menghitung galat proyeksi lama (`model.kelola`). |
+| `GET /v1/ml/evaluasi/status`, `POST /v1/ml/evaluasi/run` | `prediksi.lihat`; `model.kelola` atau `sumber.kelola` | - | `{terjangkau, berjalan, mulai, selesai, gagal, jam_wib}`. `POST` menjawab 202, atau 409 bila sedang berjalan. |
 | `GET /v1/ml/freshness`        | `sumber.lihat`   | -                                                                                                                                                                                              | Blok `kesegaran` (§5.3). Tanpa Mongo: 200 dengan `tersedia: false`.                                                                                          |
 
 Peran bawaan: `prediksi.lihat` dimiliki ADMIN_SISTEM, STRATEGIS__, MANAJER_DATA, MANAJER_KEBIJAKAN, MANAJER_MUTU, dan MANAJER_PROGRAM. `sumber.lihat` dimiliki ADMIN_SISTEM, STRATEGIS__, MANAJER_DATA, dan MANAJER_PROGRAM. Peran OPS_* dan MANAJER_PEMBIAYAAN menerima 403.

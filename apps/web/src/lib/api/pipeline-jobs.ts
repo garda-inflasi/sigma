@@ -252,7 +252,7 @@ let mockSnapshot: PipelineJobsSnapshot = {
     tahap: "SELESAI",
     progress_pct: 100,
     logs: ["[04:01:05 UTC] Sinkronisasi lapangan selesai."],
-    jadwal: { harian: "Setiap hari 06:00–10:00 WIB tiap jam", lapangan: "Tiap 1 jam (xx:00 WIB)" },
+    jadwal: { harian: "Setiap hari 06:00–10:00 WIB tiap jam", sore: "SP2KP lagi 16:00 dan 18:00 WIB", lapangan: "Tiap 1 jam (xx:00 WIB)" },
   },
   pipeline: {
     configured: true,

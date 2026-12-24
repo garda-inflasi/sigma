@@ -214,11 +214,11 @@ pub fn parse_api_skip_robots_hosts(raw: &str) -> Result<BTreeSet<String>, Crawle
         .collect()
 }
 
-/// `DJPK_CAKUPAN`: `nasional` (default) or `aceh`.
+/// `DJPK_CAKUPAN`: `aceh` (default) or `nasional`. The application and the model only read the budgets of Aceh.
 fn parse_djpk_scope(raw: Option<&str>) -> Result<bool, CrawlerError> {
     match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-        None | Some("nasional") => Ok(true),
-        Some("aceh") => Ok(false),
+        None | Some("aceh") => Ok(false),
+        Some("nasional") => Ok(true),
         Some(other) => Err(CrawlerError::Config(format!("DJPK_CAKUPAN harus 'nasional' atau 'aceh', bukan '{other}'"))),
     }
 }

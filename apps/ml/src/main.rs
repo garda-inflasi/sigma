@@ -49,7 +49,7 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
-    /// Bandingkan varian model sepanjang riwayat, termasuk jendela hari besar (hanya membaca).
+    /// Bandingkan varian model sepanjang riwayat, termasuk jendela hari besar (hanya membaca, kecuali `--simpan`).
     Evaluasi {
         /// Hari riwayat yang dibaca.
         #[arg(long, default_value_t = 1100)]
@@ -60,6 +60,15 @@ enum Command {
         /// Awalan nama varian yang dijalankan (dipisah koma); kosong berarti semua.
         #[arg(long, value_delimiter = ',')]
         varian: Vec<String>,
+        /// Nilai prediksi seperti yang terbit, dibanding harga terakhir, bukan varian.
+        #[arg(long, conflicts_with = "varian")]
+        terbit: bool,
+        /// Jumlah hari audit kebocoran: pipeline asli dijalankan pada data yang dipotong di hari itu.
+        #[arg(long, default_value_t = 0, requires = "terbit")]
+        audit: usize,
+        /// Simpan hasil `--terbit` ke PostgreSQL untuk tab Evaluasi.
+        #[arg(long, requires = "terbit")]
+        simpan: bool,
     },
     /// Periksa `/readyz` pada ops port lokal (untuk Docker/K8s HEALTHCHECK).
     Healthcheck {
@@ -90,8 +99,9 @@ async fn main() {
         return;
     }
 
-    if let Command::Evaluasi { riwayat_hari, mulai, varian } = cmd {
-        match evaluasi::run(&cfg, evaluasi::EvalArgs { history_days: riwayat_hari, mulai, varian }).await {
+    if let Command::Evaluasi { riwayat_hari, mulai, varian, terbit, audit, simpan } = cmd {
+        let args = evaluasi::EvalArgs { history_days: riwayat_hari, mulai, varian, terbit, audit, simpan };
+        match evaluasi::run(&cfg, args).await {
             Ok(hasil) => println!("{}", serde_json::to_string_pretty(&hasil).unwrap_or_default()),
             Err(err) => {
                 eprintln!("evaluasi gagal: {err}");
@@ -158,6 +168,7 @@ async fn main() {
                         seed_shadow,
                         shadow_prefix,
                         raw_key,
+                        only_new_prices: false,
                     },
                 )
                 .await

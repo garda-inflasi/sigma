@@ -110,6 +110,13 @@ impl PipelineControlState {
         }
     }
 
+    /// Schedule reported by `/status`, for a control plane that does not run every hour.
+    #[must_use]
+    pub fn with_schedule(self, jadwal: Value) -> Self {
+        self.inner.lock().expect("control lock poisoned").jadwal = jadwal;
+        self
+    }
+
     pub fn snapshot(&self) -> ControlSnapshot {
         self.inner.lock().expect("control lock poisoned").clone()
     }

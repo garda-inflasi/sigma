@@ -75,10 +75,13 @@ pub fn raw_parquet_key(s3_prefix: &str, bucket: &str) -> Result<String, KeyRefus
     let rest = recorded
         .strip_prefix("s3://")
         .ok_or(KeyRefusal::NotObjectStorage)?;
-    let (recorded_bucket, key) = rest.split_once('/').ok_or(KeyRefusal::NotObjectStorage)?;
-    if bucket.is_empty() || recorded_bucket != bucket {
-        return Err(KeyRefusal::ForeignBucket);
+    if !rest.contains('/') {
+        return Err(KeyRefusal::NotObjectStorage);
     }
+    let own = if bucket.is_empty() { None } else { rest.strip_prefix(bucket) };
+    let key = own
+        .and_then(|r| r.strip_prefix('/'))
+        .ok_or(KeyRefusal::ForeignBucket)?;
     if !key.starts_with(&format!("{RAW_PREFIX}/")) {
         return Err(KeyRefusal::OutsideRaw);
     }
@@ -950,6 +953,11 @@ mod tests {
         );
         assert_eq!(tolak("./raw/x/"), KeyRefusal::NotObjectStorage);
         assert_eq!(tolak("s3://lain/raw/x/"), KeyRefusal::ForeignBucket);
+        assert_eq!(tolak("s3://garda-lain/raw/x/"), KeyRefusal::ForeignBucket);
+        // Environments that share a bucket never read each other's folder.
+        assert_eq!(raw_parquet_key("s3://garda/dev/raw/a.parquet", "garda/dev").unwrap(), "raw/a.parquet");
+        assert_eq!(raw_parquet_key("s3://garda/raw/a.parquet", "garda/dev").unwrap_err(), KeyRefusal::ForeignBucket);
+        assert_eq!(tolak("s3://garda/dev/raw/a.parquet"), KeyRefusal::OutsideRaw);
         assert_eq!(tolak("s3://garda"), KeyRefusal::NotObjectStorage);
         assert_eq!(tolak("s3://garda/curated/x/"), KeyRefusal::OutsideRaw);
         assert_eq!(tolak("s3://garda/raw/../secrets/x.parquet"), KeyRefusal::Unsafe);

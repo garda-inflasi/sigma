@@ -48,7 +48,7 @@ export const TAB_HALAMAN = {
   ],
   "/pengguna": ["daftar", "matriks"],
   "/peta": ["peta", "neraca", "rute", "optimasi", "pemerataan", "kandidat"],
-  "/prediksi": ["proyeksi", "komoditas", "simulasi", "model"],
+  "/prediksi": ["proyeksi", "komoditas", "simulasi", "model", "evaluasi"],
   "/profil": ["profil", "ganti-password", "mfa", "keamanan", "aktivitas"],
   "/sumber-data": ["kesehatan", "pipeline"],
 } as const;
@@ -60,6 +60,8 @@ interface Segmen {
   nilai?: readonly string[];
   /** Nilai yang tidak ditulis di path (tab pertama). */
   bawaan?: string;
+  /** Keadaan saat nilai bawaan tetap ditulis, karena segmen kosong berarti hal lain. */
+  tanpaBawaan?: (nilai: NilaiSegmen) => boolean;
   /** Bentuk nilai bebas (kode atau ID). */
   pola?: RegExp;
   /** Nama parameter query lama, urut prioritas. */
@@ -153,6 +155,8 @@ const ATURAN: Record<string, readonly Segmen[]> = {
       // Huruf besar, jadi tidak tertukar dengan nama tab: `CBM-KRT`, `BWM`.
       pola: /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$/,
       bawaan: "CBM-KRT",
+      // Di tab Evaluasi, tanpa komoditas berarti semua komoditas, jadi pilihan cabai harus tertulis.
+      tanpaBawaan: (n) => n.tab === "evaluasi",
       kueri: ["komoditas"],
     },
     {
@@ -179,6 +183,9 @@ function urai(segmen: string): string | null {
     return null;
   }
 }
+
+const bawaanDari = (s: Segmen, nilai: NilaiSegmen) =>
+  s.tanpaBawaan?.(nilai) ? undefined : s.bawaan;
 
 const sah = (s: Segmen, nilai: string) =>
   s.nilai ? s.nilai.includes(nilai) : s.pola!.test(nilai);
@@ -227,7 +234,7 @@ export function hrefHalaman(dasar: string, nilai: NilaiSegmen = {}): string {
   let path = dasar;
   for (const s of ATURAN[dasar] ?? []) {
     const v = nilai[s.nama];
-    if (!v || v === s.bawaan || !sah(s, v)) continue;
+    if (!v || v === bawaanDari(s, nilai) || !sah(s, v)) continue;
     path += `/${s.nilai ? slug(v) : sandi(v)}`;
   }
   return path;
@@ -259,7 +266,10 @@ export function alihkanUrlLama(
 
   const q = new URLSearchParams(search);
   const nilai: NilaiSegmen = { ...path };
-  let berubah = aturan.some((s) => s.bawaan && path[s.nama] === s.bawaan);
+  let berubah = aturan.some((s) => {
+    const bawaan = bawaanDari(s, path);
+    return bawaan !== undefined && path[s.nama] === bawaan;
+  });
   for (const s of aturan) {
     for (const kunci of s.kueri) {
       const lama = q.get(kunci);

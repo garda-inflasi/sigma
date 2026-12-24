@@ -855,6 +855,14 @@ fn ensemble_weights(ridge: &[&EvalPoint], hw: &[&EvalPoint]) -> (f64, f64) {
     (r / (r + h), h / (r + h))
 }
 
+/// Fits already made on a panel. Replaying many anchors on one panel meets the same blocks and origins again.
+#[derive(Debug, Default)]
+pub struct FitCache {
+    /// (horizon, training end) -> pooled fit without quantile models.
+    pooled: BTreeMap<(usize, usize), Option<PooledFit>>,
+    local: BTreeMap<(usize, usize), LocalPaths>,
+}
+
 /// Backtest every candidate on the publishable series `evaluate` of the commodity.
 pub fn run_backtest(
     panel: &CommodityPanel,
@@ -862,14 +870,27 @@ pub fn run_backtest(
     anchor: usize,
     opts: &ModelOptions,
 ) -> Backtest {
+    run_backtest_cached(panel, evaluate, anchor, opts, &mut FitCache::default())
+}
+
+/// [`run_backtest`] with fits kept in `cache`, which must only be reused with the same panel and options.
+pub fn run_backtest_cached(
+    panel: &CommodityPanel,
+    evaluate: &[usize],
+    anchor: usize,
+    opts: &ModelOptions,
+    cache: &mut FitCache,
+) -> Backtest {
     let blocks = fold_blocks(anchor);
     let mut bt = Backtest::default();
-    let mut local_cache: BTreeMap<(usize, usize), LocalPaths> = BTreeMap::new();
+    let FitCache { pooled: pooled_cache, local: local_cache } = cache;
     let push = |bt: &mut Backtest, s: usize, c: Candidate, p: EvalPoint| {
         bt.points.entry(s).or_default().entry(c).or_default().push(p);
     };
     for block in &blocks {
-        let pooled = fit_pooled(panel, block.h, block.train_end, false, opts);
+        let pooled = &*pooled_cache
+            .entry((block.h, block.train_end))
+            .or_insert_with(|| fit_pooled(panel, block.h, block.train_end, false, opts));
         for &s in evaluate {
             for &o in &block.origins {
                 let (Some(lp), Some(target)) = (panel.log_price[s][o], panel.target(s, o, block.h)) else {
@@ -896,7 +917,7 @@ pub fn run_backtest(
                         push(&mut bt, s, c, point(v));
                     }
                 }
-                if let Some(fit) = &pooled {
+                if let Some(fit) = pooled {
                     if let Some(v) = fit.gbdt_pred(panel, s, o) {
                         push(&mut bt, s, Candidate::Gbdt, point(lp + v));
                     }

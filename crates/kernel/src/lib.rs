@@ -30,7 +30,7 @@ pub use money::{MAX_REASONABLE_PRICE_IDR, Rupiah};
 pub use pagination::{Page, Pagination};
 pub use pii::{mask_email, mask_ip_partial, mask_nik, mask_phone, mask_token_hint};
 pub use secret::SecretString;
-pub use storage_env::{DeployEnv, S3Env};
+pub use storage_env::{DeployEnv, S3Env, split_bucket};
 pub use validation::{
     MAX_BULK_ITEMS, MAX_CSV_IMPORT_BYTES, MAX_CSV_IMPORT_ROWS, has_csv_formula_prefix, is_safe_request_id,
     is_unsafe_unicode_format_char, normalize_multiline, normalize_single_line, parse_decimal_text,

@@ -21,8 +21,9 @@ use ml_post::tree_shap::booster_shap;
 use serde_json::{Value, json};
 
 use crate::backtest::{
-    BLENDED, Backtest, Candidate, EVENT_WINDOW_DAYS, EvalPoint, HORIZONS, LocalPaths, METODE_SELEKSI, ModelOptions,
-    PooledFit, Scores, Selection, blend, commodity_ratios, fit_pooled, local_paths_at, run_backtest, select,
+    BLENDED, Backtest, Candidate, EVENT_WINDOW_DAYS, EvalPoint, FitCache, HORIZONS, LocalPaths, METODE_SELEKSI,
+    ModelOptions, PooledFit, Scores, Selection, blend, commodity_ratios, fit_pooled, local_paths_at,
+    run_backtest_cached, select,
 };
 use crate::cards::{
     CardInput, HORTICULTURE_CENTRES, NeighbourFact, XAI_HORIZON_DAYS, build_cards, is_horticulture,
@@ -372,11 +373,65 @@ pub(crate) fn commodity_panel(
 }
 
 /// What the selection and the intervals of a commodity rest on.
-struct Evidence {
+pub(crate) struct Evidence {
     backtest: Backtest,
-    /// Error of each challenger over the last price's, all series together.
-    ratios: BTreeMap<Candidate, f64>,
+    /// Selection of every publishable series.
+    chosen: BTreeMap<usize, Selection>,
+    /// Backtest error of every candidate over all series together.
+    pooled_sigma: BTreeMap<Candidate, Vec<(usize, f64)>>,
     band: ChangeBand,
+    /// Models the forecasts themselves come from, per horizon, trained up to the anchor.
+    fits: BTreeMap<usize, PooledFit>,
+}
+
+impl Evidence {
+    /// What a cycle whose newest price is on day `anchor` knows about the publishable series.
+    pub(crate) fn at(
+        panel: &CommodityPanel,
+        publishable: &[usize],
+        anchor: usize,
+        opts: &ModelOptions,
+        cache: &mut FitCache,
+    ) -> Self {
+        let backtest = run_backtest_cached(panel, publishable, anchor, opts, cache);
+        let fits = HORIZONS
+            .iter()
+            .filter_map(|&h| Some((h, fit_pooled(panel, h, anchor, true, opts)?)))
+            .collect();
+        let ratios = commodity_ratios(backtest.points.values());
+        let empty = BTreeMap::new();
+        let chosen = publishable
+            .iter()
+            .map(|&s| (s, select(backtest.points.get(&s).unwrap_or(&empty), &ratios)))
+            .collect();
+        let pooled_sigma = Candidate::ALL
+            .into_iter()
+            .map(|c| {
+                let all: Vec<&EvalPoint> = backtest.points.values().filter_map(|m| m.get(&c)).flatten().collect();
+                (c, error_sigma(&all))
+            })
+            .collect();
+        Self {
+            chosen,
+            pooled_sigma,
+            band: change_band(panel, 0..panel.regencies.len(), anchor),
+            backtest,
+            fits,
+        }
+    }
+}
+
+/// The forecast of one series as it is published, and how it was chosen.
+pub(crate) struct PublishedPath {
+    pub champion: Candidate,
+    /// Whether the champion beat the last price; otherwise the series is marked as a fallback.
+    pub proven: bool,
+    /// The first choice failed validation and the last price took its place.
+    rejected: bool,
+    pub path: Vec<QuantilePoint>,
+    warnings: Vec<Value>,
+    selection: Selection,
+    ensemble: (f64, f64),
 }
 
 fn run_commodity(
@@ -407,17 +462,8 @@ fn run_commodity(
     else {
         return;
     };
-    let bt: Backtest = run_backtest(&panel, &publishable, anchor, &input.options);
-    let fits: BTreeMap<usize, PooledFit> = HORIZONS
-        .iter()
-        .filter_map(|&h| Some((h, fit_pooled(&panel, h, anchor, true, &input.options)?)))
-        .collect();
-    let evidence = Evidence {
-        ratios: commodity_ratios(bt.points.values()),
-        band: change_band(&panel, 0..panel.regencies.len(), anchor),
-        backtest: bt,
-    };
-    let mut spatial = moran_entry(&panel, graph, anchor, fits.get(&XAI_HORIZON_DAYS));
+    let evidence = Evidence::at(&panel, &publishable, anchor, &input.options, &mut FitCache::default());
+    let mut spatial = moran_entry(&panel, graph, anchor, evidence.fits.get(&XAI_HORIZON_DAYS));
     spatial["komoditas_siklus"] = json!(kode);
     out.spasial.insert(shown.into(), spatial);
 
@@ -429,7 +475,7 @@ fn run_commodity(
         let Some(last_log) = panel.log_price[s][o] else {
             continue;
         };
-        match publish_one(input, graph, &panel, &evidence, &fits, s, o, last_log, f, &codes) {
+        match publish_one(input, graph, &panel, &evidence, s, o, last_log, f, &codes) {
             Some(p) => {
                 let fused_index = members[s];
                 *out.winners
@@ -451,29 +497,27 @@ fn run_commodity(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn publish_one(
-    input: &PipelineInput<'_>,
-    graph: &RegionGraph,
+/// Forecast path of series `s` from its last real price on day `o`: the champion, else [`Candidate::Gabungan`], else
+/// the last price, with the interval that goes with it. The evaluation scores this very function.
+pub(crate) fn published_path(
     panel: &CommodityPanel,
     evidence: &Evidence,
-    fits: &BTreeMap<usize, PooledFit>,
     s: usize,
     o: usize,
-    last_log: f64,
-    f: &FusedSeries,
-    codes: &[&str],
-) -> Option<Published> {
+    opts: &ModelOptions,
+) -> Option<PublishedPath> {
+    let last_log = panel.log_price[s][o]?;
+    let cutoff = panel.date(o);
     let last_price = last_log.exp();
     let bt = &evidence.backtest;
     let empty = BTreeMap::new();
     let points = bt.points.get(&s).unwrap_or(&empty);
-    let sel = select(points, &evidence.ratios);
+    let sel = evidence.chosen.get(&s)?.clone();
     let ensemble = bt.ensemble_weights.get(&s).copied().unwrap_or((0.5, 0.5));
     let paths = Paths {
         panel,
-        fits,
-        local: local_paths_at(panel, s, o, input.options.target_calendar),
+        fits: &evidence.fits,
+        local: local_paths_at(panel, s, o, opts.target_calendar),
         s,
         o,
         last_log,
@@ -482,8 +526,8 @@ fn publish_one(
     let daily_vol = feature(panel, s, o, "tren_vol14");
     let sigma_for = |c: Candidate| {
         let own: Vec<&EvalPoint> = points.get(&c).into_iter().flatten().collect();
-        let pooled: Vec<&EvalPoint> = bt.points.values().filter_map(|m| m.get(&c)).flatten().collect();
-        sigma_path(&error_sigma(&own), &error_sigma(&pooled), daily_vol)
+        let pooled = evidence.pooled_sigma.get(&c).map_or(&[][..], Vec::as_slice);
+        sigma_path(&error_sigma(&own), pooled, daily_vol)
     };
 
     let mut warnings: Vec<Value> = Vec::new();
@@ -523,8 +567,8 @@ fn publish_one(
         _ => None,
     };
     let mut path = match widths {
-        Some((below, above)) => quantile_path(f.cutoff, &median, &below, &above),
-        None => symmetric_path(f.cutoff, &median, &sigma),
+        Some((below, above)) => quantile_path(cutoff, &median, &below, &above),
+        None => symmetric_path(cutoff, &median, &sigma),
     };
     let mut fallback = false;
     match validate_path(&mut path, last_price) {
@@ -542,15 +586,60 @@ fn publish_one(
             fallback = true;
             proven = false;
             path = match held() {
-                Some((below, above)) => quantile_path(f.cutoff, &[last_log; 30], &below, &above),
-                None => symmetric_path(f.cutoff, &[last_log; 30], &sigma_for(Candidate::Naive)),
+                Some((below, above)) => quantile_path(cutoff, &[last_log; 30], &below, &above),
+                None => symmetric_path(cutoff, &[last_log; 30], &sigma_for(Candidate::Naive)),
             };
             if let Err(again) = validate_path(&mut path, last_price) {
-                tracing::warn!(komoditas = %f.series.commodity_code, kab = %f.series.regency_code, alasan = %again.pesan(), "seri tidak diterbitkan");
+                tracing::warn!(kab = %panel.regencies[s], alasan = %again.pesan(), "seri tidak diterbitkan");
                 return None;
             }
         }
     }
+    Some(PublishedPath {
+        champion,
+        proven,
+        rejected: fallback,
+        path,
+        warnings,
+        selection: sel,
+        ensemble,
+    })
+}
+
+/// The last price held for 30 days with the interval it would be published with: the reference of the evaluation.
+pub(crate) fn last_price_path(
+    panel: &CommodityPanel,
+    evidence: &Evidence,
+    s: usize,
+    o: usize,
+) -> Option<Vec<QuantilePoint>> {
+    let flat = [panel.log_price[s][o]?; 30];
+    let (below, above) = band_widths(&change_band(panel, std::iter::once(s), o), &evidence.band)?;
+    Some(quantile_path(panel.date(o), &flat, &below, &above))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_one(
+    input: &PipelineInput<'_>,
+    graph: &RegionGraph,
+    panel: &CommodityPanel,
+    evidence: &Evidence,
+    s: usize,
+    o: usize,
+    last_log: f64,
+    f: &FusedSeries,
+    codes: &[&str],
+) -> Option<Published> {
+    let last_price = last_log.exp();
+    let Some(PublishedPath { champion, proven, rejected: fallback, path, mut warnings, selection: sel, ensemble }) =
+        published_path(panel, evidence, s, o, &input.options)
+    else {
+        tracing::warn!(komoditas = %f.series.commodity_code, kab = %f.series.regency_code, "seri tidak diterbitkan");
+        return None;
+    };
+    let fits = &evidence.fits;
+    let empty = BTreeMap::new();
+    let points = evidence.backtest.points.get(&s).unwrap_or(&empty);
     let scores = sel.scores.get(&champion);
     if scores.is_none_or(|sc| sc.n_fold < MIN_SELECTION_FOLDS) {
         warnings.push(peringatan(

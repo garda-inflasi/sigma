@@ -35,6 +35,8 @@ pub const ML_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, bool, &str)] = &[
     (Method::GET, "/v1/ml/jobs/{id}", "sumber.lihat", 64 * 1024, 10, false, "Detail status job ML"),
     (Method::POST, "/v1/ml/crawler/run", "sumber.kelola|model.kelola", 64 * 1024, 15, false, "Trigger crawler eksternal (202)"),
     (Method::POST, "/v1/ml/pipeline/run", "model.kelola|sumber.kelola", 64 * 1024, 15, false, "Trigger pipeline mlv2:8092/run (202)"),
+    (Method::GET, "/v1/ml/evaluasi/status", "prediksi.lihat", 64 * 1024, 10, false, "Keadaan perhitungan akurasi prediksi"),
+    (Method::POST, "/v1/ml/evaluasi/run", "model.kelola|sumber.kelola", 64 * 1024, 15, false, "Hitung ulang akurasi prediksi (202)"),
 ];
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
@@ -360,6 +362,7 @@ async fn jobs_snapshot(live: &G1LiveDeps) -> Result<Value, Response> {
             "logs": [],
             "jadwal": {
                 "harian": "Setiap hari 06:00 WIB, harga dan cuaca lagi 07:00–10:00 tiap jam",
+                "sore": "SP2KP lagi 16:00 dan 18:00 WIB, saat harga hari itu terbit",
                 "bulanan": "Tanggal 1–5 pukul 12:00, 15:00, 18:00 WIB sampai rilis BPS tersimpan; selebihnya 06:00",
                 "tahunan": "06:00 dan 14:00 WIB sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00",
                 "resmi": "Senin–Sabtu 08:00 WIB (DJPK)",
@@ -441,13 +444,19 @@ async fn trigger_worker(deps: Option<Extension<G1LiveDeps>>, worker: Worker, bod
                 Err(resp) => resp,
             }
         }
-        Err(WorkerRunError::Busy) => ApiError::new(
+        Err(e) => run_error(target, label, e),
+    }
+}
+
+fn run_error(target: &str, label: &str, e: WorkerRunError) -> Response {
+    match e {
+        WorkerRunError::Busy => ApiError::new(
             ProblemCode::Conflict,
             format!("{label} sedang berjalan. Tunggu sampai selesai."),
         )
         .into_response(),
-        Err(WorkerRunError::Rejected(m)) => ApiError::new(ProblemCode::ValidationFailed, m).into_response(),
-        Err(WorkerRunError::Unavailable(e)) => {
+        WorkerRunError::Rejected(m) => ApiError::new(ProblemCode::ValidationFailed, m).into_response(),
+        WorkerRunError::Unavailable(e) => {
             tracing::warn!(target_worker = target, error = %e, "control plane worker gagal dihubungi");
             ApiError::new(
                 ProblemCode::ServiceUnavailable,
@@ -455,6 +464,48 @@ async fn trigger_worker(deps: Option<Extension<G1LiveDeps>>, worker: Worker, bod
             )
             .into_response()
         }
+    }
+}
+
+/// What the page needs of the evaluation's control plane; the raw error stays in the worker's log.
+fn evaluation_json(live: Option<&Value>) -> Value {
+    let get = |k: &str| live.map_or(Value::Null, |v| v[k].clone());
+    json!({
+        "terjangkau": live.is_some(),
+        "berjalan": get("berjalan") == true,
+        "mulai": get("mulai"),
+        "selesai": get("selesai"),
+        "gagal": get("error").is_string(),
+        "jam_wib": live.map_or(Value::Null, |v| v["jadwal"]["jam_wib"].clone()),
+    })
+}
+
+/// Control plane of the evaluation, next to the one that trains.
+fn evaluation_client(deps: Option<Extension<G1LiveDeps>>) -> Option<(std::sync::Arc<crate::ml_client::MlServiceClient>, String)> {
+    let client = deps.and_then(|Extension(d)| d.ml_client)?;
+    let base = format!("{}/evaluasi", client.control_url);
+    Some((client, base))
+}
+
+async fn evaluation_status(deps: Option<Extension<G1LiveDeps>>) -> Response {
+    let live = match evaluation_client(deps) {
+        Some((client, base)) => client.worker_status(&base).await,
+        None => None,
+    };
+    Json(json!({ "code": "OK", "data": evaluation_json(live.as_ref()) })).into_response()
+}
+
+async fn run_evaluation(deps: Option<Extension<G1LiveDeps>>) -> Response {
+    const LABEL: &str = "Evaluasi prediksi";
+    let Some((client, base)) = evaluation_client(deps) else {
+        return run_error("evaluasi", LABEL, WorkerRunError::Unavailable("belum dikonfigurasi".into()));
+    };
+    match client.worker_run(&base, &json!({})).await {
+        Ok(state) => {
+            let data = evaluation_json(Some(&state));
+            (StatusCode::ACCEPTED, Json(json!({ "code": "ACCEPTED", "data": data }))).into_response()
+        }
+        Err(e) => run_error("evaluasi", LABEL, e),
     }
 }
 
@@ -579,6 +630,8 @@ pub fn routes() -> Router {
         .route("/v1/ml/jobs/{id}", get(get_job))
         .route("/v1/ml/crawler/run", post(run_crawler))
         .route("/v1/ml/pipeline/run", post(run_pipeline))
+        .route("/v1/ml/evaluasi/status", get(evaluation_status))
+        .route("/v1/ml/evaluasi/run", post(run_evaluation))
 }
 
 #[cfg(test)]
@@ -591,6 +644,17 @@ mod tests {
             gagal_saja,
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn evaluation_state_hides_the_raw_error() {
+        let v = evaluation_json(Some(&json!({
+            "berjalan": false, "selesai": "2026-12-24T05:00:00Z", "error": "postgres://rahasia",
+            "jadwal": { "jam_wib": ["11:30", "19:30"] }, "logs": ["rahasia"]
+        })));
+        assert_eq!((&v["gagal"], &v["terjangkau"], &v["jam_wib"][1]), (&json!(true), &json!(true), &json!("19:30")));
+        assert!(!v.to_string().contains("rahasia"));
+        assert_eq!(evaluation_json(None)["terjangkau"], false);
     }
 
     #[test]

@@ -171,6 +171,7 @@ impl CrawlerControlState {
     pub fn snapshot(&self) -> ControlSnapshot {
         let mut jadwal = BTreeMap::new();
         jadwal.insert("harian".into(), "Setiap hari 06:00 WIB, harga dan cuaca lagi 07:00–10:00 tiap jam".into());
+        jadwal.insert("sore".into(), "SP2KP lagi 16:00 dan 18:00 WIB, saat harga hari itu terbit".into());
         jadwal.insert("bulanan".into(), "Tanggal 1–5 pukul 12:00, 15:00, 18:00 WIB sampai rilis BPS tersimpan; selebihnya 06:00".into());
         jadwal.insert("tahunan".into(), "06:00 dan 14:00 WIB sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00".into());
         jadwal.insert("resmi".into(), "Senin–Sabtu 08:00 WIB (DJPK)".into());

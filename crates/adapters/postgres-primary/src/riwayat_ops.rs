@@ -31,6 +31,13 @@ const GABUNGAN: &str = "SELECT 'LATIH' AS jenis, 'latih-' || id AS id, mulai, se
         pemicu, sumber, dataset, NULL, last_available_date, jumlah_baru, pesan, '{}'::jsonb
    FROM crawl_runs";
 
+/// New rows per source of the whole crawl a row belongs to: all pieces of one crawl start at the same moment. Shows
+/// from which source a difference between two environments comes.
+const BARU_SIKLUS: &str = "CASE WHEN h.jenis = 'CRAWL' THEN (
+        SELECT jsonb_object_agg(s.sumber, s.baru)
+          FROM (SELECT sumber, sum(jumlah_baru) AS baru FROM crawl_runs c
+                 WHERE c.mulai = h.mulai AND c.pemicu = h.pemicu GROUP BY sumber) s) END";
+
 const SARING: &str = "($1::text IS NULL OR jenis = $1)
     AND (cardinality($2::text[]) = 0 OR status = ANY($2))
     AND (cardinality($3::text[]) = 0 OR pemicu = ANY($3))
@@ -74,9 +81,11 @@ impl PgRiwayatOps {
             .map_err(galat)?;
         let ambil = format!(
             "SELECT to_jsonb(t) FROM (
-                 SELECT r.*, (EXTRACT(epoch FROM selesai - mulai) * 1000)::bigint AS durasi_ms
-                   FROM ({GABUNGAN}) r WHERE {SARING}
-                  ORDER BY COALESCE(selesai, mulai) DESC, id DESC LIMIT $8 OFFSET $9) t"
+                 SELECT h.*, {BARU_SIKLUS} AS baris_baru_siklus
+                   FROM (SELECT r.*, (EXTRACT(epoch FROM selesai - mulai) * 1000)::bigint AS durasi_ms
+                           FROM ({GABUNGAN}) r WHERE {SARING}
+                          ORDER BY COALESCE(selesai, mulai) DESC, id DESC LIMIT $8 OFFSET $9) h
+                  ORDER BY COALESCE(selesai, mulai) DESC, id DESC) t"
         );
         let items = sqlx::query_scalar(&ambil)
             .bind(&f.jenis)

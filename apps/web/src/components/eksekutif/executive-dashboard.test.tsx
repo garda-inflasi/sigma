@@ -85,6 +85,51 @@ describe("ExecutiveDashboard: Ringkasan Dewan Pengarah per daerah", () => {
   });
 });
 
+describe("ExecutiveDashboard: kartu tanpa angka resmi", () => {
+  const kartu = async (label: string) => {
+    const strip = await screen.findByRole("list", { name: "Ringkasan keputusan" });
+    return within(strip).getByText(label).closest("li")!;
+  };
+  const beras = {
+    tahun: 2026,
+    produksi_gkg_ton: 1_515_669,
+    produksi_beras_ton: 873_147,
+    konsumsi_kg_per_kapita_minggu: 1.572,
+    penduduk: 5_274_871,
+    tahun_penduduk: 2020,
+    konsumsi_rumah_tangga_ton: 432_373,
+    rasio: 2.02,
+    faktor_beras: 0.5761,
+  };
+
+  it("Pendorong terbesar: menyebut data andil BPS yang ditunggu", async () => {
+    pasang();
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif" });
+    await screen.findByText("Menunggu rilis data andil inflasi BPS");
+    const isi = (await kartu("Pendorong terbesar")).textContent ?? "";
+    assert.match(isi, /Belum dirilis.*Menunggu rilis data andil inflasi BPS/);
+  });
+
+  it("Defisit terbesar: perkiraan beras berlabel Estimasi BPS, tanpa perkiraan tidak berlabel", async () => {
+    pasang();
+    const { unmount } = renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif" });
+    await screen.findByText("Belum ada data neraca");
+    assert.equal(screen.queryByText("Estimasi BPS"), null);
+    unmount();
+    api.pulihkan();
+
+    pasang();
+    api.atur(
+      "GET /v1/dashboard/eksekutif",
+      amplop({ ...respons, perkiraan: { beras, apbd: null } }),
+    );
+    renderHalaman(<ExecutiveDashboard />, { url: "/eksekutif" });
+    await screen.findByText("Estimasi BPS");
+    const isi = (await kartu("Defisit terbesar")).textContent ?? "";
+    assert.match(isi, /Beras cukup.*Estimasi BPS.*belum ada neraca resmi/);
+  });
+});
+
 describe("ExecutiveDashboard: keadaan kosong menunggu impor data resmi", () => {
   const hrefImpor = () =>
     screen

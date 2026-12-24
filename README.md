@@ -58,7 +58,7 @@ sering disentuh (daftar lengkap beserta penjelasan ada di `env.example`):
 | `ML_SERVICE_URL` | Alamat layanan ML; kosong = pelatihan model menjawab 503, data demo tetap tampil |
 | `INGEST_SCHEDULER` | Penjadwal ingestion sumber data (PIHPS, BMKG, BPS, Bapanas, OpenWeather) |
 | `BPS_API_KEY`, `BPS_VARIABEL_JSON`, `BAPANAS_API_KEY`, `SP2KP_API_KEY` | Akses sumber data resmi, lihat [Kunci API sumber data](#kunci-api-sumber-data) |
-| `DEPLOY_ENV`, `S3_BUCKET_DEV` `S3_BUCKET_STAGING` `S3_BUCKET_PROD` | Bucket R2 per lingkungan |
+| `DEPLOY_ENV`, `S3_BUCKET_DEV` `S3_BUCKET_STAGING` `S3_BUCKET_PROD` | Bucket R2 per lingkungan. Bila dev berbagi bucket, isi `S3_BUCKET_DEV=<bucket>/dev`; mesin pengembangan menolak start dengan `DEPLOY_ENV=staging` atau `prod` |
 | `EWS_EVAL_INTERVAL`, `INTERVENSI_*` | Evaluasi EWS, kartu intervensi otomatis, eskalasi SLA |
 | `JOB_*_INTERVAL` | Interval job worker (lihat bagian Worker) |
 | `SMTP_*`, `VAPID_*` | Email dan Web Push |

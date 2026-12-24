@@ -159,7 +159,8 @@ services:
     command: ["worker", "--mode", "${ML_WORKER_MODE:-live}"]
     stop_grace_period: 30s
     # Riwayat harga 1.100 hari (ML_HISTORY_DAYS, ±146 ribu baris); 400 hari pernah menyentuh 256m dan dihentikan kernel.
-    mem_limit: 768m
+    # Evaluasi prediksi (dua kali sehari) berjalan sebagai proses anak ±600 MB di samping pelatihan.
+    mem_limit: 1280m
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -174,6 +175,8 @@ services:
       DATABASE_URL: "postgres://${POSTGRES_USER:-garda}:${POSTGRES_PASSWORD:-garda}@postgres:5432/${POSTGRES_DB:-garda_inflasi}?sslmode=disable"
       REDIS_URL: "${DOCKER_REDIS_URL:-redis://redis:6379}"
       S3_RAW_PREFIX: "${S3_RAW_PREFIX:-raw}"
+      # Tiap utas menambah memori; satu utas perlu ±8 menit.
+      ML_EVALUASI_UTAS: "${ML_EVALUASI_UTAS:-1}"
     healthcheck:
       test: ["CMD", "/usr/local/bin/ml", "healthcheck"]
       interval: 15s
@@ -217,7 +220,7 @@ services:
       SP2KP_TIPE_KOMODITAS: "${SP2KP_TIPE_KOMODITAS:-1}"
       SP2KP_STATISTIK_SEJAK: "${SP2KP_STATISTIK_SEJAK:-}"
       SP2KP_TABLEAU_VIEW: "${SP2KP_TABLEAU_VIEW:-}"
-      DJPK_CAKUPAN: "${DJPK_CAKUPAN:-nasional}"
+      DJPK_CAKUPAN: "${DJPK_CAKUPAN:-aceh}"
       INGEST_USER_AGENT: "${INGEST_USER_AGENT:-garda-crawler/2.0 (Garda Inflasi Aceh; kontak admin)}"
       INGEST_JEDA_MS: "${INGEST_JEDA_MS:-2000}"
       # Host REST API publik resmi yang robots.txt-nya hanya untuk mesin pencari. "none" = matikan.

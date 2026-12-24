@@ -67,6 +67,9 @@ export const qk = {
         : (["prediksi", "ringkasan", env()] as const),
     model: () => ["prediksi", "model", env()] as const,
     ml: () => ["prediksi", "ml", env()] as const,
+    statusEvaluasi: () => ["prediksi", "status-evaluasi", env()] as const,
+    evaluasiAll: () => ["prediksi", "evaluasi"] as const,
+    evaluasi: (komoditas: string | null) => ["prediksi", "evaluasi", env(), komoditas] as const,
   },
   harga: {
     all: () => ["harga"] as const,

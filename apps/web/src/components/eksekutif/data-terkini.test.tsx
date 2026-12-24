@@ -26,9 +26,17 @@ describe("DataTerkini", () => {
       <DataTerkini lampiran={lampiran} inflasi="2026-11-01T12:00:00" />,
     );
     const teks = container.textContent ?? "";
-    assert.match(teks, /Harga pangan sampai 24 Des 2026/);
-    assert.match(teks, /Inflasi BPS sampai Nov 2026/);
-    assert.match(teks, /Model dilatih 25 Des.* 07[.:]12 WIB/);
+    assert.match(teks, /Harga pangan sampai ?24 Des 2026/);
+    assert.match(teks, /Inflasi BPS sampai ?Nov 2026/);
+    assert.match(teks, /Model dilatih ?25 Des.* 07[.:]12 WIB/);
+  });
+
+  it("memesan tempat selama muatan pertama, tanpa teks", () => {
+    const { container } = render(
+      <DataTerkini lampiran={undefined} inflasi={undefined} memuat />,
+    );
+    assert.equal(container.textContent, "");
+    assert.equal(container.firstElementChild?.children.length, 3);
   });
 
   it("tidak tampil bila belum ada yang bisa disebut", () => {

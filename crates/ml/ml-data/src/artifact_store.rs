@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use ml_domain::errors::DomainError;
 use object_store::aws::AmazonS3Builder;
+use object_store::prefix::PrefixStore;
 use object_store::path::Path as ObjectPath;
 use object_store::{ObjectStore, PutMode, PutOptions, PutPayload, UpdateVersion};
 use sha2::{Digest, Sha256};
@@ -58,18 +59,24 @@ impl S3ObjectStore {
         secret_access_key: &str,
         allow_http: bool,
     ) -> Result<Self, DomainError> {
+        // `<bucket>/<root>`: an environment that shares the bucket works inside its own folder.
+        let (name, root) = kernel::split_bucket(bucket);
         let store = AmazonS3Builder::new()
             .with_endpoint(endpoint)
             .with_region(region)
-            .with_bucket_name(bucket)
+            .with_bucket_name(name)
             .with_access_key_id(access_key_id)
             .with_secret_access_key(secret_access_key)
             .with_allow_http(allow_http)
             .build()
             .map_err(|e| DomainError::Storage(format!("gagal membangun S3 client: {e}")))?;
 
+        let inner: Arc<dyn ObjectStore> = match root {
+            Some(root) => Arc::new(PrefixStore::new(store, root)),
+            None => Arc::new(store),
+        };
         Ok(Self {
-            inner: Arc::new(store),
+            inner,
             bucket: bucket.to_string(),
         })
     }

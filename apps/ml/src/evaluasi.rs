@@ -35,6 +35,7 @@ use crate::backtest::{
     N_FOLDS, ORIGINS_PER_FOLD, PooledFit, blend, commodity_ratios, fit_pooled, local_paths_at, select,
 };
 use crate::config::MlConfig;
+use crate::evaluasi_terbit::{self, RawInputs, Record, audit_days};
 use crate::fusion::build_fused_series;
 use crate::macro_ihk::macro_points_from_records;
 use crate::pipeline::{PipelineInput, commodity_panel};
@@ -53,6 +54,12 @@ pub struct EvalArgs {
     pub mulai: NaiveDate,
     /// Prefixes of the variants to run; empty runs all of them.
     pub varian: Vec<String>,
+    /// Score the published configuration instead of the variants (see [`crate::evaluasi_terbit`]).
+    pub terbit: bool,
+    /// Days on which the replay is compared with the real pipeline on cut-off data.
+    pub audit: usize,
+    /// Store the evaluation of the published configuration. Nothing is written otherwise.
+    pub simpan: bool,
 }
 
 /// One way of training the models.
@@ -560,7 +567,8 @@ pub fn evaluate(input: &PipelineInput<'_>, args: &EvalArgs, variants: &[Variant]
     )
 }
 
-/// Load the same inputs as a live cycle and evaluate. Reads PostgreSQL and the raw bucket; writes nothing.
+/// Load the same inputs as a live cycle and evaluate. Reads PostgreSQL and the raw bucket; writes nothing unless
+/// `simpan` asks to store the evaluation of the published configuration in PostgreSQL.
 pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
     let started = Instant::now();
     let now: DateTime<Utc> = Utc::now();
@@ -603,13 +611,11 @@ pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
     for (region, points) in bps_macro_points(&bps.observations) {
         macro_points.entry(region).or_default().extend(points);
     }
-    let weather = WeatherIndex::new(&build_weather_history(&inputs.weather.records));
+    let weather_obs = build_weather_history(&inputs.weather.records);
+    let weather = WeatherIndex::new(&weather_obs);
     let files = inputs.prices.keys.len();
-    let fused = build_fused_series(
-        &filter_and_dedup_raw_prices(inputs.prices.records, None),
-        today,
-        days,
-    );
+    let price_rows = filter_and_dedup_raw_prices(inputs.prices.records, None);
+    let fused = build_fused_series(&price_rows, today, days);
     let mut lengths: Vec<i64> = fused
         .series
         .iter()
@@ -637,6 +643,42 @@ pub async fn run(cfg: &MlConfig, args: EvalArgs) -> Result<Value, String> {
         trained_at: now,
         options: ModelOptions::default(),
     };
+    if args.terbit || args.simpan {
+        let data_mulai = fused.series.iter().filter_map(|f| f.series.dates.first()).min().copied();
+        let data_mulai = data_mulai.ok_or("belum ada deret harga untuk dinilai")?;
+        if args.mulai < data_mulai {
+            return Err(format!("titik asal pertama {} mendahului data pertama {data_mulai}", args.mulai));
+        }
+        let input = PipelineInput { options: cfg.model_options, ..input };
+        let audit_days = audit_days(args.mulai, today, args.audit);
+        let (evaluation, audit) = tokio::task::block_in_place(|| {
+            let e = evaluasi_terbit::evaluate(&input, args.mulai, &audit_days);
+            let raw = RawInputs { prices: &price_rows, weather: &weather_obs, history_days: days };
+            let a = (!audit_days.is_empty()).then(|| evaluasi_terbit::audit(&input, &raw, &e, &audit_days));
+            (e, a)
+        });
+        let mut rincian = evaluation.summary();
+        rincian["audit_kebocoran"] = json!(audit);
+        rincian["riwayat_hari"] = json!(days);
+        let record = Record {
+            versi_kode: ml_domain::VERSION.into(),
+            konfigurasi: json!(cfg.model_options),
+            data_mulai,
+            uji_mulai: args.mulai,
+            uji_selesai: fused.series.iter().map(|f| f.cutoff).max().unwrap_or(today),
+            kalender_versi: snapshot.versi,
+            kalender_hash: snapshot.hash.clone(),
+            jumlah_seri: evaluation.series(),
+            rincian,
+            durasi_ms: started.elapsed().as_millis() as u64,
+            rows: evaluation.rows(),
+        };
+        let mut out = record.json();
+        if args.simpan {
+            out["id"] = json!(evaluasi_terbit::store(&pool, &record).await?);
+        }
+        return Ok(out);
+    }
     let hasil = tokio::task::block_in_place(|| evaluate(&input, &args, &variants));
     Ok(json!({
         "dari": args.mulai,

@@ -5,6 +5,8 @@ pub mod cards;
 pub mod config;
 pub mod control;
 pub mod evaluasi;
+pub mod evaluasi_jadwal;
+pub mod evaluasi_terbit;
 pub mod fusion;
 pub mod inference;
 pub mod macro_ihk;

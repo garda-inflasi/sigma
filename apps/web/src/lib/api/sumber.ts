@@ -140,8 +140,11 @@ export function formatJadwal(cron: string): string {
     hari === "*"
   )
     return `Tiap ${jam.slice(2)} jam`;
-  if (isAngka(menit) && isAngka(jam)) {
-    const waktu = `${pad(Number(jam))}.${pad(Number(menit))}`;
+  if (isAngka(menit) && jam.split(",").every(isAngka)) {
+    const waktu = jam
+      .split(",")
+      .map((j) => `${pad(Number(j))}.${pad(Number(menit))}`)
+      .join(", ");
     if (hari === "*") return `Harian ${waktu}`;
     const rentang = /^([0-7])-([0-7])$/.exec(hari);
     if (rentang)

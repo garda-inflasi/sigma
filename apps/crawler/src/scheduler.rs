@@ -2,23 +2,26 @@
 //!
 //! - 06:00 WIB every source except `DJPK`, that one at 08:00 WIB from Monday to Saturday;
 //! - 07:00, 08:00, 09:00 and 10:00 WIB the daily prices and the weather again;
+//! - 16:00 and 18:00 WIB the daily prices of SP2KP, which publishes them on the afternoon of the day itself;
 //! - 12:00, 15:00 and 18:00 WIB on the first five days of a month the monthly BPS releases, until they are stored (the
 //!   06:00 run keeps looking after that);
 //! - 14:00 WIB the annual BPS tables whose figures of this year's release are still missing, so twice a day with 06:00;
 //! - every hour the field entries (`LAPANGAN` via `ml.v_raw_harga`).
 //!
-//! Every run that stores something new starts a training cycle.
+//! Every run that stores new consumer prices starts a training cycle; other data waits for the next one.
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use crawler_core::config::source_specs::{
+    AFTERNOON_RECHECK_DATASETS,
     BPS_ACEH_INFLATION_CITIES, BPS_CITY_INFLATION_DATASET, BPS_MONTHLY_DATASETS, BPS_TERMS_OF_TRADE_KEY,
     DAILY_RECHECK_DATASETS, DAILY_RECHECK_SOURCES, annual_datasets_pending,
 };
 use crawler_core::domain::{CrawlerError, RunSummary, TriggerType};
 use crawler_core::incremental::{
+    AFTERNOON_RECHECK_HOURS_WIB,
     ANNUAL_RECHECK_HOURS_WIB, DAILY_RECHECK_HOURS_WIB, OFFICIAL_SLOT_SOURCES, check_due, official_slot_due,
     previous_month, release_check_due, to_wib,
 };
@@ -103,6 +106,8 @@ async fn monthly_is_stored(state: &CrawlerState, today: NaiveDate) -> bool {
 pub enum Check {
     /// Daily prices and weather, every hour of the morning.
     Harian,
+    /// Prices SP2KP publishes in the afternoon.
+    Sore,
     /// Monthly BPS releases, on the first days of a month until they are stored.
     Bulanan,
     /// Annual BPS tables, from January until this year's release is stored.
@@ -110,12 +115,13 @@ pub enum Check {
 }
 
 impl Check {
-    pub const ALL: [Self; 3] = [Self::Harian, Self::Bulanan, Self::Tahunan];
+    pub const ALL: [Self; 4] = [Self::Harian, Self::Sore, Self::Bulanan, Self::Tahunan];
 
     /// Name in `/status`, in the log and at the start of the piece names in `crawl_runs`.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Harian => "cek_harian",
+            Self::Sore => "cek_sore",
             Self::Bulanan => "cek_bulanan",
             Self::Tahunan => "cek_tahunan",
         }
@@ -124,6 +130,7 @@ impl Check {
     pub fn due(self, now: DateTime<Utc>) -> Option<(NaiveDate, u32)> {
         match self {
             Self::Harian => check_due(now, &DAILY_RECHECK_HOURS_WIB),
+            Self::Sore => check_due(now, &AFTERNOON_RECHECK_HOURS_WIB),
             Self::Bulanan => release_check_due(now),
             Self::Tahunan => check_due(now, &ANNUAL_RECHECK_HOURS_WIB),
         }
@@ -133,6 +140,7 @@ impl Check {
     async fn wanted(self, state: &CrawlerState, day: NaiveDate) -> Vec<&'static str> {
         match self {
             Self::Harian => DAILY_RECHECK_DATASETS.to_vec(),
+            Self::Sore => AFTERNOON_RECHECK_DATASETS.to_vec(),
             Self::Bulanan if monthly_is_stored(state, day).await => Vec::new(),
             Self::Bulanan => BPS_MONTHLY_DATASETS.to_vec(),
             Self::Tahunan => match &state.pool {
@@ -151,6 +159,7 @@ impl Check {
     fn reads(self, source: &str) -> bool {
         match self {
             Self::Harian => DAILY_RECHECK_SOURCES.contains(&source),
+            Self::Sore => source == "SP2KP",
             Self::Bulanan | Self::Tahunan => source == "BPS",
         }
     }
@@ -304,7 +313,7 @@ pub async fn run_scheduler_loop(state: CrawlerState, cancel: CancellationToken) 
                                     }
                                     // A run that started at 09:20 has read what the check of 09:00 would.
                                     for (check, progress) in &mut checks {
-                                        if crawled && slot == Slot::Harian && *check == Check::Harian {
+                                        if crawled && slot == Slot::Harian && matches!(check, Check::Harian | Check::Sore) {
                                             progress.last = progress.last.max(Some((day, hour)));
                                         }
                                     }
@@ -414,6 +423,23 @@ mod tests {
         for source in DAILY_SOURCE_ORDER {
             assert!(!Check::Harian.reads(source) || Slot::Harian.runs(source), "{source} has no daily run to follow");
         }
+    }
+
+    #[test]
+    fn sp2kp_is_asked_again_when_it_publishes_in_the_afternoon() {
+        let at = |text: &str| text.parse::<DateTime<Utc>>().unwrap_or_default();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap_or_default();
+        assert_eq!(Check::Sore.due(at("2026-12-25T08:59:59Z")), None, "15:59 WIB");
+        // A service that starts at 17:30 catches up on 16:00, one that starts at 23:00 only on 18:00.
+        for (utc, hour) in [("09:00:00", 16), ("10:30:00", 16), ("11:00:00", 18), ("16:00:00", 18)] {
+            assert_eq!(Check::Sore.due(at(&format!("2026-12-25T{utc}Z"))), Some((day, hour)), "{utc}");
+        }
+        assert_eq!(Check::Sore.due(at("2026-12-25T17:00:00Z")), None, "midnight WIB starts a new day");
+        for source in DAILY_SOURCE_ORDER {
+            assert_eq!(Check::Sore.reads(source), *source == "SP2KP", "{source}");
+        }
+        // The morning keeps its own hours: the afternoon must not hide a check that was missed.
+        assert_eq!(Check::Harian.due(at("2026-12-25T11:00:00Z")), Some((day, 10)));
     }
 
     #[test]

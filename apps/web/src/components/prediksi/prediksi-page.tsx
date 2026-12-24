@@ -8,6 +8,7 @@ import {
   Cpu,
   Download,
   FlaskConical,
+  Gauge,
   LineChart,
   ListOrdered,
   MapPinOff,
@@ -80,6 +81,11 @@ import { PemilihSiklusMl } from "@/components/ml/siklus-ml";
 import { namaKomoditasMl } from "@/lib/ml/label";
 import { useMlAktif } from "@/lib/query/ml-hooks";
 import { BannerPeringatan, labelKabupaten } from "./konteks-proyeksi";
+import {
+  PilihKomoditasEvaluasi,
+  TabEvaluasi,
+  TombolHitungUlang,
+} from "./tab-evaluasi";
 import { PanelPenjelasan, PanelProyeksi } from "./panel-proyeksi";
 import {
   barisKomoditasMl,
@@ -112,13 +118,13 @@ const toneProyeksi = (pct: number | null) =>
 const TANPA_PROYEKSI = {
   title: "Belum ada proyeksi harga",
   description:
-    "Proyeksi terbit otomatis setelah siklus ML pertama selesai (tiap jam), atau setelah model komoditas dilatih dan dipromosikan di tab Model.",
+    "Proyeksi terbit otomatis setelah siklus ML pertama selesai, atau setelah model komoditas dilatih dan dipromosikan di tab Model.",
 };
 
 const TANPA_MODEL = {
   title: "Belum ada model",
   description:
-    "Model terbit otomatis dari siklus ML tiap jam, atau latih model komoditas dari harga tervalidasi dengan tombol di atas.",
+    "Model terbit otomatis dari siklus ML saat ada harga baru, atau latih model komoditas dari harga tervalidasi dengan tombol di atas.",
 };
 
 const TEKS_TONE = {
@@ -683,34 +689,46 @@ export function PrediksiPage() {
                 icon: <Cpu />,
                 count: model?.length,
               },
+              { value: "evaluasi", label: "Evaluasi", icon: <Gauge /> },
             ]}
           />
         }
         actions={
-          <>
-            <PilihWilayahMl
-              value={kabupaten}
-              onChange={setKabupaten}
-              tersedia={kabupatenTersedia}
-              className="h-9 lg:w-40 min-[88rem]:w-48"
-            />
-            <Select value={kode} onValueChange={setKode}>
-              <SelectTrigger
-                aria-label="Pilih komoditas"
-                className="w-full text-[13px] sm:w-52 md:text-[13px] lg:w-40 min-[88rem]:w-52"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {opsiKomoditas.map((k) => (
-                  <SelectItem key={k.kode} value={k.kode}>
-                    {k.nama}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <PemilihSiklusMl />
-          </>
+          // Evaluasi berlaku untuk seluruh Aceh dan semua siklus: hanya komoditas yang bisa disaring.
+          tab === "evaluasi" ? (
+            <>
+              <PilihKomoditasEvaluasi
+                kode={segmen.komoditas ?? null}
+                onChange={(k) => ubahSegmen({ komoditas: k ?? undefined })}
+              />
+              <TombolHitungUlang />
+            </>
+          ) : (
+            <>
+              <PilihWilayahMl
+                value={kabupaten}
+                onChange={setKabupaten}
+                tersedia={kabupatenTersedia}
+                className="h-9 lg:w-40 min-[88rem]:w-48"
+              />
+              <Select value={kode} onValueChange={setKode}>
+                <SelectTrigger
+                  aria-label="Pilih komoditas"
+                  className="w-full text-[13px] sm:w-52 md:text-[13px] lg:w-40 min-[88rem]:w-52"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {opsiKomoditas.map((k) => (
+                    <SelectItem key={k.kode} value={k.kode}>
+                      {k.nama}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <PemilihSiklusMl />
+            </>
+          )
         }
       />
 
@@ -1040,6 +1058,8 @@ export function PrediksiPage() {
           )}
         </IsiPas>
       )}
+
+      {tab === "evaluasi" && <TabEvaluasi kode={segmen.komoditas ?? null} />}
     </HalamanPas>
   );
 }

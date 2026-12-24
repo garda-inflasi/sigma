@@ -133,11 +133,12 @@ async fn run() -> Result<(), String> {
     match cli.command.unwrap_or(Commands::Serve) {
         Commands::Healthcheck => run_healthcheck(cfg.ops_addr).await,
         Commands::Run { source, force } => {
-            let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
+            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(force);
             let report = orch
                 .run_sources(&[source], TriggerType::Manual, None, None, None, cancel, None)
                 .await
                 .map_err(|e| e.to_string())?;
+            notify_ml_pipeline(&cfg.ml_pipeline_url, &report.summaries).await;
             let json = serde_json::to_string_pretty(&report.summaries).map_err(|e| e.to_string())?;
             println!("{json}");
             Ok(())
@@ -160,7 +161,7 @@ async fn run() -> Result<(), String> {
             if !supports_backfill(&source) {
                 return Err(format!("sumber {source} tidak mendukung backfill"));
             }
-            let orch = CrawlOrchestrator::new(cfg, writer, pool).with_force(force);
+            let orch = CrawlOrchestrator::new(cfg.clone(), writer, pool).with_force(force);
             let report = orch
                 .run_sources(
                     &[source],
@@ -173,6 +174,7 @@ async fn run() -> Result<(), String> {
                 )
                 .await
                 .map_err(|e| e.to_string())?;
+            notify_ml_pipeline(&cfg.ml_pipeline_url, &report.summaries).await;
             let json = serde_json::to_string_pretty(&report.summaries).map_err(|e| e.to_string())?;
             println!("{json}");
             Ok(())

@@ -278,6 +278,8 @@ describe("format tampilan", () => {
       "inflasi_ytd",
       "ihk",
       "ihk_150",
+      "inflasi_mtm_kota",
+      "inflasi_tahunan_kota",
       "ntp",
       "produksi_padi",
       "upah_buruh",

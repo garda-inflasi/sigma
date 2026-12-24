@@ -223,7 +223,29 @@ Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IH
 
 **Inflasi BPS sebagai fitur.** `makro_inflasi_mtm` membaca inflasi bulanan BPS (WebAPI variabel 1, `inflasi_mtm`). `makro_ihk_makanan_mtm` sebelumnya selalu kosong: berkas mentah menempelkan nama bulan ke nama seri, sehingga tiap bulan menjadi seri tersendiri.
 
-**Jadwal.** SP2KP dan BPS WebAPI ikut slot 06:00 WIB. SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin; training dipicu begitu harga harian SP2KP masuk. DJPK tetap 08:00 WIB, Senin–Sabtu.
+**Jadwal.** Penjadwal menyala bersama layanan crawler dan langsung mengejar yang belum jalan hari itu.
+
+| Data | Waktu (WIB) |
+| --- | --- |
+| Semua sumber selain DJPK | 06:00 setiap hari |
+| Harga dan cuaca (PIHPS, SP2KP harian/HNT/HET, Bapanas, BMKG, Open-Meteo) | lagi pukul 07:00, 08:00, 09:00, 10:00 |
+| DJPK | 08:00, Senin–Sabtu |
+| BPS bulanan (inflasi, IHK, NTP) | tanggal 1–5 pukul 12:00, 15:00, 18:00 sampai rilis bulan lalu tersimpan; sesudahnya tetap 06:00 |
+| BPS tahunan (PDRB, ketenagakerjaan, pengeluaran, padi, kayu, perikanan) | 06:00 dan 14:00 sejak 1 Januari sampai rilis tahun itu tersimpan; selebihnya 06:00 |
+
+SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur.
+
+**Pelatihan.** Setiap crawl (terjadwal, tombol web, CLI, backfill) yang menyimpan data baru memicu siklus ML. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Selain itu siklus berjalan tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala. Pengecualian: tiga statistik SP2KP (pasar, varian, tabulasi) hanya arsip karena harganya sama dengan harga harian yang sudah dilatih.
+
+### 4.2 Inflasi kota BPS dan prediksinya
+
+**Data.** Dataset crawler `bps_inflasi_kota` membaca tabel "Inflasi Bulanan (M-to-M)" BPS (WebAPI domain 0000, variabel 1) untuk Aceh Tengah, Aceh Tamiang, Meulaboh, Banda Aceh, Lhokseumawe, dan Indonesia sejak 2019: kunci `inflasi_mtm_kota` (Januari–Desember) dan `inflasi_tahunan_kota` (kolom Tahunan). Aceh Tengah dan Aceh Tamiang baru ada sejak 2024. BPS mengisi kolom Tahunan hanya sampai 2023; tahun sesudahnya dihitung.
+
+**Jadwal rilis.** Tanggal 1–5 setiap bulan pukul 12:00, 15:00, dan 18:00 WIB, selain slot harian 06:00. Pengecekan berhenti begitu angka bulan lalu untuk kelima kota tersimpan. Bila setelah tanggal 5 belum terbit, slot harian terus mengecek sekali sehari.
+
+**Rumus.** y-on-y = IHK bulan ini / IHK bulan sama tahun lalu − 1; y-to-d = IHK bulan ini / IHK Desember tahun lalu − 1. Bila IHK tidak ada (sebelum 2024), laju dirangkai dari inflasi bulanan, bukan dijumlahkan. Rasio IHK sama persis dengan 132 dari 132 angka resmi yang diperiksa; rangkaian bulanan berbeda paling banyak 0,03 poin.
+
+**Prediksi.** Job worker `inflasi_prediksi` (tiap jam) memprediksi bulan yang belum dirilis dengan regresi ridge atas perubahan harga pangan SP2KP kota itu, rata-rata lima kota, dan inflasi bulan sebelumnya. Sisa hari dalam bulan diisi proyeksi harga siklus ML terbaru. Uji mundur Maret 2025–November 2026 (105 uji, harga sampai tanggal 23): rata-rata meleset 0,55 poin, dibanding 0,68 bila menebak rata-rata historis, dan arahnya benar 71%. Ini perkiraan kasar, jadi halaman selalu menampilkan rentang dan galatnya. Tabel: `prediksi_inflasi`; API: `GET /v1/inflasi`.
 
 ## 5. API
 

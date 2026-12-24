@@ -1,6 +1,7 @@
 //! Pure prediction, XAI, model registry, and what-if scenario simulation context.
 //! Formula in `simulate_scenario` mirrors Go `apps/api/internal/prediksi/usecase/simulasi.go` verbatim.
 
+pub mod inflasi;
 pub mod kesegaran;
 pub mod komoditas;
 pub mod pelatihan;

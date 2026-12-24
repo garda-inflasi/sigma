@@ -6,6 +6,7 @@ pub mod cache;
 pub mod clock;
 pub mod error;
 pub mod identity;
+pub mod inflasi;
 pub mod lock;
 pub mod money;
 pub mod pagination;

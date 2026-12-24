@@ -1,5 +1,9 @@
 //! Declarative dataset definitions & BPS indicator specs matching Python `source_specs.py`.
 
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, NaiveDate};
+
 use crate::config::bps_table_catalog::BPS_70_TABLES;
 use crate::config::reference_catalog::{BPS_ACEH_PROVINCE_CODE, REGENCIES};
 use crate::domain::entities::DatasetDefinition;
@@ -91,6 +95,60 @@ impl BpsIndicatorSpec {
     }
 }
 
+/// Monthly inflation of the Aceh inflation cities since 2019.
+pub const BPS_CITY_INFLATION_DATASET: &str = "bps_inflasi_kota";
+/// Datasets that carry a monthly inflation release; they are checked several times a day until the release is in.
+pub const BPS_RELEASE_DATASETS: [&str; 3] = [BPS_CITY_INFLATION_DATASET, "bps_inflasi", "ihk_150_kabkota"];
+/// Everything BPS releases monthly: inflation, the price indexes and the farmers' terms of trade (NTP).
+pub const BPS_MONTHLY_DATASETS: [&str; 4] =
+    [BPS_CITY_INFLATION_DATASET, "bps_inflasi", "ihk_150_kabkota", "bps_pertanian"];
+/// Key of the farmers' terms of trade, released with the inflation of the same month.
+pub const BPS_TERMS_OF_TRADE_KEY: &str = "ntp";
+/// Annual BPS tables: dataset, key, and how many years its newest figure lies behind the calendar year in which it is
+/// released. The table of capture fisheries comes a year later than the others.
+pub const BPS_ANNUAL_KEYS: &[(&str, &str, i32)] = &[
+    ("bps_neraca", "pdrb_adhb", 1),
+    ("bps_neraca", "pdrb_adhk", 1),
+    ("bps_neraca", "pertumbuhan_ekonomi", 1),
+    ("bps_tenaga_kerja", "tpt", 1),
+    ("bps_tenaga_kerja", "tpak", 1),
+    ("bps_konsumsi_pendapatan", "pengeluaran_per_kapita", 1),
+    ("bps_pertanian", "produksi_padi", 1),
+    ("bps_kehutanan", "produksi_kayu", 1),
+    ("bps_perikanan", "produksi_perikanan", 2),
+];
+/// Sources with figures of every day, and their datasets that are asked for again during the morning. The SP2KP
+/// statistics are left out: they repeat the same prices and are read once a day.
+pub const DAILY_RECHECK_SOURCES: [&str; 5] = ["PIHPS", "SP2KP", "BAPANAS", "BMKG", "OPEN_METEO"];
+pub const DAILY_RECHECK_DATASETS: [&str; 8] = [
+    PIHPS_DAILY_DATASET.0,
+    SP2KP_DATASET.0,
+    SP2KP_PROVINCE_DATASET.0,
+    SP2KP_HET_DATASET.0,
+    BAPANAS_DATASET.0,
+    BMKG_FORECAST_DATASET.0,
+    BMKG_WARNINGS_DATASET.0,
+    OPEN_METEO_ARCHIVE_DATASET.0,
+];
+
+/// Annual datasets whose figures of this release round are not stored yet; `newest` is the newest period per key.
+pub fn annual_datasets_pending(newest: &BTreeMap<String, NaiveDate>, year: i32) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = BPS_ANNUAL_KEYS
+        .iter()
+        .filter(|(_, key, lag)| newest.get(*key).is_none_or(|p| p.year() < year - lag))
+        .map(|(dataset, ..)| *dataset)
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Inflation cities of Aceh (2022=100): Aceh Tengah, Meulaboh, Aceh Tamiang, Banda Aceh, Lhokseumawe.
+pub const BPS_ACEH_INFLATION_CITIES: [&str; 5] = ["1106", "1107", "1114", "1171", "1174"];
+/// First year of the city table that is collected.
+pub const BPS_CITY_INFLATION_FIRST_YEAR: i32 = 2019;
+/// First year of the index on the base 2022=100.
+pub const BPS_INDEX_FIRST_YEAR: i32 = 2024;
+
 pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
     (
         "ihk_150_kabkota",
@@ -108,6 +166,19 @@ pub const BPS_DATASET_SPECS: &[(&str, &str, u32, u32, &[BpsIndicatorSpec])] = &[
             fallback_var_id: "2245",
             domain_override: "0000",
         }],
+    ),
+    // National table of the 150 inflation cities (bps.go.id statistics-table 1, "Inflasi Bulanan (M-to-M)"). Banda Aceh,
+    // Lhokseumawe and Meulaboh go back to 2019; Aceh Tengah and Aceh Tamiang became inflation cities in 2024. BPS
+    // stopped filling the column "Tahunan" after 2023; later years are derived from the index when they are read.
+    (
+        BPS_CITY_INFLATION_DATASET,
+        "raw_bps_makro",
+        35,
+        0,
+        &[
+            BpsIndicatorSpec { key: "inflasi_mtm_kota", label: "Inflasi bulanan kota inflasi (m-to-m)", kategori: "INFLASI_HARGA", indicator: "inflasi_mtm_kota", unit: "persen", frequency: "BULANAN", regions_kind: BpsRegionsKind::Ihk150, fallback_var_id: "1", domain_override: "0000" },
+            BpsIndicatorSpec { key: "inflasi_tahunan_kota", label: "Inflasi setahun kota inflasi (Januari–Desember)", kategori: "INFLASI_HARGA", indicator: "inflasi_tahunan_kota", unit: "persen", frequency: "TAHUNAN", regions_kind: BpsRegionsKind::Ihk150, fallback_var_id: "1", domain_override: "0000" },
+        ],
     ),
     (
         "bps_inflasi",

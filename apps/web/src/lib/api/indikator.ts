@@ -113,6 +113,16 @@ const NAMA_INDIKATOR_BPS: readonly (readonly [
     "indeks_harga_konsumen_150_kabkota",
     "IHK 150 kab/kota (nasional)",
   ],
+  [
+    "inflasi_mtm_kota",
+    "inflasi_mtm_kota",
+    "Inflasi bulanan kota inflasi (m-to-m)",
+  ],
+  [
+    "inflasi_tahunan_kota",
+    "inflasi_tahunan_kota",
+    "Inflasi setahun kota inflasi (Januari–Desember)",
+  ],
   ["ntp", "nilai_tukar_petani", "Nilai Tukar Petani (NTP, 2018=100)"],
   ["produksi_padi", "produksi_padi", "Produksi padi (ton)"],
   ["upah_buruh", "rata_rata_upah_buruh", "Rata-rata upah/gaji bersih buruh"],

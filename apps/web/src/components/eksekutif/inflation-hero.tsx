@@ -13,6 +13,7 @@ import {
 import { GlassTooltip } from "@/components/charts/glass-tooltip";
 import { CountUp } from "@/components/motion/count-up";
 import { labelSumberAngka } from "@/lib/api/eksekutif";
+import type { PrediksiInflasi } from "@/lib/api/inflasi";
 import type { RingkasanEksekutif } from "@/lib/data/types";
 import { garda } from "@/lib/design/tokens";
 import { formatPersen, formatTanggal } from "@/lib/format";
@@ -28,10 +29,15 @@ const pos = (v: number) => `${Math.max(0, Math.min(100, (v / SKALA) * 100))}%`;
  */
 export function InflationHero({
   data,
+  prediksi,
+  onDetail,
 }: {
   data: NonNullable<RingkasanEksekutif["inflasi"]>;
+  /** Prediksi provinsi untuk bulan yang belum dirilis BPS. */
+  prediksi?: PrediksiInflasi;
+  onDetail?: () => void;
 }) {
-  const { yoy, mtm, ytd, sasaran, seri, periode, sumber, diimporPada } = data;
+  const { yoy, mtm, ytd, sasaran, seri, periode, sumber, diimporPada, turunan } = data;
   const dalam = yoy >= sasaran.bawah && yoy <= sasaran.atas;
   // Sumbu mengikuti data dan koridor supaya garis memakai tinggi grafik dan tidak terpotong.
   const nilaiSeri = seri.map((s) => s.yoy);
@@ -150,6 +156,41 @@ export function InflationHero({
                 </dd>
               </div>
             </dl>
+            {(turunan || prediksi || onDetail) && (
+              <div className="mt-3 space-y-1 border-t border-white/10 pt-3 text-xs text-navy-200">
+                {turunan && (
+                  <p>
+                    Angka tahunan dan tahun kalender dihitung dari IHK BPS,
+                    karena BPS belum mengisi tabelnya untuk bulan ini.
+                  </p>
+                )}
+                {prediksi && (
+                  <p>
+                    Prediksi {formatTanggal(`${prediksi.periode}T12:00:00`, "MMMM yyyy")}
+                    :{" "}
+                    <span className="num font-semibold text-white">
+                      {formatPersen(prediksi.mtm, { digits: 2, signed: true })}
+                    </span>{" "}
+                    bulanan, kemungkinan antara{" "}
+                    <span className="num">
+                      {formatPersen(prediksi.mtm_bawah, { digits: 2, signed: true })}{" "}
+                      dan{" "}
+                      {formatPersen(prediksi.mtm_atas, { digits: 2, signed: true })}
+                    </span>
+                    . Belum dirilis BPS.
+                  </p>
+                )}
+                {onDetail && (
+                  <button
+                    type="button"
+                    onClick={onDetail}
+                    className="font-medium text-white underline underline-offset-4"
+                  >
+                    Lihat inflasi per kota sejak 2019
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

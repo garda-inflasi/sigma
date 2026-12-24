@@ -397,7 +397,7 @@ impl PgG1Repo {
 
         // 1. Inflasi terbaru (resmi lebih dulu daripada DEMO)
         let infl_row = sqlx::query(
-            "SELECT periode, sumber, diimpor_pada, ihk::float8 AS ihk,
+            "SELECT periode, sumber, diimpor_pada, turunan, ihk::float8 AS ihk,
                     inflasi_yoy::float8 AS yoy, inflasi_mtm::float8 AS mtm, inflasi_ytd::float8 AS ytd
                FROM inflasi_bulanan
               WHERE wilayah_kode = $1 AND NOT ($3 AND sumber = $2)
@@ -492,6 +492,7 @@ impl PgG1Repo {
                 periode: periode.format("%Y-%m-%d").to_string(),
                 sumber,
                 diimpor_pada: r.get("diimpor_pada"),
+                turunan: r.get("turunan"),
                 ihk: r.get("ihk"),
                 yoy: r.get("yoy"),
                 mtm: r.get("mtm"),
@@ -989,6 +990,9 @@ pub struct PemerataanRingkas {
 pub struct InflasiBlock {
     pub periode: String,
     pub sumber: String,
+    /// The annual or calendar-year rate was computed from the BPS index, ahead of the BPS table.
+    #[serde(default)]
+    pub turunan: bool,
     pub diimpor_pada: DateTime<Utc>,
     pub ihk: f64,
     pub yoy: f64,

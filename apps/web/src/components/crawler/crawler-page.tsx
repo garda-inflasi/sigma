@@ -93,13 +93,13 @@ const SIKLUS_TONE: Record<string, { tone: Tone; label: string }> = {
 };
 
 const JADWAL_DEFAULT: Record<string, string> = {
-  BPS: "Harian · 06:00 WIB",
-  PIHPS: "Harian · 06:00 WIB",
-  BMKG: "Harian · 06:00 WIB",
-  OPEN_METEO: "Harian · 06:00 WIB",
-  SP2KP: "Harian · 06:00 WIB",
+  BPS: "06:00 WIB · awal bulan dan awal tahun lebih sering",
+  PIHPS: "Harian · 06:00–10:00 WIB tiap jam",
+  BMKG: "Harian · 06:00–10:00 WIB tiap jam",
+  OPEN_METEO: "Harian · 06:00–10:00 WIB tiap jam",
+  SP2KP: "Harian · 06:00–10:00 WIB tiap jam",
   DJPK: "Senin–Sabtu · 08:00 WIB",
-  BAPANAS: "Harian · 06:00 WIB",
+  BAPANAS: "Harian · 06:00–10:00 WIB tiap jam",
   LAPANGAN: "Tiap 1 jam (xx:00 WIB)",
 };
 
@@ -715,8 +715,9 @@ export function CrawlerPage() {
               <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
                   <CalendarClock className="size-3.5" />
-                  Harian: 06:00 WIB · DJPK: Senin–Sabtu 08:00 WIB · Lapangan &
-                  ML: Tiap jam (slot berikutnya dalam{" "}
+                  Harian: 06:00–10:00 WIB tiap jam · BPS bulanan: tanggal 1–5
+                  (12, 15, 18) · BPS tahunan: 06:00 & 14:00 sampai terbit ·
+                  DJPK: Senin–Sabtu 08:00 WIB · Lapangan & ML: Tiap jam (slot berikutnya dalam{" "}
                   <span className="font-mono font-medium text-foreground tabular-nums">
                     {countdown ?? "--m --d"}
                   </span>

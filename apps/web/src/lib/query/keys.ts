@@ -38,6 +38,8 @@ export const qk = {
     /** Indikator makro BPS (tab Makro); akarnya dipakai invalidasi setelah tarik ulang sumber. */
     makroAll: () => ["eksekutif", "makro"] as const,
     makro: () => ["eksekutif", "makro", env()] as const,
+    /** Di bawah akar makro supaya ikut dimuat ulang setelah tarik ulang sumber. */
+    inflasi: () => ["eksekutif", "makro", "inflasi", env()] as const,
     xaiAll: () => ["eksekutif", "xai"] as const,
     xai: (kode: string, kabupaten?: string) =>
       kabupaten

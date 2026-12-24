@@ -108,6 +108,7 @@ export interface RingkasanEksekutifResponse extends TambahanEksekutifResponse {
     periode: string;
     sumber: string;
     diimpor_pada: string;
+    turunan?: boolean;
     ihk: number;
     yoy: number;
     mtm: number;
@@ -306,6 +307,7 @@ export function toRingkasanEksekutif(
       periode: tanggalLokal(r.inflasi.periode),
       sumber: toSumber(r.inflasi.sumber),
       diimporPada: r.inflasi.diimpor_pada,
+      ...(r.inflasi.turunan && { turunan: true }),
       yoy: r.inflasi.yoy,
       mtm: r.inflasi.mtm,
       ytd: r.inflasi.ytd,

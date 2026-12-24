@@ -88,6 +88,8 @@ impl Default for ControlSnapshot {
 #[derive(Clone)]
 pub struct PipelineControlState {
     inner: Arc<Mutex<ControlSnapshot>>,
+    /// New data that arrived during a run; trained on as soon as that run ends.
+    pending: Arc<Mutex<Option<CycleRequest>>>,
     executor: CycleExecutor,
 }
 
@@ -103,6 +105,7 @@ impl PipelineControlState {
     pub fn new(executor: CycleExecutor) -> Self {
         Self {
             inner: Arc::new(Mutex::new(ControlSnapshot::default())),
+            pending: Arc::default(),
             executor,
         }
     }
@@ -127,7 +130,8 @@ impl PipelineControlState {
     }
 
     /// Claim the exclusive slot and spawn background execution (manual and scheduled runs alike).
-    /// Returns the running task and its snapshot, or `None` when a run is already active.
+    /// Returns the running task and its snapshot, or `None` when a run is already active. A request that brings new
+    /// data (`sumber`) is then kept and started right after that run, once for all requests that came in meanwhile.
     pub fn start(
         &self,
         custom_job_id: Option<String>,
@@ -136,6 +140,10 @@ impl PipelineControlState {
         {
             let mut s = self.inner.lock().expect("control lock poisoned");
             if s.berjalan {
+                if request.sumber.is_some() {
+                    // The later run looks up all new raw data itself, so no single file is named.
+                    *self.pending.lock().expect("pending lock poisoned") = Some(CycleRequest { raw_key: None, ..request });
+                }
                 return (None, s.clone());
             }
             let id = custom_job_id
@@ -187,6 +195,10 @@ impl PipelineControlState {
                     s.durasi_ms = Some(t0.elapsed().as_millis() as u64);
                     s.error = Some(err);
                 }
+            }
+            let next = me.pending.lock().expect("pending lock poisoned").take();
+            if let Some(request) = next {
+                me.start(None, request);
             }
         });
 

@@ -8,7 +8,10 @@ use chrono::{Datelike, NaiveDate};
 use crawler_core::config::reference_catalog::{
     BPS_ACEH_PROVINCE_CODE, REGENCIES, bps_region_code, normalize_alias, parse_indonesian_month,
 };
-use crawler_core::config::source_specs::{BpsIndicatorSpec, bps_datasets, bps_indicator_specs};
+use crawler_core::config::source_specs::{
+    BPS_CITY_INFLATION_DATASET, BPS_CITY_INFLATION_FIRST_YEAR, BPS_INDEX_FIRST_YEAR, BPS_RELEASE_DATASETS,
+    BpsIndicatorSpec, bps_datasets, bps_indicator_specs,
+};
 use crawler_core::domain::{
     CrawlerError, DataPoint, DatasetDefinition, FetchOutcome, Frequency, HttpTransport,
     RawCapture, SourceAdapter, TimeSeriesSpec,
@@ -455,6 +458,15 @@ impl SourceAdapter for BpsWebApiAdapter {
         bps_datasets()
     }
 
+    fn first_day(&self, dataset: &DatasetDefinition) -> Option<NaiveDate> {
+        let year = match dataset.name.as_str() {
+            BPS_CITY_INFLATION_DATASET => BPS_CITY_INFLATION_FIRST_YEAR,
+            name if BPS_RELEASE_DATASETS.contains(&name) => BPS_INDEX_FIRST_YEAR,
+            _ => return None,
+        };
+        NaiveDate::from_ymd_opt(year, 1, 1)
+    }
+
     fn target_url(&self, _dataset: &DatasetDefinition) -> String {
         BPS_WEBAPI_BASE_URL.into()
     }
@@ -494,5 +506,71 @@ impl SourceAdapter for BpsWebApiAdapter {
             self.fetch_year_range(dataset, client, start_date.year(), end_date.year(), Some(end_date))
                 .await?,
         ])
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Cut-down answer of `domain/0000/var/1/th/123`, with the labels and cell keys as BPS sends them.
+    fn city_table() -> Value {
+        json!({
+            "status": "OK",
+            "data-availability": "available",
+            "var": [{ "val": 1, "label": "Inflasi Bulanan (M-to-M)", "unit": "Persen" }],
+            "turvar": [{ "val": 0, "label": "Tidak ada" }],
+            "vervar": [
+                { "val": 1106, "label": "KAB ACEH TENGAH" },
+                { "val": 1107, "label": "KOTA MEULABOH" },
+                { "val": 1171, "label": "KOTA BANDA ACEH" },
+                { "val": 1275, "label": "KOTA MEDAN" },
+                { "val": 9999, "label": "INDONESIA" }
+            ],
+            "tahun": [{ "val": 123, "label": "2023" }],
+            "turtahun": [{ "val": 1, "label": "Januari" }, { "val": 12, "label": "Desember" }, { "val": 13, "label": "Tahunan" }],
+            "datacontent": {
+                "1107101231": 0.76, "11071012312": -0.67, "11071012313": 1.42,
+                "1171101231": 0.61, "11711012313": 1.53, "1275101231": 0.4,
+                "9999101231": 0.34, "99991012313": 2.61
+            }
+        })
+    }
+
+    #[test]
+    fn city_table_gives_monthly_rates_and_the_annual_column_separately() {
+        let datasets = bps_datasets();
+        let dataset = datasets.iter().find(|d| d.name == BPS_CITY_INFLATION_DATASET).unwrap();
+        let read = |key: &str| {
+            let spec = bps_indicator_specs(&dataset.name).iter().find(|s| s.key == key).unwrap();
+            let out = parse_bps_payload(&city_table(), dataset, spec, "https://uji").unwrap();
+            out.points
+                .iter()
+                .map(|p| (p.series.regency_code.clone().unwrap(), p.period.to_string(), p.value.unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let t = |w: &str, p: &str, v: f64| (w.to_string(), p.to_string(), v);
+        // Aceh Tengah had no figure in 2023: no row, not zero.
+        assert_eq!(
+            read("inflasi_mtm_kota"),
+            [t("1107", "2023-01-01", 0.76), t("1171", "2023-01-01", 0.61), t("0000", "2023-01-01", 0.34), t("1107", "2023-12-01", -0.67)]
+        );
+        assert_eq!(
+            read("inflasi_tahunan_kota"),
+            [t("1107", "2023-01-01", 1.42), t("1171", "2023-01-01", 1.53), t("0000", "2023-01-01", 2.61)]
+        );
+    }
+
+    #[test]
+    fn a_backfill_starts_where_each_inflation_table_starts() {
+        let bps = BpsWebApiAdapter::new(None, BTreeMap::new(), None);
+        let first = |name: &str| {
+            bps.list_datasets().iter().find(|d| d.name == name).and_then(|d| bps.first_day(d)).map(|d| d.year())
+        };
+        assert_eq!(first(BPS_CITY_INFLATION_DATASET), Some(2019));
+        assert_eq!(first("ihk_150_kabkota"), Some(2024));
+        assert_eq!(first("bps_neraca"), None);
+        assert!(BPS_RELEASE_DATASETS.iter().all(|d| first(d).is_some()));
     }
 }

@@ -11,6 +11,7 @@ pub mod eksekutif;
 pub mod ews;
 pub mod harga;
 pub mod hnt;
+pub mod inflasi;
 pub mod impersonation;
 pub mod impor_data;
 pub mod kalender;
@@ -50,6 +51,7 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     kalender::register_policies(table)?;
     indikator::register_policies(table)?;
     hnt::register_policies(table)?;
+    inflasi::register_policies(table)?;
     harga::register_policies(table)?;
     lapangan::register_policies(table)?;
     dashboard::register_policies(table)?;
@@ -78,6 +80,7 @@ pub fn build_api_router() -> Router {
         .merge(kalender::routes())
         .merge(indikator::routes())
         .merge(hnt::routes())
+        .merge(inflasi::routes())
         .merge(harga::routes())
         .merge(lapangan::routes())
         .merge(dashboard::routes())

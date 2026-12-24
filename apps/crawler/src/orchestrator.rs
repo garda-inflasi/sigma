@@ -97,8 +97,8 @@ pub async fn notify_ml_pipeline(base_url: &str, summaries: &[RunSummary]) -> Str
             format!("[INFO] ML dipicu oleh data baru {origin}")
         }
         Ok(resp) if resp.status() == reqwest::StatusCode::CONFLICT => {
-            tracing::info!(%url, run_id = %trigger.run_id, "ml-worker sedang berjalan; pemicu dilewati");
-            format!("[INFO] ML sedang berjalan; data baru {origin} dibaca pada siklus berikutnya")
+            tracing::info!(%url, run_id = %trigger.run_id, "ml-worker sedang berjalan; pemicu diantrekan");
+            format!("[INFO] ML sedang berjalan; data baru {origin} dilatih segera setelahnya")
         }
         Ok(resp) => {
             tracing::warn!(status = %resp.status(), %url, run_id = %trigger.run_id, "ml-worker menolak pemicu");
@@ -160,7 +160,23 @@ pub struct CrawlOrchestrator {
     writer: Zone1ParquetWriter,
     pool: Option<PgPool>,
     force: bool,
+    pick: DatasetPick,
     pub(crate) limits: CrawlLimits,
+}
+
+/// Which datasets of the chosen sources a run crawls.
+#[derive(Debug, Clone, Default)]
+struct DatasetPick {
+    only: Vec<String>,
+    skip: Vec<String>,
+    /// Name of an extra check on a day whose daily run is already done (see [`CrawlOrchestrator::for_check`]).
+    check: Option<String>,
+}
+
+impl DatasetPick {
+    fn takes(&self, dataset: &str) -> bool {
+        (self.only.is_empty() || self.only.iter().any(|d| d == dataset)) && !self.skip.iter().any(|d| d == dataset)
+    }
 }
 
 /// Result of one run.
@@ -259,7 +275,7 @@ const FORCED_IDENTICAL: &str = "dipaksa ulang: data sumber identik dengan yang s
 impl CrawlOrchestrator {
     pub fn new(cfg: CrawlerConfig, writer: Zone1ParquetWriter, pool: Option<PgPool>) -> Self {
         let limits = CrawlLimits::new(cfg.max_workers, cfg.db_max_connections);
-        Self { cfg, writer, pool, force: false, limits }
+        Self { cfg, writer, pool, force: false, pick: DatasetPick::default(), limits }
     }
 
     /// Longest wait for a host that another run is crawling.
@@ -272,6 +288,22 @@ impl CrawlOrchestrator {
     /// Wait for the workers of every clone of this orchestrator to end, at most `limit`; `false` when some still run.
     pub async fn wait_idle(&self, limit: Duration) -> bool {
         self.limits.wait_idle(limit).await
+    }
+
+    /// Leave `datasets` out of the run.
+    #[must_use]
+    pub fn without_datasets(mut self, datasets: &[&str]) -> Self {
+        self.pick.skip = datasets.iter().map(|d| (*d).to_string()).collect();
+        self
+    }
+
+    /// Crawl only `datasets`, as the extra scheduled check `name` of the day. The name is part of the run id, so the
+    /// daily run of the same dataset does not count as this check, and a restart does not repeat a check that ran.
+    #[must_use]
+    pub fn for_check(mut self, name: &str, datasets: &[&str]) -> Self {
+        self.pick.only = datasets.iter().map(|d| (*d).to_string()).collect();
+        self.pick.check = Some(name.to_string());
+        self
     }
 
     /// Store every dataset as a new `FRESH` run even when its source payload is unchanged.
@@ -315,7 +347,7 @@ impl CrawlOrchestrator {
         let mut plan = Vec::new();
         for adapter in adapters {
             let mut chunks = Vec::new();
-            for dataset in adapter.list_datasets() {
+            for dataset in adapter.list_datasets().into_iter().filter(|d| self.pick.takes(&d.name)) {
                 let pieces: Vec<Option<CrawlChunk>> = if ctx.is_backfill() {
                     let start = range
                         .from
@@ -327,7 +359,13 @@ impl CrawlOrchestrator {
                 } else {
                     let daily = adapter.daily_chunks(&dataset, ctx.crawl_day);
                     let single = daily.len() == 1;
-                    daily.into_iter().map(|c| (!single).then_some(c)).collect()
+                    match &self.pick.check {
+                        Some(check) if single => daily
+                            .into_iter()
+                            .map(|c| Some(CrawlChunk { part: check.clone(), ..c }))
+                            .collect(),
+                        _ => daily.into_iter().map(|c| (!single).then_some(c)).collect(),
+                    }
                 };
                 chunks.extend(pieces.into_iter().map(|chunk| PlannedChunk {
                     index: 0,
@@ -887,6 +925,53 @@ mod tests {
         assert_eq!(duplicate_verdict(false, true), Duplicate::No);
         assert_eq!(duplicate_verdict(true, false), Duplicate::Skip);
         assert_eq!(duplicate_verdict(true, true), Duplicate::Rewrite);
+    }
+
+    #[test]
+    fn a_release_check_is_a_piece_of_its_own_next_to_the_daily_run() -> Result<(), CrawlerError> {
+        use crawler_core::config::source_specs::{BPS_CITY_INFLATION_DATASET, BPS_RELEASE_DATASETS};
+        let writer = Zone1ParquetWriter::local_only(std::env::temp_dir(), "uji", "raw");
+        let orch = CrawlOrchestrator::new(CrawlerConfig::from_env()?, writer, None);
+        let bps: Arc<dyn SourceAdapter> =
+            Arc::new(crate::adapters::bps::BpsWebApiAdapter::new(None, BTreeMap::new(), None));
+        let ctx = RunContext {
+            started_at: DateTime::default(),
+            crawl_day: NaiveDate::from_ymd_opt(2027, 1, 2).unwrap_or_default(),
+            trigger: TriggerType::Scheduled,
+        };
+        let keys = |orch: &CrawlOrchestrator, ctx: RunContext| -> Vec<String> {
+            orch.plan(std::slice::from_ref(&bps), ctx, RunRange::default()).iter().map(|p| p.key(ctx.trigger)).collect()
+        };
+        let daily = format!("BPS:{BPS_CITY_INFLATION_DATASET}:JADWAL");
+        let all = keys(&orch, ctx);
+        assert!(all.contains(&daily), "{all:?}");
+        let settled = keys(&orch.clone().without_datasets(&[BPS_CITY_INFLATION_DATASET]), ctx);
+        assert_eq!(settled.len(), all.len() - 1);
+        assert!(!settled.contains(&daily));
+
+        let noon = keys(&orch.clone().for_check("rilis12", &BPS_RELEASE_DATASETS), ctx);
+        assert_eq!(noon.len(), BPS_RELEASE_DATASETS.len());
+        assert!(noon.iter().all(|k| k.ends_with("-rilis12") && !all.contains(k)), "{noon:?}");
+        assert_ne!(noon, keys(&orch.clone().for_check("rilis15", &BPS_RELEASE_DATASETS), ctx));
+
+        // Every dataset that is asked for again in the morning is one piece per hour of its own.
+        use crawler_core::config::source_specs::{DAILY_RECHECK_DATASETS, DAILY_RECHECK_SOURCES};
+        let daily: Vec<Arc<dyn SourceAdapter>> = DAILY_RECHECK_SOURCES
+            .iter()
+            .map(|s| create_adapter(s, &orch.cfg, None).map(Arc::from))
+            .collect::<Result<_, _>>()?;
+        let hour = |name: &str| -> Vec<String> {
+            let plan = orch.clone().for_check(name, &DAILY_RECHECK_DATASETS).plan(&daily, ctx, RunRange::default());
+            plan.iter().map(|p| p.key(ctx.trigger)).collect()
+        };
+        let (seven, eight) = (hour("cek_harian07"), hour("cek_harian08"));
+        assert_eq!(seven.len(), DAILY_RECHECK_DATASETS.len(), "{seven:?}");
+        assert!(seven.iter().all(|k| k.ends_with("-cek_harian07") && !eight.contains(k)), "{seven:?}");
+
+        let backfill = keys(&orch, RunContext { trigger: TriggerType::Backfill, ..ctx });
+        let years = |dataset: &str| backfill.iter().filter(|k| k.starts_with(&format!("BPS:{dataset}:"))).count();
+        assert_eq!((years(BPS_CITY_INFLATION_DATASET), years("bps_inflasi")), (9, 4), "2019 and 2024 up to 2027");
+        Ok(())
     }
 
     #[test]

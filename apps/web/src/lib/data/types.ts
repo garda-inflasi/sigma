@@ -593,6 +593,8 @@ export interface RingkasanEksekutif {
     sumber: SumberAngka;
     /** Waktu angka masuk ke sistem (ISO), untuk label "data per tanggal/jam". */
     diimporPada: string;
+    /** y-on-y atau y-to-d dihitung dari IHK BPS karena BPS belum mengisi tabelnya. */
+    turunan?: boolean;
     yoy: number;
     mtm: number;
     ytd: number;

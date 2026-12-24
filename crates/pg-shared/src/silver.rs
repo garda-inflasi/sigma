@@ -5,6 +5,8 @@
 //! so publishing the same crawl twice changes nothing but `diperbarui_pada`. The views built on them are
 //! recomputed by the worker job `dashboard_refresh`.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use kernel::KernelError;
 use sqlx::PgPool;
@@ -29,7 +31,8 @@ pub struct CuacaHarianRow {
 }
 
 /// One month of official headline inflation (BPS) of the province (`11`) or one regency (`11xx`). The four figures
-/// are columns that may not be empty, so a month is only a row when BPS published all of them.
+/// are columns that may not be empty, so a month is only a row when BPS published its index and monthly
+/// rate; the other two rates are then published or computed from the index (`turunan`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct InflasiBulananRow {
     pub wilayah_kode: String,
@@ -39,6 +42,8 @@ pub struct InflasiBulananRow {
     pub inflasi_mtm: f64,
     pub inflasi_yoy: f64,
     pub inflasi_ytd: f64,
+    /// The annual or calendar-year rate was computed from the index, because BPS had not published it yet.
+    pub turunan: bool,
 }
 
 impl InflasiBulananRow {
@@ -224,15 +229,16 @@ pub async fn upsert_inflasi_bulanan(
     let ytd: Vec<f64> = valid.iter().map(|r| r.inflasi_ytd).collect();
     let done = sqlx::query(
         "INSERT INTO public.inflasi_bulanan
-                (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, sumber, diimpor_pada)
+                (wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan, sumber, diimpor_pada)
          SELECT DISTINCT ON (x.wilayah_kode, date_trunc('month', x.periode))
                 x.wilayah_kode, date_trunc('month', x.periode)::date, x.ihk::numeric(8,3), x.mtm::numeric(6,2),
-                x.yoy::numeric(6,2), x.ytd::numeric(6,2), $1, NOW()
-           FROM UNNEST($2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[], $7::float8[])
-                AS x(wilayah_kode, periode, ihk, mtm, yoy, ytd)
+                x.yoy::numeric(6,2), x.ytd::numeric(6,2), x.turunan, $1, NOW()
+           FROM UNNEST($2::text[], $3::date[], $4::float8[], $5::float8[], $6::float8[], $7::float8[],
+                       $8::bool[])
+                AS x(wilayah_kode, periode, ihk, mtm, yoy, ytd, turunan)
          ON CONFLICT (wilayah_kode, periode) DO UPDATE SET
                 ihk = EXCLUDED.ihk, inflasi_mtm = EXCLUDED.inflasi_mtm, inflasi_yoy = EXCLUDED.inflasi_yoy,
-                inflasi_ytd = EXCLUDED.inflasi_ytd, sumber = EXCLUDED.sumber, diimpor_pada = NOW()",
+                inflasi_ytd = EXCLUDED.inflasi_ytd, turunan = EXCLUDED.turunan, sumber = EXCLUDED.sumber, diimpor_pada = NOW()",
     )
     .bind(sumber)
     .bind(wilayah)
@@ -241,10 +247,74 @@ pub async fn upsert_inflasi_bulanan(
     .bind(mtm)
     .bind(yoy)
     .bind(ytd)
+    .bind(valid.iter().map(|r| r.turunan).collect::<Vec<_>>())
     .execute(pool)
     .await
     .map_err(|e| db("terbitkan inflasi_bulanan", e))?;
     Ok(done.rows_affected())
+}
+
+/// Stored headline figures of Aceh from `indikator_makro`: slot (0 CPI, 1 m-to-m, 2 y-on-y, 3 y-to-d, 4 CPI of the
+/// 150-city series), region, month and value.
+pub async fn stored_headline_figures(pool: &PgPool) -> Result<Vec<(i32, String, NaiveDate, f64)>, KernelError> {
+    sqlx::query_as(
+        "SELECT array_position(ARRAY['ihk', 'inflasi_mtm', 'inflasi_yoy', 'inflasi_ytd', 'ihk_150'], kunci::text) - 1,
+                wilayah_kode::text, date_trunc('month', periode)::date, nilai
+           FROM public.indikator_makro
+          WHERE sumber = 'BPS' AND kunci IN ('ihk', 'inflasi_mtm', 'inflasi_yoy', 'inflasi_ytd', 'ihk_150')
+            AND wilayah_kode LIKE '11%'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca angka inflasi tersimpan", e))
+}
+
+/// Newest stored period per BPS indicator key.
+pub async fn newest_bps_periods(pool: &PgPool) -> Result<BTreeMap<String, NaiveDate>, KernelError> {
+    let rows: Vec<(String, NaiveDate)> = sqlx::query_as(
+        "SELECT kunci::text, max(periode) FROM public.indikator_makro WHERE sumber = 'BPS' GROUP BY kunci",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca periode terakhir indikator BPS", e))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Rows of `inflasi_bulanan` that are not seed data, per region and month.
+pub async fn published_inflation(
+    pool: &PgPool,
+) -> Result<BTreeMap<(String, NaiveDate), InflasiBulananRow>, KernelError> {
+    let rows: Vec<(String, NaiveDate, f64, f64, f64, f64, bool)> = sqlx::query_as(
+        "SELECT wilayah_kode::text, periode, ihk::float8, inflasi_mtm::float8, inflasi_yoy::float8, inflasi_ytd::float8,
+                turunan
+           FROM public.inflasi_bulanan WHERE sumber <> 'DEMO'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| db("baca inflasi_bulanan", e))?;
+    Ok(rows
+        .into_iter()
+        .map(|(wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan)| {
+            let key = (wilayah_kode.clone(), periode);
+            (key, InflasiBulananRow { wilayah_kode, periode, ihk, inflasi_mtm, inflasi_yoy, inflasi_ytd, turunan })
+        })
+        .collect())
+}
+
+/// Whether the inflation release of `month` (its first day) is stored for every one of `cities` and for the province.
+pub async fn inflation_release_stored(pool: &PgPool, month: NaiveDate, cities: &[&str]) -> Result<bool, KernelError> {
+    sqlx::query_scalar(
+        "SELECT (SELECT count(DISTINCT wilayah_kode) FROM public.indikator_makro
+                  WHERE sumber = 'BPS' AND kunci = 'inflasi_mtm_kota' AND periode = $1 AND wilayah_kode = ANY($2))
+                = cardinality($2)
+            AND EXISTS (SELECT 1 FROM public.inflasi_bulanan
+                         WHERE wilayah_kode = '11' AND periode = $1 AND sumber = 'BPS')",
+    )
+    .bind(month)
+    .bind(cities)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| db("cek rilis inflasi", e))
 }
 
 #[cfg(test)]
@@ -259,6 +329,7 @@ mod tests {
             inflasi_mtm: mtm,
             inflasi_yoy: 2.1,
             inflasi_ytd: 1.9,
+            turunan: false,
         }
     }
 

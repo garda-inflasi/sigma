@@ -319,7 +319,8 @@ async fn upsert(conn: &mut PgConnection, sumber: &str, data: &DataImpor) -> Resu
                            AS x(w, p, ihk, mtm, yoy, ytd)
                     ON CONFLICT (wilayah_kode, periode) DO UPDATE
                        SET ihk = EXCLUDED.ihk, inflasi_mtm = EXCLUDED.inflasi_mtm, inflasi_yoy = EXCLUDED.inflasi_yoy,
-                           inflasi_ytd = EXCLUDED.inflasi_ytd, sumber = EXCLUDED.sumber, diimpor_pada = NOW()
+                           inflasi_ytd = EXCLUDED.inflasi_ytd, turunan = FALSE, sumber = EXCLUDED.sumber,
+                           diimpor_pada = NOW()
                     RETURNING (xmax = 0) AS baru
                  )
                  SELECT count(*) FILTER (WHERE baru), count(*) FROM t",

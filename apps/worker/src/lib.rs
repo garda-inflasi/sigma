@@ -27,7 +27,7 @@ pub struct JobSpec {
     pub description: &'static str,
 }
 
-/// All 12 background jobs (transactional outbox relay + 11 periodic jobs)
+/// All 13 background jobs (transactional outbox relay + 12 periodic jobs)
 /// mirrored from `docs/tasks-rust/21-worker-cli-migrasi.md`.
 pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "outbox_relay", default_interval: "5s", default_interval_secs: 5, description: "Transactional outbox relay (EwsAlertTriggered -> intervensi/siklus)" },
@@ -42,6 +42,7 @@ pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "ingestion", default_interval: "cron", default_interval_secs: 300, description: "Daemon penjadwal ingestion per sumber (WIB)" },
     JobSpec { name: "ml", default_interval: "10m", default_interval_secs: 600, description: "Sinkronisasi status job ML & freshness" },
     JobSpec { name: "prediksi", default_interval: "15m", default_interval_secs: 900, description: "Pantau freshness model & prediksi harga" },
+    JobSpec { name: "inflasi_prediksi", default_interval: "1h", default_interval_secs: 3600, description: "Prediksi inflasi kota inflasi untuk bulan yang belum dirilis BPS" },
 ];
 
 /// Derive deterministic signed 64-bit advisory-lock key per job name using the canonical
@@ -254,6 +255,7 @@ pub async fn execute_job_once(
             Ok(res)
         }
         "prediksi" => ops.run_prediksi_job(lock_key).await,
+        "inflasi_prediksi" => ops.run_inflasi_prediksi(lock_key).await,
         other => return Err(format!("job tidak dikenal: {other}")),
     };
 
@@ -361,8 +363,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn job_registry_has_12_unique_jobs_and_collision_free_advisory_keys() {
-        assert_eq!(JOB_REGISTRY.len(), 12);
+    fn job_registry_has_13_unique_jobs_and_collision_free_advisory_keys() {
+        assert_eq!(JOB_REGISTRY.len(), 13);
         let keys: HashSet<i64> = JOB_REGISTRY.iter().map(|j| advisory_lock_key(j.name)).collect();
         assert_eq!(keys.len(), JOB_REGISTRY.len());
         for expected in [
@@ -378,6 +380,7 @@ mod tests {
             "ingestion",
             "ml",
             "prediksi",
+            "inflasi_prediksi",
         ] {
             assert!(find_job(expected).is_some(), "missing job {expected}");
         }

@@ -301,6 +301,7 @@ impl PgOps0510 {
     /// Rows of the seeded example runs are left out, so `demo` is always false and nothing has to be hidden in
     /// production mode.
     pub async fn pipeline_sumber(&self) -> Result<Value, KernelError> {
+        // Gold rows are matched with a join: `IN (SELECT ...)` turns quadratic once silver outgrows `work_mem`.
         let mut data: Value = sqlx::query_scalar(
             "WITH arsip AS (
                 SELECT DISTINCT ON (sumber, dataset) jumlah_baru, selesai FROM crawl_runs
@@ -331,8 +332,9 @@ impl PgOps0510 {
                           + (SELECT count(*) FROM inflasi_bulanan WHERE sumber = 'BPS')
                           + (SELECT count(*) FROM andil_inflasi WHERE sumber = 'BPS'),
                 'gold', (SELECT count(*) FROM gold_harga_harian g
-                          WHERE g.harga_lapangan IS NOT NULL
-                             OR (g.komoditas_kode, g.kabupaten_kode, g.tanggal) IN (SELECT * FROM eksternal)),
+                          LEFT JOIN (SELECT DISTINCT komoditas_kode, kabupaten_kode, tanggal FROM eksternal) e
+                               USING (komoditas_kode, kabupaten_kode, tanggal)
+                          WHERE g.harga_lapangan IS NOT NULL OR e.tanggal IS NOT NULL),
                 'demo', false,
                 'mutu', jsonb_build_object(
                     'kelengkapan', (SELECT round(100.0 * sum(jumlah_baru)

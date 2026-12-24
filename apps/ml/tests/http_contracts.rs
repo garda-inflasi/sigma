@@ -221,3 +221,32 @@ async fn control_plane_passes_the_trigger_and_reports_a_skip_without_error() {
     assert_eq!(seen[0].raw_key.as_deref(), Some("raw/a.parquet"));
     assert_eq!(seen[1], ml_http::control::CycleRequest::default());
 }
+
+#[tokio::test]
+async fn new_data_that_arrives_during_a_run_is_trained_on_right_after_it() {
+    let seen: Arc<std::sync::Mutex<Vec<ml_http::control::CycleRequest>>> = Arc::default();
+    let sink = seen.clone();
+    let executor: CycleExecutor = Arc::new(move |_progress, request| {
+        sink.lock().unwrap().push(request);
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            Ok(json!({ "cycle_id": "C20261225T00Z", "status": "BERHASIL" }))
+        })
+    });
+    let state = PipelineControlState::new(executor);
+    let from = |sumber: &str| ml_http::control::CycleRequest {
+        raw_key: Some(format!("raw/{sumber}.parquet")),
+        sumber: Some(sumber.into()),
+        ..Default::default()
+    };
+    assert!(state.start(None, Default::default()).0.is_some());
+    // Two crawls and a button press during the run: one more run, for the data.
+    assert!(state.start(None, from("PIHPS")).0.is_none());
+    assert!(state.start(None, from("SP2KP")).0.is_none());
+    assert!(state.start(None, Default::default()).0.is_none());
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!state.snapshot().berjalan);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!((seen[1].sumber.as_deref(), &seen[1].raw_key), (Some("SP2KP"), &None));
+}

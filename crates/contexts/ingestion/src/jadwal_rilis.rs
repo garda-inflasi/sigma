@@ -193,7 +193,8 @@ const BULANAN_BPS: AturanRilis = rilis(Aturan::BulananTanggal(5), "Bulanan, seki
 fn aturan_bps(kunci: &str) -> Option<AturanRilis> {
     let tahunan = |tahun, bulan, hari| Aturan::TahunanTanggal { tahun, bulan, hari };
     Some(match kunci {
-        "inflasi_mtm" | "inflasi_yoy" | "inflasi_ytd" | "ihk" | "ihk_150" | "ntp" => BULANAN_BPS,
+        "inflasi_mtm" | "inflasi_yoy" | "inflasi_ytd" | "ihk" | "ihk_150" | "ntp" | "inflasi_mtm_kota" => BULANAN_BPS,
+        "inflasi_tahunan_kota" => rilis(tahunan(1, 1, 5), "Tahunan, sekitar 5 Januari tahun berikutnya"),
         "produksi_padi" => rilis(tahunan(1, 3, 31), "Tahunan, angka tetap sekitar 31 Maret tahun berikutnya"),
         "upah_buruh" => rilis(
             Aturan::UpahSakernas,
@@ -320,6 +321,11 @@ const DATASET: &[(&str, &str, InfoDataset)] = &[
     ("DJPK", "apbd_pemda", info("APBD pemerintah daerah (DJPK Kemenkeu)", Frekuensi::Bulanan, 90, None)),
     ("LAPANGAN", "entri_harga", info("Entri harga petugas lapangan", Frekuensi::Harian, 1, None)),
     ("BPS", "ihk_150_kabkota", info("IHK 150 kab/kota (BPS WebAPI)", Frekuensi::Bulanan, 35, Some("ihk_150"))),
+    (
+        "BPS",
+        "bps_inflasi_kota",
+        info("Inflasi bulanan kota inflasi Aceh (BPS WebAPI)", Frekuensi::Bulanan, 35, Some("inflasi_mtm_kota")),
+    ),
     ("BPS", "bps_inflasi", info("Inflasi & IHK (BPS WebAPI)", Frekuensi::Bulanan, 35, Some("inflasi_mtm"))),
     (
         "BPS",

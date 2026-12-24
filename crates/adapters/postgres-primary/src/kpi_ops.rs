@@ -241,7 +241,7 @@ pub(crate) async fn hitung_tx(tx: &mut Transaction<'_, Postgres>, bulan: i32) ->
     .await
     .map_err(|e| map_db("kpi_tanpa_nilai", e))?;
     let terjauh = if tanpa_nilai.is_empty() { bulan } else { bulan.max(BULAN_RIWAYAT) };
-    let (mut baru, mut direvisi, mut tetap, mut tanpa_dasar) = (0, 0, 0, 0);
+    let (mut baru, mut direvisi, mut tetap, mut tanpa_dasar, mut dicabut) = (0, 0, 0, 0, 0u64);
     for mundur in (0..terjauh).rev() {
         let periode = kini - Months::new(mundur);
         let (mulai, akhir) = jendela(periode);
@@ -264,6 +264,14 @@ pub(crate) async fn hitung_tx(tx: &mut Transaction<'_, Postgres>, bulan: i32) ->
                 .map_err(|e| map_db(sumber, e))?;
             let Some(nilai) = nilai.map(|n| (n * 1e4).round() / 1e4) else {
                 tanpa_dasar += 1;
+                // The data behind an earlier value is gone: that value is wrong now, not merely old.
+                dicabut += sqlx::query("DELETE FROM kpi_nilai WHERE kpi_kode = $1 AND wilayah_kode IS NULL AND periode = $2")
+                    .bind(kode)
+                    .bind(periode)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(|e| map_db("kpi_cabut", e))?
+                    .rows_affected();
                 continue;
             };
             let lama: Option<(i32, f64)> = sqlx::query_as(
@@ -299,8 +307,8 @@ pub(crate) async fn hitung_tx(tx: &mut Transaction<'_, Postgres>, bulan: i32) ->
                 .map_err(|e| map_db("kpi_simpan", e))?;
         }
     }
-    let hasil = json!({ "baru": baru, "direvisi": direvisi, "tetap": tetap, "tanpa_dasar": tanpa_dasar });
-    if baru + direvisi > 0 {
+    let hasil = json!({ "baru": baru, "direvisi": direvisi, "tetap": tetap, "tanpa_dasar": tanpa_dasar, "dicabut": dicabut });
+    if baru + direvisi > 0 || dicabut > 0 {
         let dari = kini - Months::new(terjauh - 1);
         let event = AuditWriteEvent {
             metadata: Some(hasil.clone()),

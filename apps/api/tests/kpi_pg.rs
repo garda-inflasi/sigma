@@ -23,6 +23,20 @@ async fn every_indicator_with_a_query_is_computed_and_only_changes_are_stored() 
     let kedua = hitung().await;
     assert_eq!((&kedua["baru"], &kedua["direvisi"]), (&json!(0), &json!(0)), "{kedua}");
 
+    // A stored value whose data is gone is withdrawn: after the runs above, an indicator without values has no data.
+    let dititipi = sqlx::query(
+        "INSERT INTO kpi_nilai (kpi_kode, periode, versi, nilai)
+         SELECT kode, date_trunc('month', now() AT TIME ZONE 'Asia/Jakarta')::date, 1, 0 FROM kpi_definisi d
+          WHERE sumber_query IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kpi_nilai n WHERE n.kpi_kode = d.kode) LIMIT 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap()
+    .rows_affected();
+    let ketiga = hitung().await;
+    assert_eq!(ketiga["dicabut"], json!(dititipi), "{ketiga}");
+    assert_eq!(hitung().await["dicabut"], json!(0));
+
     let resmi: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM kpi_definisi WHERE sumber_query LIKE 'resmi\\_%'")
         .fetch_one(&pool).await.unwrap();
     assert_eq!(resmi, 4);

@@ -3,7 +3,8 @@
 import { ArrowRight, History } from "lucide-react";
 import Link from "next/link";
 import { FormAlert } from "@/components/form/form-field";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { tautanAuditPengguna } from "@/lib/pengguna/riwayat-peran";
 import { useRiwayatPeran } from "@/lib/query/hooks";
 
@@ -74,7 +75,7 @@ export function RiwayatPeran({ userId }: { userId: string }) {
                     dateTime={e.waktu}
                     title={formatTanggal(e.waktu, "d MMM yyyy HH.mm")}
                   >
-                    {formatRelatif(e.waktu)}
+                    <WaktuRelatif waktu={e.waktu} />
                   </time>
                 </p>
               </li>

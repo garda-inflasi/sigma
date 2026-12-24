@@ -1,5 +1,6 @@
 "use client";
 
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import {
   DndContext,
   DragOverlay,
@@ -108,6 +109,7 @@ const SIKLUS_PILL: Record<Siklus, string> = {
 
 /** Kanban intervensi 3 siklus — warna adaptif per siklus, drag-drop sadar izin, aksi massal. */
 export function KanbanBoard() {
+  useHariIniWib();
   const sesi = useSession();
   const [segmen, ubahSegmen] = useSegmenHalaman();
   const siklus = (segmen.siklus as Siklus | undefined) ?? "tekanan";

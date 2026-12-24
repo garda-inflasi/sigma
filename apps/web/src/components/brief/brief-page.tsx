@@ -40,7 +40,7 @@ import { SpringButton } from "@/components/garda/spring-button";
 import { periodeBulanIni, type PolicyBriefDetail } from "@/lib/api/brief";
 import { useCan } from "@/lib/auth/session-context";
 import type { PolicyBrief } from "@/lib/data/types";
-import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { fadeUp, stagger } from "@/lib/motion/presets";
 import {
   useBriefDetail,
@@ -403,7 +403,7 @@ export function BriefPage() {
         header: "Diperbarui",
         cell: ({ getValue }) => (
           <span className="whitespace-nowrap text-muted-foreground">
-            {formatRelatif(getValue<string>())}
+            <WaktuRelatif waktu={getValue<string>()} />
           </span>
         ),
       },

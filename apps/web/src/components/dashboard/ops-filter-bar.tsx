@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { KABUPATEN, KOMODITAS } from "@/lib/data/reference";
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { cn } from "@/lib/utils";
 import { useFilterOperasional } from "./use-filter-operasional";
 
@@ -26,7 +27,7 @@ const LABEL_CLASS =
 export function OpsFilterBar() {
   const { mentah, galatRentang, adaFilter, setFilter, resetFilter } =
     useFilterOperasional();
-  const hariIni = new Date().toISOString().slice(0, 10);
+  const hariIni = useHariIniWib();
 
   return (
     <section

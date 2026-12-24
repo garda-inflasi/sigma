@@ -57,10 +57,10 @@ import { exportCsv } from "@/lib/csv";
 import { KABUPATEN, KOMODITAS } from "@/lib/data/reference";
 import {
   formatPersen,
-  formatRelatif,
   formatRupiah,
   formatTanggal,
 } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { GLOSARIUM } from "@/lib/glosarium";
 import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { TAB_HALAMAN } from "@/lib/rute/halaman";
@@ -598,7 +598,7 @@ export function PrediksiPage() {
         header: "Dilatih",
         cell: ({ row: { original: r } }) => (
           <span className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
-            <span className="num">{formatRelatif(r.dilatihPada)}</span>
+            <span className="num"><WaktuRelatif waktu={r.dilatihPada} /></span>
             {modelUsang(r) && <StatusBadge tone="waspada">Usang</StatusBadge>}
             {r.demo && <StatusBadge tone="netral">Demo</StatusBadge>}
             {r.terbitan && <StatusBadge tone="data">Otomatis</StatusBadge>}

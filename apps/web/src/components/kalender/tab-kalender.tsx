@@ -8,6 +8,7 @@ import { PanelGalat } from "@/components/garda/panel-galat";
 import { Segmented } from "@/components/garda/segmented";
 import { FilterSelect } from "@/components/master/filter-select";
 import { Button } from "@/components/ui/button";
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   BATAS_HALAMAN_KALENDER,
@@ -15,7 +16,6 @@ import {
   type Kategori,
   type Peristiwa,
 } from "@/lib/api/kalender";
-import { hariIniWib } from "@/lib/ml/forecast";
 import {
   beririsan,
   kisiBulan,
@@ -73,7 +73,7 @@ const panjang = (iso: string, i: number) =>
  * Bawaan hanya peristiwa disetujui, yaitu yang dibaca model; draf dan usulan dapat ikut ditampilkan.
  */
 export function TabKalender({ onBuka }: { onBuka: (id: string) => void }) {
-  const hariIni = hariIniWib();
+  const hariIni = useHariIniWib();
   const [tampilan, setTampilan] = useState<"bulan" | "tahun">("bulan");
   const [pilih, setPilih] = useState(hariIni);
   const [kabupaten, setKabupaten] = useState<string>();

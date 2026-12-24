@@ -34,7 +34,8 @@ import {
 } from "@/lib/api/rbac";
 import type { PenggunaRow } from "@/lib/data/types";
 import { useCan } from "@/lib/auth/session-context";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useFormBff } from "@/lib/form/use-form-bff";
 import {
   useBeriIzin,
@@ -165,7 +166,7 @@ function DaftarIzinLangsung({
               <dt className="shrink-0 text-muted-foreground">Diberikan</dt>
               <dd className="min-w-0 break-words">
                 {g.diberikanOleh ? `oleh ${g.diberikanOleh}, ` : ""}
-                {formatRelatif(g.diberikanPada)} (
+                <WaktuRelatif waktu={g.diberikanPada} /> (
                 {formatTanggal(g.diberikanPada, "d MMM yyyy HH:mm")})
               </dd>
             </div>

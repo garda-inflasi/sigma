@@ -1,5 +1,6 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -639,6 +640,7 @@ function PanelUnggah({ spek }: { spek: SpesifikasiImpor }) {
 
 /** Halaman `/data/impor`: satu tab per jenis data resmi; dijaga izin `sumber.kelola` di edge, sidebar, dan API. */
 export function ImporDataPage() {
+  useMenitIni();
   const boleh = useCan("sumber.kelola");
   const [jenis, setJenis] = useTabHalaman(JENIS_IMPOR, "inflasi");
   const ringkasan = useRingkasanImpor(boleh);

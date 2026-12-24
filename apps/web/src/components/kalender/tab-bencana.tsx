@@ -7,6 +7,7 @@ import { IsiPas, KOLOM_PAS, PanelPas } from "@/components/garda/halaman-pas";
 import { PanelGalat } from "@/components/garda/panel-galat";
 import { ListSkeleton } from "@/components/garda/shimmer";
 import { SpringButton } from "@/components/garda/spring-button";
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { StatusBadge } from "@/components/garda/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +25,6 @@ import {
   teksCakupan,
   teksRentang,
 } from "@/lib/kalender/tampilan";
-import { hariIniWib } from "@/lib/ml/forecast";
 import { tanggalBisnis } from "@/lib/ml/label";
 import {
   useBencana,
@@ -133,7 +133,7 @@ function Linimasa({
   const [dialog, setDialog] = useState<SasaranFase | null>(null);
   const [hapus, setHapus] = useState<Fase | null>(null);
   const kirimHapus = useHapusFase();
-  const hariIni = hariIniWib();
+  const hariIni = useHariIniWib();
 
   const { baris, dari, sampai } = useMemo(() => {
     const per = new Map<string, { kab: KodeNama; fase: Fase[] }>();

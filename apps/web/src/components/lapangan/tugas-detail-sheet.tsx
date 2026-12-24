@@ -24,7 +24,8 @@ import {
 import { hrefIsiTugas, type RincianKomoditasTugas } from "@/lib/api/lapangan";
 import { komoditasByKode } from "@/lib/data/reference";
 import type { TugasLapangan } from "@/lib/data/types";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useTugasDetail } from "@/lib/query/hooks";
 import { cn } from "@/lib/utils";
 
@@ -128,7 +129,7 @@ export function TugasDetailSheet({
                       {formatTanggal(t.tenggat, "d MMM yyyy HH.mm")}
                     </span>
                     <span className="block text-xs font-normal text-muted-foreground">
-                      {formatRelatif(t.tenggat)}
+                      <WaktuRelatif waktu={t.tenggat} />
                     </span>
                   </MetaItem>
                   <MetaItem label="Jenis harga">

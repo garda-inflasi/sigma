@@ -33,7 +33,8 @@ import {
   type FilterStatusSesi,
   type RiwayatSesi,
 } from "@/lib/api/aktivitas";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useAktivitasSaya, useRiwayatSesi } from "@/lib/query/aktivitas-hooks";
 import { cn } from "@/lib/utils";
 
@@ -253,7 +254,7 @@ function BarisAktivitas({ a }: { a: Aktivitas }) {
         </div>
         <p className="num mt-0.5 text-xs text-muted-foreground">
           <time dateTime={a.waktu} title={formatTanggal(a.waktu, POLA_WAKTU)}>
-            {formatRelatif(a.waktu)}
+            <WaktuRelatif waktu={a.waktu} />
           </time>
           {sasaran && a.olehPeran ? ` · dilakukan ${a.olehPeran}` : ""}
           {a.perangkat ? ` · ${a.perangkat}` : ""}

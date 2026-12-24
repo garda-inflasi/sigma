@@ -317,7 +317,7 @@ impl PgPrediksiOps {
                 };
                 (Vec::new(), vec![titik])
             };
-            let (faktor, kartu) = baca_faktor(&r.get::<Value, _>("faktor"));
+            let (faktor, kartu) = baca_faktor(&r.get::<Value, _>("faktor"), hari_ini_wib());
             let dilatih: DateTime<Utc> = r.get("dilatih_pada");
             let metrics: Value = r.get("metrics");
             let mape: f64 = r.get("mape");
@@ -360,7 +360,7 @@ impl PgPrediksiOps {
                     };
                     model_terpilih_bawaan(&ringkas, asal)
                 });
-            let kartu_lampiran = kartu_dari_json(&lampiran.kartu_kendala);
+            let kartu_lampiran = kartu_dari_json(&lampiran.kartu_kendala, hari_ini_wib());
             hasil.push(BahanProyeksi {
                 komoditas_kode: kode,
                 komoditas_nama: r.get("komoditas_nama"),

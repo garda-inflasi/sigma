@@ -1,5 +1,6 @@
 "use client";
 
+import { useHariIniWib } from "@/lib/hooks/use-waktu";
 import { ShieldAlert } from "lucide-react";
 import { EmptyState } from "@/components/garda/empty-state";
 import {
@@ -33,7 +34,8 @@ import { komoditasByKode } from "@/lib/data/reference";
 import type { Tahap } from "@/lib/data/siklus";
 import type { KartuIntervensi } from "@/lib/data/types";
 import { siklusMeta } from "@/lib/design/tokens";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { labelKode } from "@/lib/kode";
 import { useRiwayatKartu } from "@/lib/query/hooks";
 import { labelTenggat } from "./tenggat";
@@ -70,7 +72,7 @@ function Riwayat({
           dateTime={r.waktu}
           title={formatTanggal(r.waktu, "d MMM yyyy HH:mm")}
         >
-          {formatRelatif(r.waktu)}
+          <WaktuRelatif waktu={r.waktu} />
         </time>
       </>
     ),
@@ -97,6 +99,7 @@ export function KartuDetailSheet({
   alur: Alur[] | undefined;
   onClose: () => void;
 }) {
+  useHariIniWib();
   const labelTahap = (kode?: string) =>
     semuaTahap.find((t) => t.id === kode)?.judul ?? kode ?? "";
   const depan =

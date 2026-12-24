@@ -9,6 +9,7 @@ import { DialogKeluar } from "@/components/auth/dialog-keluar";
 import { PenjagaDataOffline } from "@/components/auth/penjaga-data-offline";
 import { PenyegarIzin } from "@/components/auth/penyegar-izin";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PenyegarHari } from "@/components/waktu/penyegar-hari";
 import { SmoothScrollProvider } from "@/components/motion/smooth-scroll";
 import { SessionProvider } from "@/lib/auth/session-context";
 import type { SessionUser } from "@/lib/auth/resolve";
@@ -34,6 +35,7 @@ export function Providers({ user, children }: { user: SessionUser | null; childr
               {children}
               <PenjagaDataOffline />
               <PenyegarIzin />
+              <PenyegarHari />
               <DialogKeluar />
               <Toaster
                 position="bottom-right"

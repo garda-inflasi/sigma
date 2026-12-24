@@ -1,5 +1,6 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
 import { motion } from "motion/react";
 import {
   BellRing,
@@ -25,7 +26,7 @@ import { SpringLink } from "@/components/garda/spring-button";
 import { CountUp } from "@/components/motion/count-up";
 import { komoditasByKode } from "@/lib/data/reference";
 import type { TugasLapangan } from "@/lib/data/types";
-import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { ease, fadeUp, stagger } from "@/lib/motion/presets";
 import { useBulkAction, useTugasSaya } from "@/lib/query/hooks";
 import { qk } from "@/lib/query/keys";
@@ -77,6 +78,7 @@ function Cincin({ pct }: { pct: number }) {
 
 /** Daftar tugas survei: yang paling mendesak di atas, progres, tenggat, dan mulai cepat ke form input. */
 export function TugasList() {
+  useMenitIni();
   const { data, isLoading, isError, error, refetch } = useTugasSaya();
   const tugas = useMemo(() => data ?? [], [data]);
   const [sel, setSel] = useState<string[]>([]);
@@ -334,7 +336,7 @@ export function TugasList() {
                           : "text-muted-foreground",
                       )}
                     >
-                      Tenggat {formatRelatif(t.tenggat)}
+                      Tenggat <WaktuRelatif waktu={t.tenggat} />
                     </span>
                     {!diUtamakan && lanjut}
                   </div>

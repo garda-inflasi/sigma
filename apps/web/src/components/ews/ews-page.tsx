@@ -39,7 +39,8 @@ import { useCan } from "@/lib/auth/session-context";
 import { exportCsv } from "@/lib/csv";
 import type { EwsAlert, StatusEws } from "@/lib/data/types";
 import { severityMeta, toneClass, type Severity } from "@/lib/design/tokens";
-import { formatAngka, formatRelatif } from "@/lib/format";
+import { formatAngka } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { pesanGalatMuat } from "@/components/garda/panel-galat";
@@ -428,7 +429,7 @@ export function EwsPage() {
                 {st.label}
               </StatusBadge>
               <span className="num text-[11px] whitespace-nowrap text-muted-foreground">
-                {formatRelatif(a.waktu)}
+                <WaktuRelatif waktu={a.waktu} />
               </span>
             </span>
           );

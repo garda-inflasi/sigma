@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -88,13 +88,7 @@ pub fn basi(umur: Option<i64>) -> bool {
     umur.is_some_and(|u| u > AMBANG_BASI_HARI)
 }
 
-/// `2026-11-09` -> `9 Nov 2026`.
-pub fn tanggal_id(d: NaiveDate) -> String {
-    const BULAN: [&str; 12] =
-        ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-    let bulan = BULAN.get(d.month0() as usize).copied().unwrap_or("");
-    format!("{} {bulan} {}", d.day(), d.year())
-}
+pub use kernel::waktu::tanggal_id;
 
 /// A quality note the reader must see beside the projection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -356,7 +350,8 @@ fn urutkan_kartu(kartu: &mut [KartuKendala]) {
 
 /// Cards written by the worker, checked one by one: unknown groups become `MAKRO`, a missing direction follows the
 /// sign of the contribution, the score stays within 0..1 and the largest contribution comes first.
-pub fn kartu_dari_json(v: &Value) -> Vec<KartuKendala> {
+/// The calendar card is retold for `hari_ini`, because "besok" of the cycle is not "besok" of the reader.
+pub fn kartu_dari_json(v: &Value, hari_ini: NaiveDate) -> Vec<KartuKendala> {
     let angka = |x: &Value| x.as_f64().filter(|f| f.is_finite());
     let mut kartu: Vec<KartuKendala> = v
         .as_array()
@@ -381,6 +376,13 @@ pub fn kartu_dari_json(v: &Value) -> Vec<KartuKendala> {
             if sumber_bukti.is_empty() {
                 sumber_bukti = bukti_kelompok(&kelompok).iter().map(|s| s.to_string()).collect();
             }
+            let mut ringkasan = k["ringkasan"].as_str().unwrap_or_default().to_string();
+            let mut bukti = if k["bukti"].is_object() { k["bukti"].clone() } else { json!({}) };
+            if kelompok == "KALENDER"
+                && let Some(terkini) = kernel::waktu::kartu_kalender(&ringkasan, &bukti, hari_ini)
+            {
+                (ringkasan, bukti) = terkini;
+            }
             KartuKendala {
                 judul: k["judul"]
                     .as_str()
@@ -393,8 +395,8 @@ pub fn kartu_dari_json(v: &Value) -> Vec<KartuKendala> {
                 kontribusi_rp: angka(&k["kontribusi_rp"]).map(f64::round),
                 skor: angka(&k["skor"]).map_or(0.0, |s| bulat(s.clamp(0.0, 1.0), 3)),
                 sumber_bukti,
-                ringkasan: k["ringkasan"].as_str().unwrap_or_default().to_string(),
-                bukti: if k["bukti"].is_object() { k["bukti"].clone() } else { json!({}) },
+                ringkasan,
+                bukti,
                 kelompok,
             }
         })
@@ -455,12 +457,12 @@ pub fn kartu_dari_faktor(faktor: &[Faktor], harga_dasar: Option<f64>) -> Vec<Kar
 
 /// The `faktor` column of a projection: older models wrote `[{nama, kontribusi, detail}]`, the ML cycle writes its
 /// evidence cards there. Both come back as factors for the existing narration and as cards.
-pub fn baca_faktor(v: &Value) -> (Vec<Faktor>, Vec<KartuKendala>) {
+pub fn baca_faktor(v: &Value, hari_ini: NaiveDate) -> (Vec<Faktor>, Vec<KartuKendala>) {
     let kartu_baru = v.as_array().is_some_and(|a| a.iter().any(|k| k.get("kelompok").is_some()));
     if !kartu_baru {
         return (serde_json::from_value(v.clone()).unwrap_or_default(), Vec::new());
     }
-    let kartu = kartu_dari_json(v);
+    let kartu = kartu_dari_json(v, hari_ini);
     let faktor = kartu
         .iter()
         .filter_map(|k| {
@@ -656,6 +658,7 @@ impl KonteksProyeksi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Datelike;
 
     fn hari(m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, m, d).unwrap()
@@ -777,7 +780,7 @@ mod tests {
               "ringkasan": "hujan reda", "bukti": "bukan objek" },
             { "kelompok": "ASING", "arah": "ke samping" },
             "bukan kartu",
-        ]));
+        ]), hari(12, 24));
         assert_eq!(kartu.len(), 3);
         let cuaca = &kartu[0];
         assert_eq!(
@@ -794,7 +797,7 @@ mod tests {
             ("TREN", &vec!["PIHPS".to_string()])
         );
         assert_eq!((kartu[2].kelompok.as_str(), kartu[2].arah.as_str()), ("MAKRO", "NETRAL"));
-        assert!(kartu_dari_json(&json!({})).is_empty());
+        assert!(kartu_dari_json(&json!({}), hari(12, 24)).is_empty());
     }
 
     #[test]
@@ -878,18 +881,18 @@ mod tests {
     #[test]
     fn the_factor_column_holds_either_factors_or_cards() {
         let (faktor, kartu) =
-            baca_faktor(&json!([{ "nama": "Tren harga", "kontribusi": 2.0, "detail": "naik" }]));
+            baca_faktor(&json!([{ "nama": "Tren harga", "kontribusi": 2.0, "detail": "naik" }]), hari(12, 24));
         assert_eq!((faktor.len(), kartu.len()), (1, 0));
         let (faktor, kartu) = baca_faktor(&json!([
             { "kelompok": "CUACA", "judul": "Hujan lebat", "kontribusi_pct": 1.5, "ringkasan": "BMKG: hujan lebat" },
             { "kelompok": "TREN", "judul": "Tren", "kontribusi_pct": null },
-        ]));
+        ]), hari(12, 24));
         assert_eq!(kartu.len(), 2);
         assert_eq!(
             faktor,
             [Faktor { nama: "Hujan lebat".into(), kontribusi: 1.5, detail: "BMKG: hujan lebat".into() }]
         );
-        assert_eq!(baca_faktor(&json!("rusak")), (vec![], vec![]));
+        assert_eq!(baca_faktor(&json!("rusak"), hari(12, 24)), (vec![], vec![]));
     }
 
     #[test]

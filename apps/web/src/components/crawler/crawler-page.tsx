@@ -1,5 +1,7 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
+import { hariIniWib } from "@/lib/ml/forecast";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
@@ -59,6 +61,7 @@ import type {
 import { useCan, useOptionalSession } from "@/lib/auth/session-context";
 import type { Tone } from "@/lib/design/tokens";
 import { formatAngka, formatRelatif, formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
 import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { ease } from "@/lib/motion/presets";
@@ -104,11 +107,6 @@ const JADWAL_DEFAULT: Record<string, string> = {
   LAPANGAN: "Tiap 1 jam (xx:00 WIB)",
 };
 
-/** Tanggal hari ini di WIB (YYYY-MM-DD), patokan umur data yang sama dengan API. */
-function hariIniWib(sekarang = new Date()): string {
-  return new Date(sekarang.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
-}
-
 /** Keterangan umur di bawah tanggal data terakhir; null bila tidak ada tanggal. */
 export function keteranganUmurData(
   tanggal: string | null,
@@ -143,6 +141,11 @@ export function teksCrawlTerakhir(run: RunKesegaranMl | null): string {
   if (!run) return "Belum ada";
   if (run.selesai) return formatRelatif(run.selesai);
   return `berjalan · mulai ${formatRelatif(run.mulai)}`;
+}
+
+function CrawlTerakhir({ run }: { run: RunKesegaranMl | null }) {
+  useMenitIni();
+  return <>{teksCrawlTerakhir(run)}</>;
 }
 
 function hitungMundurJamBerikutnya(): string {
@@ -384,7 +387,7 @@ export function CrawlerPage() {
               className="text-xs text-muted-foreground whitespace-nowrap"
               title={waktu ? `${formatTanggal(waktu, "d MMM yyyy HH:mm")} · ${run?.pemicu ?? ""}` : undefined}
             >
-              {teksCrawlTerakhir(run)}
+              <CrawlTerakhir run={run} />
             </span>
           );
         },
@@ -514,7 +517,7 @@ export function CrawlerPage() {
         header: "Waktu training",
         cell: ({ row }) => (
           <span className="text-xs text-muted-foreground whitespace-nowrap">
-            {formatRelatif(row.original.cycle_timestamp)}
+            <WaktuRelatif waktu={row.original.cycle_timestamp} />
           </span>
         ),
       },

@@ -10,7 +10,7 @@ import type { LogistikOperasional, StokOperasional } from "@/lib/api/dashboard-o
 import type { StatusMl } from "@/lib/api/prediksi";
 import type { EwsAlert } from "@/lib/data/types";
 import { severityMeta } from "@/lib/design/tokens";
-import { formatRelatif } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { cn } from "@/lib/utils";
 
 const MAKS_FEED = 15;
@@ -101,7 +101,7 @@ export const LiveFeedPanel = memo(function LiveFeedPanel({
               <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                 {k.wilayah}
                 {k.komoditasNama ? ` · ${k.komoditasNama}` : ""} ·{" "}
-                {formatRelatif(k.waktu)}
+                <WaktuRelatif waktu={k.waktu} />
               </p>
             </Link>
           ))}
@@ -151,7 +151,7 @@ export const LiveFeedPanel = memo(function LiveFeedPanel({
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {a.wilayah}
                       {a.komoditasNama ? ` · ${a.komoditasNama}` : ""} ·{" "}
-                      {formatRelatif(a.waktu)}
+                      <WaktuRelatif waktu={a.waktu} />
                     </p>
                   </Link>
                 </motion.div>

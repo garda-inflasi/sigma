@@ -20,7 +20,8 @@ import { Button } from "@/components/ui/button";
 import { MODE_MOCK } from "@/lib/api/client";
 import { jumlahSesiLain, rincianSesi, type Sesi } from "@/lib/api/sesi";
 import { keluarDariSemuaPerangkat } from "@/lib/auth/logout-client";
-import { formatRelatif, formatTanggal } from "@/lib/format";
+import { formatTanggal } from "@/lib/format";
+import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import {
   useCabutSesi,
   useCabutSesiLain,
@@ -103,7 +104,7 @@ function KartuSesi({
             </time>
             {" · "}Aktif terakhir{" "}
             <time dateTime={sesi.terakhirDipakai}>
-              {formatRelatif(sesi.terakhirDipakai)}
+              <WaktuRelatif waktu={sesi.terakhirDipakai} />
             </time>
           </p>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMenitIni } from "@/lib/hooks/use-waktu";
 import { Trash2, User, Users, X } from "lucide-react";
 import { useState } from "react";
 import { RingkasanKeputusan } from "@/components/garda/halaman-pas";
@@ -68,6 +69,7 @@ export function TabKebijakan() {
 }
 
 function EditorKebijakan({ kebijakan }: { kebijakan: KebijakanWire }) {
+  useMenitIni();
   const [draf, setDraf] = useState<DrafKebijakan>(() => toDraf(kebijakan));
   const simpan = useSimpanKebijakan();
   const galat = validasiDraf(draf);

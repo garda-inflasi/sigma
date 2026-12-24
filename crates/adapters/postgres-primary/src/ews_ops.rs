@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ews::mesin::{AksiAlert, AlertBaru, Ambang, Jenis, Pengukuran, SUMBER_MESIN, Tingkat, dedup_key, konteks_kalender, susun};
 use kernel::{KernelError, Principal};
 use serde_json::{Value, json};
@@ -558,6 +558,7 @@ impl PgOps0510 {
     /// Measure every active rule at `kini`. A rule that cannot be measured is counted and does not stop the others.
     pub async fn evaluasi_ews(&self, kini: DateTime<Utc>) -> Result<HasilEvaluasi, KernelError> {
         let aturan = self.aturan_aktif().await?;
+        let hari_ini = kernel::waktu::hari_wib(kini);
         let mut hasil = HasilEvaluasi { aturan: aturan.len(), ..HasilEvaluasi::default() };
         // The most specific rule of a kind decides; a general rule only covers what is left.
         let mut terukur = HashSet::new();
@@ -584,7 +585,7 @@ impl PgOps0510 {
                     && p.rincian.is_object()
                     && let Some(e) = kalender.iter().find(|e| e.berlaku(&p))
                 {
-                    p.rincian["kalender"] = json!(konteks_kalender(&e.nama, i64::from(e.hari)));
+                    p.rincian["kalender"] = json!(konteks_kalender(&e.nama, e.mulai, hari_ini));
                 }
                 let Some(alert) = susun(a.jenis, &a.ambang, a.jendela_hari, &p) else { continue };
                 match self.terapkan(a, &alert, kini).await {
@@ -612,7 +613,7 @@ impl PgOps0510 {
     async fn kalender_dekat(&self, kini: DateTime<Utc>) -> Result<Vec<PeristiwaDekat>, KernelError> {
         sqlx::query_as(
             "WITH h AS (SELECT ($1 AT TIME ZONE 'Asia/Jakarta')::date AS hari)
-             SELECT p.nama, GREATEST(p.tanggal_mulai - h.hari, 0) AS hari,
+             SELECT p.nama, p.tanggal_mulai AS mulai,
                     ARRAY(SELECT w.kabupaten_kode::text FROM kalender_peristiwa_wilayah w
                            WHERE w.peristiwa_id = p.id) AS kabupaten,
                     ARRAY(SELECT k.komoditas_kode::text FROM kalender_peristiwa_komoditas k
@@ -928,7 +929,7 @@ impl PgOps0510 {
 #[derive(sqlx::FromRow)]
 struct PeristiwaDekat {
     nama: String,
-    hari: i32,
+    mulai: NaiveDate,
     kabupaten: Vec<String>,
     komoditas: Vec<String>,
 }

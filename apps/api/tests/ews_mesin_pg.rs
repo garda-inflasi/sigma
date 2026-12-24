@@ -3,6 +3,7 @@
 
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use ews::mesin::{AksiAlert, Ambang};
+use kernel::waktu::tanggal_id;
 use postgres_primary::{AturanUpdate, CakupanPeran, EwsFilter, HasilAturan, PgConfig, PgOps0510, Rujukan, connect_pool};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -152,7 +153,7 @@ async fn alerts_are_created_raised_damped_and_followed_up() {
     assert_eq!((&a["nilai_ambang"], &a["sumber_data"], &a["meta"]["asal"]), (&json!(12), &json!("HARGA"), &json!("RESMI")));
     assert!((a["nilai"].as_f64().unwrap() - 13.0).abs() < 1e-9);
     let konteks = a["meta"]["kalender"].as_str().unwrap();
-    assert!(konteks.starts_with("menjelang Meugang") && konteks.ends_with("(5 hari lagi)"), "{konteks}");
+    assert!(konteks.starts_with("menjelang Meugang") && konteks.ends_with(&format!("({})", tanggal_id(u.hari() + Duration::days(5)))), "{konteks}");
     sqlx::query("DELETE FROM kalender_peristiwa WHERE kode = $1").bind(&meugang).execute(&u.pool).await.unwrap();
     let id: i64 = a["id"].as_str().unwrap().parse().unwrap();
 

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use kernel::KernelError;
+use kernel::waktu::hari_wib;
 use prediksi::kesegaran::{
     Asal, FALLBACK_BASELINE, HARGA_TERAKHIR, KonteksProyeksi, MODEL_GABUNGAN, Peringatan, RingkasModel, SERI_SUMBER_HARI, TitikCrawler,
     TitikLapangan, kartu_dari_json, model_terpilih_bawaan, model_terpilih_dari_json, peringatan_dari_json,
@@ -281,7 +282,7 @@ impl ForecastTerbit {
             model_terpilih: Some(self.model_terpilih(siklus)),
             seri_crawler,
             seri_lapangan,
-            kartu_kendala: kartu_dari_json(&self.kartu_kendala),
+            kartu_kendala: kartu_dari_json(&self.kartu_kendala, hari_wib(Utc::now())),
             peringatan,
             ..KonteksProyeksi::default()
         }

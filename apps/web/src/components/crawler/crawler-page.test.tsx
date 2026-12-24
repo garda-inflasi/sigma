@@ -478,7 +478,7 @@ describe("CrawlerPage: tautan jadwal & validitas data", () => {
     api = pasangFetchPalsu(rute(amplop(mockJadwalData())));
     renderHalaman(<CrawlerPage />, { url: "/crawler" });
     const tautan = await screen.findByRole("link", { name: /Jadwal & validitas data — 2 wajib tarik ulang/ });
-    assert.equal(tautan.getAttribute("href"), "/data/indikator?tab=jadwal");
+    assert.equal(tautan.getAttribute("href"), "/data/indikator/jadwal");
   });
 
   it("tanpa izin sumber.lihat tidak ada tautan dan jadwal tidak diminta", async () => {

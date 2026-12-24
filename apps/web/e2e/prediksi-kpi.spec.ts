@@ -208,7 +208,7 @@ test.describe("prediksi dan KPI", () => {
       page,
     }) => {
       await masukSebagai(page, "manajerData");
-      await buka(page, `/prediksi?komoditas=${KOMODITAS}`);
+      await buka(page, `/prediksi/${KOMODITAS}`);
       const unduh = page.getByRole("button", {
         name: "Unduh CSV",
         exact: true,
@@ -234,7 +234,7 @@ test.describe("prediksi dan KPI", () => {
       page,
     }) => {
       await masukSebagai(page, "manajerData");
-      await buka(page, `/prediksi?komoditas=${KOMODITAS}`);
+      await buka(page, `/prediksi/${KOMODITAS}`);
       const tombol = page.getByRole("button", { name: "Segarkan proyeksi" });
       await expect(tombol).toBeEnabled();
 
@@ -256,7 +256,7 @@ test.describe("prediksi dan KPI", () => {
       page,
     }) => {
       await masukSebagai(page, "manajerData");
-      await buka(page, `/prediksi?komoditas=${KOMODITAS}`);
+      await buka(page, `/prediksi/${KOMODITAS}`);
       const tombol = page.getByRole("button", { name: "Evaluasi akurasi" });
       await expect(tombol).toBeEnabled();
 
@@ -340,7 +340,7 @@ test.describe("prediksi dan KPI", () => {
       page,
     }) => {
       await masukSebagai(page, "strategisFmipa");
-      await buka(page, `/prediksi?komoditas=${KOMODITAS}`);
+      await buka(page, `/prediksi/${KOMODITAS}`);
       const unduh = page.getByRole("button", {
         name: "Unduh CSV",
         exact: true,
@@ -364,7 +364,7 @@ test.describe("prediksi dan KPI", () => {
 
     test("/eksekutif: panel XAI menawarkan Unduh CSV", async ({ page }) => {
       await masukSebagai(page, "strategisFmipa");
-      await buka(page, "/eksekutif?tab=proyeksi");
+      await buka(page, "/eksekutif/proyeksi");
       const unduh = page.getByRole("button", {
         name: "Unduh CSV",
         exact: true,

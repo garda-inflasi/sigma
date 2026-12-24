@@ -116,6 +116,8 @@ pub struct PerubahanHarga {
     pub jendela_hari: i32,
     /// Day of the older price.
     pub sejak: NaiveDate,
+    /// Day of the newest price.
+    pub tanggal: NaiveDate,
     pub perubahan_pct: f64,
 }
 
@@ -511,10 +513,10 @@ impl PgMlTerbitOps {
     }
 
     /// Published price changes up to `cutoff` per regency and commodity. Both prices come from the same source, because
-    /// SP2KP and PIHPS sit at different levels; PIHPS wins when both have the pair. A price older than a week before
+    /// SP2KP and PIHPS sit at different levels (see `urut_sumber`). A price older than a week before
     /// `cutoff`, or before the start of the window, does not count.
     pub async fn perubahan_harga(&self, cutoff: NaiveDate) -> Result<Vec<PerubahanHarga>, KernelError> {
-        sqlx::query_as(
+        sqlx::query_as(concat!(
             "WITH h AS (
                  SELECT h.kabupaten_kode, h.komoditas_kode, h.sumber_id, h.tanggal, AVG(h.harga)::float8 AS harga
                    FROM harga_eksternal h
@@ -527,7 +529,7 @@ impl PgMlTerbitOps {
                   ORDER BY kabupaten_kode, komoditas_kode, sumber_id, tanggal DESC)
              SELECT DISTINCT ON (a.kabupaten_kode, a.komoditas_kode, j.hari)
                     a.kabupaten_kode, a.komoditas_kode, k.nama AS komoditas_nama, j.hari AS jendela_hari,
-                    l.tanggal AS sejak, ROUND(((a.harga / l.harga - 1) * 100)::numeric, 1)::float8 AS perubahan_pct
+                    l.tanggal AS sejak, a.tanggal, ROUND(((a.harga / l.harga - 1) * 100)::numeric, 1)::float8 AS perubahan_pct
                FROM akhir a
                JOIN komoditas k ON k.kode = a.komoditas_kode
                JOIN sumber_data s ON s.id = a.sumber_id
@@ -538,8 +540,9 @@ impl PgMlTerbitOps {
                        AND h.sumber_id = a.sumber_id
                        AND h.tanggal BETWEEN a.tanggal - j.hari - 7 AND a.tanggal - j.hari
                      ORDER BY h.tanggal DESC LIMIT 1) l
-              ORDER BY a.kabupaten_kode, a.komoditas_kode, j.hari, s.kode",
-        )
+              ORDER BY a.kabupaten_kode, a.komoditas_kode, j.hari, ",
+            urut_sumber!("s.kode", "a.tanggal", "$1::date"),
+        ))
         .bind(cutoff)
         .bind(&JENDELA_PERUBAHAN[..])
         .fetch_all(&self.pool)

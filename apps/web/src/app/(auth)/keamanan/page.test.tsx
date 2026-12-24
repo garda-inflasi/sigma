@@ -18,7 +18,7 @@ describe("/keamanan", () => {
     }
 
     assert.ok(isRedirectError(galat), "halaman melempar NEXT_REDIRECT");
-    assert.equal(getURLFromRedirectError(galat), "/profil?tab=keamanan");
+    assert.equal(getURLFromRedirectError(galat), "/profil/keamanan");
     assert.equal(getRedirectTypeFromError(galat), "replace");
     assert.equal(getRedirectStatusCodeFromError(galat), 307);
   });

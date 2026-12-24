@@ -60,7 +60,7 @@ describe("TabAktivitas: aktivitas akun", () => {
       },
       [`GET ${PATH_SESI}`]: kosong,
     });
-    renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
 
     const daftar = await screen.findByRole("list", { name: "Aktivitas akun" });
     const [reset, ganti, masuk] = within(daftar).getAllByRole("listitem");
@@ -80,7 +80,7 @@ describe("TabAktivitas: aktivitas akun", () => {
       [`GET ${PATH_AKTIVITAS}`]: kosong,
       [`GET ${PATH_SESI}`]: kosong,
     });
-    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
     await screen.findByText("Belum ada aktivitas tercatat.");
 
     await user.click(screen.getByRole("combobox", { name: "Jenis aktivitas" }));
@@ -118,7 +118,7 @@ describe("TabAktivitas: aktivitas akun", () => {
           : { items: [baris({ id: "2" })], next_cursor: "k2" },
       [`GET ${PATH_SESI}`]: kosong,
     });
-    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
 
     const daftar = await screen.findByRole("list", { name: "Aktivitas akun" });
     assert.equal(within(daftar).getAllByRole("listitem").length, 1);
@@ -140,7 +140,7 @@ describe("TabAktivitas: aktivitas akun", () => {
       [`GET ${PATH_AKTIVITAS}`]: () => (gagal ? galatApi(500, "boom") : { items: [baris({})] }),
       [`GET ${PATH_SESI}`]: kosong,
     });
-    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
 
     const alert = await screen.findByRole("alert");
     assert.ok(within(alert).getByText(/Gagal memuat aktivitas akun/));
@@ -163,7 +163,7 @@ describe("TabAktivitas: riwayat masuk", () => {
         ],
       },
     });
-    renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
 
     const daftar = await screen.findByRole("list", { name: "Riwayat sesi" });
     const [ini, dicabut, lewat] = within(daftar).getAllByRole("listitem");
@@ -180,7 +180,7 @@ describe("TabAktivitas: riwayat masuk", () => {
       [`GET ${PATH_AKTIVITAS}`]: kosong,
       [`GET ${PATH_SESI}`]: kosong,
     });
-    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil?tab=aktivitas" });
+    const { user } = renderHalaman(<TabAktivitas />, { url: "/profil/aktivitas" });
     await screen.findByText("Belum ada sesi yang cocok.");
 
     await user.click(screen.getByRole("combobox", { name: "Status sesi" }));

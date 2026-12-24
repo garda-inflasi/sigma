@@ -122,7 +122,7 @@ const baris = async (nama: RegExp) =>
 describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
   it("tab Komoditas: harga dan MAPE yang belum tercatat tampil sebagai tanda pisah", async () => {
     pasang({});
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=komoditas" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/komoditas" });
 
     const lengkap = await baris(/^Cabai merah keriting$/);
     assert.match(lengkap.textContent ?? "", /41\.000.*21 Des 2026.*43\.050/);
@@ -136,7 +136,7 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
 
   it("tab Komoditas kosong menjelaskan kapan proyeksi terbit", async () => {
     pasang({ "GET /v1/prediksi": amplop([]) });
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=komoditas" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/komoditas" });
 
     assert.ok(await screen.findByText("Belum ada proyeksi harga"));
     assert.ok(screen.getByText(/Proyeksi terbit otomatis setelah siklus ML/));
@@ -144,7 +144,7 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
 
   it("tab Komoditas gagal dimuat menampilkan pesan server dan tombol coba lagi", async () => {
     pasang({ "GET /v1/prediksi": galat(400, "Kabupaten tidak dikenal.") });
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=komoditas" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/komoditas" });
 
     const panel = (
       await screen.findByText("Daftar proyeksi gagal dimuat.")
@@ -166,7 +166,7 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
 
   it("tab Model: model terbitan siklus bertanda Otomatis, tanpa MAPE dan drift palsu", async () => {
     pasang({});
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=model" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/model" });
 
     const tr = await baris(/^Cabai merah keriting$/);
     assert.ok(within(tr).getByText("Otomatis"));
@@ -178,7 +178,7 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
       "GET /v1/prediksi": amplop([ringkasan({ sumber: "DEMO" }), TANPA_HARGA]),
     });
     const { unmount } = renderHalaman(<PrediksiPage />, {
-      url: "/prediksi?tab=komoditas",
+      url: "/prediksi/komoditas",
     });
     assert.ok(await screen.findByText(/^Sebagian data demo/));
     unmount();
@@ -188,14 +188,14 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
       "GET /v1/prediksi": amplop([ringkasan({ sumber: "DEMO" })]),
       "GET /v1/prediksi/registri": amplop([{ ...TERBITAN, sumber: "DEMO" }]),
     });
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=komoditas" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/komoditas" });
     assert.ok(await screen.findByText(/^Data demo/));
   });
 
   it("tab Model kosong dan gagal dimuat tidak menjadi layar kosong", async () => {
     pasang({ "GET /v1/prediksi/registri": amplop([]) });
     const { unmount } = renderHalaman(<PrediksiPage />, {
-      url: "/prediksi?tab=model",
+      url: "/prediksi/model",
     });
     assert.ok(await screen.findByText("Belum ada model"));
     unmount();
@@ -204,7 +204,7 @@ describe("/prediksi tanpa hasil training di lampiran (mode Staging)", () => {
     pasang({
       "GET /v1/prediksi/registri": galat(404, "Rute tidak ditemukan."),
     });
-    renderHalaman(<PrediksiPage />, { url: "/prediksi?tab=model" });
+    renderHalaman(<PrediksiPage />, { url: "/prediksi/model" });
     assert.ok(await screen.findByText("Registri model gagal dimuat."));
     assert.ok(screen.getByText("Rute tidak ditemukan."));
   });
@@ -514,7 +514,7 @@ describe("/prediksi konteks proyeksi (mode Staging, API baru)", () => {
       }),
     });
     const { user } = renderHalaman(<PrediksiPage />, {
-      url: "/prediksi?tab=simulasi&kabupaten=1174",
+      url: "/prediksi/simulasi/1174",
     });
     assert.ok(
       await screen.findByText(

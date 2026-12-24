@@ -81,7 +81,7 @@ const data = {
 describe("TabInflasi", () => {
   it("menampilkan angka per kota, menandai hitungan dan prediksi, dan berganti tahun", async () => {
     api = pasangFetchPalsu({ [RUTE]: amplop(data) });
-    renderHalaman(<TabInflasi />, { url: "/eksekutif?tab=inflasi" });
+    renderHalaman(<TabInflasi />, { url: "/eksekutif/inflasi" });
 
     const daftar = within(
       await screen.findByRole("list", { name: "Inflasi terbaru per wilayah" }),
@@ -119,13 +119,13 @@ describe("TabInflasi", () => {
       [RUTE]: amplop({ ...data, wilayah: [], prediksi: [] }),
     });
     const { unmount } = renderHalaman(<TabInflasi />, {
-      url: "/eksekutif?tab=inflasi",
+      url: "/eksekutif/inflasi",
     });
     assert.ok(await screen.findByText("Belum ada data inflasi BPS"));
     unmount();
     api.pulihkan();
     api = pasangFetchPalsu({ [RUTE]: galatApi(403, "FORBIDDEN", "ditolak") });
-    renderHalaman(<TabInflasi />, { url: "/eksekutif?tab=inflasi" });
+    renderHalaman(<TabInflasi />, { url: "/eksekutif/inflasi" });
     assert.ok(await screen.findByText("Data inflasi gagal dimuat"));
   });
 });

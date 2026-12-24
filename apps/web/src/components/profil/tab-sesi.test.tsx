@@ -44,7 +44,7 @@ describe("TabSesi", () => {
   it("kartu panel dengan judul tab dan daftar sesi aktif; sesi ini ditandai tanpa tombol cabut", async () => {
     api = pasangFetchPalsu({ "GET /api/auth/sessions": [INI, ANDROID] });
     const { container } = renderHalaman(<TabSesi />, {
-      url: "/profil?tab=keamanan",
+      url: "/profil/keamanan",
     });
 
     const judul = screen.getByRole("heading", {
@@ -76,7 +76,7 @@ describe("TabSesi", () => {
       },
     });
     const { user } = renderHalaman(<TabSesi />, {
-      url: "/profil?tab=keamanan",
+      url: "/profil/keamanan",
     });
 
     await user.click(
@@ -108,7 +108,7 @@ describe("TabSesi", () => {
       },
     });
     const { user } = renderHalaman(<TabSesi />, {
-      url: "/profil?tab=keamanan",
+      url: "/profil/keamanan",
     });
 
     await user.click(

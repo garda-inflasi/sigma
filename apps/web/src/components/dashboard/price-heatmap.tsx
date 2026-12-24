@@ -1,5 +1,6 @@
 "use client";
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -9,6 +10,7 @@ import { EmptyState } from "@/components/garda/empty-state";
 import { PanelGalat } from "@/components/garda/panel-galat";
 import { Segmented } from "@/components/garda/segmented";
 import { Shimmer } from "@/components/garda/shimmer";
+import { labelTanggal } from "@/lib/api/indikator";
 import type { SelHeatmap } from "@/lib/data/types";
 import { heatTone } from "@/lib/design/tokens";
 import { formatPersen, formatRupiah } from "@/lib/format";
@@ -40,16 +42,20 @@ export function PriceHeatmap({ className }: { className?: string } = {}) {
     <section className={cn("glass flex w-full min-w-0 flex-col rounded-lg p-3.5 lg:max-h-full lg:min-h-0", className)}>
       <PanelTitle
         title="Peta panas harga"
-        description="Perubahan harga konsumen terhadap rata-rata 7 hari"
+        description="Harga terakhir dibanding rata-rata 7 hari sebelumnya. Tab Ringkasan memakai perubahan 30 hari, jadi angkanya wajar berbeda; keduanya ada di detail sel."
         actions={<Segmented layoutId="heat-mode" size="sm" value={mode} onChange={setMode} options={[{ value: "semua", label: "Semua" }, { value: "pilot", label: "Pilot" }]} />}
       />
-      <p className="mt-2 min-h-5 shrink-0 truncate text-[13px]" aria-live="polite">
+      <p className="mt-2 min-h-5 shrink-0 text-[13px]" aria-live="polite">
         {hover ? (
           <>
             <span className="font-medium">{komoditasByKode[hover.komoditasKode]?.nama ?? hover.komoditasKode}</span> di {kabupatenByKode[hover.kabupatenKode]?.nama ?? hover.kabupatenKode}:{" "}
             <span className="num">{formatRupiah(hover.harga)}</span>/{komoditasByKode[hover.komoditasKode]?.satuan ?? "kg"},{" "}
-            <span className="num font-semibold" style={{ color: heatTone(hover.delta).ink }}>{formatPersen(hover.delta, { signed: true })}</span>
-            {hover.sumber === "EKSTERNAL" && <span className="text-muted-foreground"> (harga eksternal, belum ada data lapangan)</span>}
+            <span className="num font-semibold" style={{ color: heatTone(hover.delta).ink }}>{formatPersen(hover.delta, { signed: true })}</span> dari rata-rata 7 hari
+            {hover.perubahan30Hari != null && <>, <span className="num font-semibold">{formatPersen(hover.perubahan30Hari, { signed: true })}</span> dalam 30 hari</>}
+            <span className="text-muted-foreground">
+              {" "}({hover.sumber === "EKSTERNAL" ? (hover.sumberResmi ?? "harga eksternal") : "petugas lapangan"}
+              {hover.tanggal ? `, ${labelTanggal(hover.tanggal)}` : ""})
+            </span>
           </>
         ) : (
           <span className="text-muted-foreground">Arahkan kursor atau fokus ke sel untuk melihat detail. Klik untuk membuka prediksi.</span>
@@ -95,7 +101,7 @@ export function PriceHeatmap({ className }: { className?: string } = {}) {
                       variants={heatCell}
                       onMouseEnter={() => setHover(s)}
                       onFocus={() => setHover(s)}
-                      onClick={() => router.push(`/prediksi?komoditas=${kom.kode}&wilayah=${k.kode}`)}
+                      onClick={() => router.push(hrefHalaman("/prediksi", { komoditas: kom.kode, kabupaten: k.kode }))}
                       whileHover={{ scale: 1.08, zIndex: 2 }}
                       aria-label={`${kom.nama}, ${k.nama}: ${formatPersen(s.delta, { signed: true })}${s.sumber === "EKSTERNAL" ? " (harga eksternal)" : ""}`}
                       className={cn("num relative h-9 rounded-lg text-[11px] font-medium ring-white/70 transition-shadow hover:shadow-ambient hover:ring-2 dark:ring-white/20", s.sumber === "EKSTERNAL" && "outline-dashed outline-1 -outline-offset-2 outline-current")}

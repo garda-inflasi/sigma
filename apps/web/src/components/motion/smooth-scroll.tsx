@@ -2,6 +2,7 @@
 
 import Lenis from "lenis";
 import { usePathname } from "next/navigation";
+import { dasarHalaman } from "@/lib/rute/halaman";
 import { useEffect, useRef } from "react";
 import { apakahGerakDikurangi, gsap, pastikanGsap, ScrollTrigger } from "@/lib/motion/gsap";
 
@@ -12,7 +13,8 @@ import { apakahGerakDikurangi, gsap, pastikanGsap, ScrollTrigger } from "@/lib/m
  * - Reset posisi scroll dokumen secara halus saat rute berganti.
  */
 export function SmoothScrollProvider() {
-  const pathname = usePathname();
+  // Berpindah tab atau objek di halaman yang sama bukan pindah halaman: jangan pasang ulang atau gulir ke atas.
+  const halaman = dasarHalaman(usePathname() ?? "");
   const lenisRef = useRef<Lenis | null>(null);
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export function SmoothScrollProvider() {
       lenisRef.current.scrollTo(0, { immediate: true });
       ScrollTrigger.refresh();
     }
-  }, [pathname]);
+  }, [halaman]);
 
   return null;
 }

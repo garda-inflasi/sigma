@@ -12,7 +12,7 @@ import { TabMfa } from "./tab-mfa";
 // Dialog Radix dan jaringan palsu butuh beberapa putaran render; beri kelonggaran saat mesin sibuk (CI).
 configure({ asyncUtilTimeout: 3000 });
 
-const URL_TAB = "/profil?tab=mfa";
+const URL_TAB = "/profil/mfa";
 
 const AKUN = {
   id: "u-1",
@@ -64,7 +64,7 @@ describe("TabMfa", () => {
     );
   });
 
-  it("aktivasi dari tab: kode cadangan tampil lalu status aktif, tetap di /profil?tab=mfa", async () => {
+  it("aktivasi dari tab: kode cadangan tampil lalu status aktif, tetap di /profil/mfa", async () => {
     let akun: Record<string, unknown> = AKUN;
     api = pasangFetchPalsu({
       "GET /api/auth/me": () => ({ user: akun }),

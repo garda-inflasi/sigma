@@ -28,20 +28,20 @@ test("tanpa entri petugas: kartu, Pasokan, dan Validasi memakai data resmi berla
   expect(cocok).toMatch(/^\d+,\d%$/);
   await page.screenshot({ path: info.outputPath("ringkasan.png") });
 
-  await buka(page, "/operasional?tab=pasokan");
+  await buka(page, "/operasional/pasokan");
   await tungguTenang(page);
   await expect(page.getByText(/Perkiraan, bukan neraca resmi/)).toBeVisible();
   await expect(page.getByText(/Produksi ±/).first()).toBeVisible();
   await expect(page.getByText("Usulan rute, belum disimpan")).toBeVisible();
   await page.screenshot({ path: info.outputPath("pasokan.png") });
 
-  await buka(page, "/operasional?tab=validasi");
+  await buka(page, "/operasional/validasi");
   await tungguTenang(page);
   await expect(page.getByText("Antrean validasi kosong")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "PIHPS" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("validasi.png") });
 
-  await buka(page, "/operasional?tab=pasokan&kabupaten_kode=1171");
+  await buka(page, "/operasional/pasokan?kabupaten_kode=1171");
   await tungguTenang(page);
   await expect(page.getByText(/Produksi ±/).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("pasokan-1171.png") });

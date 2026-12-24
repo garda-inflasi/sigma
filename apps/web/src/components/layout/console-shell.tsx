@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { dasarHalaman } from "@/lib/rute/halaman";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { PageEnter } from "@/components/garda/page-enter";
 import { CommandPalette } from "@/components/command/command-palette";
@@ -20,7 +21,8 @@ import { Topbar } from "./topbar";
 /** Cangkang konsol: sidebar datar, topbar dengan remah roti, palet ⌘K, aliran EWS, siklus ambient. */
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const sesi = useSession();
-  const pathname = usePathname();
+  // Berpindah tab atau objek di halaman yang sama bukan pindah halaman: jangan pasang ulang atau gulir ke atas.
+  const halaman = dasarHalaman(usePathname() ?? "");
   const { data } = useSiklusAktif(can(sesi, "dashboard.operasional"));
   useEffect(() => {
     useUi.persist.rehydrate();
@@ -63,7 +65,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
     }
-  }, [pathname, impersonasi]);
+  }, [halaman, impersonasi]);
 
   return (
     <div
@@ -87,9 +89,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             id="konten"
             className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-3 pt-4 pb-28 sm:px-5 lg:min-h-0 lg:overflow-y-auto lg:px-4 lg:py-3"
           >
-            {/* key = rute: setiap halaman masuk dengan fade + geser naik lembut. */}
+            {/* key = halaman: setiap halaman masuk dengan fade + geser naik lembut. */}
             <PageEnter
-              key={pathname}
+              key={halaman}
               className="flex min-w-0 flex-1 flex-col lg:min-h-0 [&>*]:w-full [&>*]:min-w-0"
             >
               {children}

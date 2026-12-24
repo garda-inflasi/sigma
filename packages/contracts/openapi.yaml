@@ -2937,7 +2937,7 @@ paths:
 
         `audit` memuat paling banyak 100 baris `audit_log` yang menyebut entri (aksi input, atau aksi massal yang
         memuat ID entri di `metadata.ids`), yang terlama lebih dulu; rincian lengkap ada di halaman audit trail
-        (`/audit?entitas=entri_harga&entitas_id={id}`).
+        (`/audit/entri_harga/{id}`).
 
         Akses sama dengan `/v1/harga/{id}/riwayat`: entri dalam cakupan baris pemanggil; di luar cakupan 404.
       operationId: getHargaLineage
@@ -4908,13 +4908,13 @@ paths:
         Perubahan harga konsumen terakhir (dalam 3 hari sampai tanggal acuan) terhadap rata-rata tertimbang tujuh hari
         sebelum tanggal harga itu, per komoditas dan kabupaten/kota. Memerlukan izin `dashboard.operasional`.
 
-        Tanpa `dari` dan `sampai`, sel dibaca dari `mv_heatmap_harga` (entri lapangan tervalidasi, relatif terhadap hari
-        ini). Dengan salah satunya, sel dihitung langsung dari agregat harian untuk tanggal acuan `sampai` (bawaan hari
-        ini) dengan rumus yang sama; `dari` membatasi sel pada yang harga terakhirnya jatuh pada atau setelah tanggal
+        Sel dihitung langsung dari harga harian untuk tanggal acuan `sampai` (bawaan hari ini); `dari` membatasi sel pada yang harga terakhirnya jatuh pada atau setelah tanggal
         itu (jendela 3 hari tidak pernah dilebarkan). Filter `kabupaten_kode` dan `komoditas_kode` bersifat opsional.
 
-        Sel yang belum punya data lapangan dilengkapi dari harga eksternal hasil ingestion (`gold_harga_harian`, juga
-        per tanggal acuan, cakupan, dan filter yang sama) dan ditandai `sumber: EKSTERNAL`; sel dengan data lapangan tidak
+        Sel yang belum punya data lapangan dilengkapi dari harga resmi hasil ingestion dan ditandai `sumber: EKSTERNAL`.
+        Perubahannya dihitung di dalam satu penerbit (`sumber_resmi`: PIHPS selama harganya paling tua 3 hari, lalu
+        SP2KP), karena tingkat harga kedua penerbit berbeda. `perubahan_30_hari` adalah angka yang sama dengan
+        tekanan harga di Ringkasan Dewan Pengarah dan peta wilayah. Sel dengan data lapangan tidak
         pernah digantikan. Hanya kabupaten dan komoditas yang punya sel yang dikembalikan; cakupan tertutup atau filter
         kabupaten di luar cakupan menghasilkan daftar kosong.
 
@@ -11399,7 +11399,12 @@ components:
               allOf:
                 - $ref: "#/components/schemas/SiklusAlasan"
               nullable: true
-              description: Foto keputusan mesin saat siklus dibuka; null untuk siklus yang tidak otomatis
+              description: Alasan menurut evaluasi terakhir; null untuk siklus yang tidak otomatis
+            dinilai_pada:
+              type: string
+              format: date-time
+              nullable: true
+              description: Waktu evaluasi terakhir (tiap 5 menit); null bila siklus belum pernah dinilai ulang
 
     SiklusAlasan:
       type: object
@@ -11694,6 +11699,19 @@ components:
                   harga:
                     type: number
                     description: Harga konsumen rata-rata pada tanggal terakhir yang tersedia
+                  sumber_resmi:
+                    type: string
+                    nullable: true
+                    enum: [PIHPS, SP2KP, null]
+                    description: Penerbit harga EKSTERNAL
+                  tanggal:
+                    type: string
+                    format: date
+                    description: Tanggal harga
+                  perubahan_30_hari:
+                    type: number
+                    nullable: true
+                    description: Perubahan harga resmi selama 30 hari, sama dengan Ringkasan Dewan Pengarah
                   sumber:
                     type: string
                     enum: [LAPANGAN, EKSTERNAL]

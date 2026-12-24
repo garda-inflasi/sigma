@@ -235,6 +235,8 @@ Baris porsi 0,25 dan 1 diukur sebelum fitur `makro_inflasi_mtm` dan perbaikan IH
 
 SP2KP menerbitkan harga suatu hari pada sore hari itu, jadi crawl pagi mendapat harga kemarin. PIHPS tidak menerbitkan harga pada akhir pekan dan hari libur.
 
+**Sumber harga di halaman.** PIHPS dan SP2KP berada pada tingkat harga yang berbeda, jadi perubahan harga selalu dihitung di dalam satu sumber. Aturan pilihnya satu untuk semua (makro `urut_sumber` di `postgres-primary`): PIHPS selama harga terakhirnya paling tua 3 hari dari tanggal acuan, lalu SP2KP. Dipakai peta panas, KPI komoditas waspada, tren harga, EWS lonjakan harga, tekanan harga di Ringkasan Dewan Pengarah, peta wilayah, dan prioritas daerah. Rentangnya memang berbeda: peta panas dan EWS memakai rata-rata 7 hari, ringkasan dan peta memakai 30 hari, proyeksi melihat ke depan.
+
 **Pelatihan.** Setiap crawl (terjadwal, tombol web, CLI, backfill) yang menyimpan data baru memicu siklus ML. Bila siklus lain sedang berjalan, pemicunya diantrekan dan dilatih segera sesudahnya. Selain itu siklus berjalan tiap jam pada menit ke-5 dan 10 detik setelah layanan menyala. Pengecualian: tiga statistik SP2KP (pasar, varian, tabulasi) hanya arsip karena harganya sama dengan harga harian yang sudah dilatih.
 
 ### 4.2 Inflasi kota BPS dan prediksinya

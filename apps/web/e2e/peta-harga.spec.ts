@@ -45,7 +45,7 @@ test("neraca kosong: tab Neraca, Rute, dan Optimasi terisi perkiraan yang berlab
   page,
 }, info) => {
   await masukSebagai(page, "manajerData");
-  await buka(page, "/peta?tab=neraca");
+  await buka(page, "/peta/neraca");
   await tungguTenang(page);
   const neraca = page.getByRole("region", { name: "Neraca pasokan" });
   test.skip(
@@ -55,13 +55,13 @@ test("neraca kosong: tab Neraca, Rute, dan Optimasi terisi perkiraan yang berlab
   await expect(neraca.getByText("Konsumsi rumah tangga").first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("tab-neraca.png") });
 
-  await buka(page, "/peta?tab=rute");
+  await buka(page, "/peta/rute");
   await tungguTenang(page);
   await expect(page.getByText(/belum menjadi usulan sampai rencananya disimpan/)).toBeVisible();
   await expect(page.getByText("Perkiraan", { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("tab-rute.png") });
 
-  await buka(page, "/peta?tab=optimasi");
+  await buka(page, "/peta/optimasi");
   await expect(page.getByRole("list", { name: "Rute dalam rencana" })).toBeVisible({ timeout: 15_000 });
   await tungguTenang(page);
   await page.screenshot({ path: info.outputPath("tab-optimasi.png") });
@@ -80,7 +80,7 @@ test("dashboard: peta operasional dan peta Daerah memuat perubahan harga, tab Ne
   await expect(page.getByText("Status wilayah belum lengkap")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("operasional.png") });
 
-  await buka(page, "/eksekutif?tab=daerah");
+  await buka(page, "/eksekutif/daerah");
   await tungguTenang(page);
   await expect(page.getByRole("list", { name: "Legenda perubahan harga" })).toBeVisible();
   // Peta OpenStreetMap yang sama dengan /peta: 23 batas daerah di atas peta dasar, dengan isian tipis.
@@ -92,7 +92,7 @@ test("dashboard: peta operasional dan peta Daerah memuat perubahan harga, tab Ne
   await expect(page.getByText("Seimbang", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("daerah.png") });
 
-  await buka(page, "/eksekutif?tab=neraca");
+  await buka(page, "/eksekutif/neraca");
   await tungguTenang(page);
   await expect(page.getByRole("region", { name: "Perkiraan beras" })).toBeVisible();
   await expect(page.getByRole("region", { name: "APBD" })).toBeVisible();

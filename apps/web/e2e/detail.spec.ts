@@ -53,7 +53,7 @@ test.describe("detail alert EWS", () => {
     jalankanSql(`DELETE FROM ews_alert WHERE kode = '${ALERT_KODE}';`);
   });
 
-  test("tautan ?id= (ID desimal) membuka detail dengan data segar dan riwayat awal", async ({
+  test("tautan /ews/<id> (ID desimal) membuka detail dengan data segar dan riwayat awal", async ({
     page,
   }) => {
     await masukSebagai(page, "manajerData");
@@ -61,7 +61,7 @@ test.describe("detail alert EWS", () => {
     const riwayat = page.waitForResponse(
       unikPath(`/v1/ews/${alertId}/riwayat`),
     );
-    await buka(page, `/ews?id=${alertId}`);
+    await buka(page, `/ews/${alertId}`);
     expect((await detail).status()).toBe(200);
     expect((await riwayat).status()).toBe(200);
 
@@ -82,12 +82,12 @@ test.describe("detail alert EWS", () => {
     await expect(timeline).toContainText("Dibuat oleh E2E");
   });
 
-  test("tautan lama ?id=EWS-… (kode, dari email atau push) tetap membuka detail alert yang sama", async ({
+  test("tautan /ews/EWS-… (kode, dari email atau push) tetap membuka detail alert yang sama", async ({
     page,
   }) => {
     await masukSebagai(page, "manajerData");
     const detail = page.waitForResponse(unikPath(`/v1/ews/${ALERT_KODE}`));
-    await buka(page, `/ews?id=${ALERT_KODE}`);
+    await buka(page, `/ews/${ALERT_KODE}`);
     expect((await detail).status()).toBe(200);
 
     const dialog = page.getByRole("dialog");

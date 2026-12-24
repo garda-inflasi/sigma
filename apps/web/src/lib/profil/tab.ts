@@ -1,20 +1,16 @@
 /**
- * Tab halaman /profil dan tautan ke tiap tab (`?tab=`). Dipakai halaman profil dan menu akun di topbar,
+ * Tab halaman /profil dan tautan ke tiap tab (`/profil/<tab>`). Dipakai halaman profil dan menu akun di topbar,
  * sehingga nama tab dan URL-nya hanya didefinisikan di satu tempat.
  */
 
+import { TAB_HALAMAN, hrefHalaman } from "@/lib/rute/halaman";
+
 export const PROFIL_PATH = "/profil";
 
-export const TAB_PROFIL = [
-  "profil",
-  "ganti-password",
-  "mfa",
-  "keamanan",
-  "aktivitas",
-] as const;
+export const TAB_PROFIL = TAB_HALAMAN["/profil"];
 export type TabProfil = (typeof TAB_PROFIL)[number];
 
-/** Tab yang dibuka bila `?tab=` kosong atau tidak dikenal. */
+/** Tab yang dibuka bila path tidak menyebut tab. */
 export const TAB_BAWAAN: TabProfil = "profil";
 
 export const LABEL_TAB_PROFIL: Record<TabProfil, string> = {
@@ -32,12 +28,12 @@ export function adalahTabProfil(nilai: unknown): nilai is TabProfil {
   );
 }
 
-/** Nilai `?tab=` menjadi tab yang sah; kosong atau tidak dikenal jatuh ke tab bawaan. */
+/** Segmen path menjadi tab yang sah; kosong atau tidak dikenal jatuh ke tab bawaan. */
 export function bacaTabProfil(nilai: string | null | undefined): TabProfil {
   return adalahTabProfil(nilai) ? nilai : TAB_BAWAAN;
 }
 
-/** URL tab: tab bawaan tanpa query (`/profil`), tab lain `/profil?tab=<id>`. */
+/** URL tab: tab bawaan `/profil`, tab lain `/profil/<id>`. */
 export function hrefTabProfil(tab: TabProfil): string {
-  return tab === TAB_BAWAAN ? PROFIL_PATH : `${PROFIL_PATH}?tab=${tab}`;
+  return hrefHalaman(PROFIL_PATH, { tab });
 }

@@ -7,6 +7,7 @@
 
 import type { Siklus } from "@/lib/design/tokens";
 import { formatTanggal } from "@/lib/format";
+import { waktuWib } from "@/lib/ml/label";
 
 /** Satu aturan di dalam alasan: nilai ukur terhadap ambangnya. */
 export interface PemicuSiklusResponse {
@@ -42,7 +43,10 @@ export interface SiklusAktifResponse {
   sejak: string;
   /** true bila dibuka mesin penentuan siklus; false untuk seed atau penetapan manual. */
   otomatis: boolean;
+  /** Alasan menurut evaluasi terakhir, bukan saat siklus dibuka. */
   alasan: AlasanSiklusResponse | null;
+  /** Waktu evaluasi terakhir (tiap 5 menit); server lama belum mengirimnya. */
+  dinilai_pada?: string | null;
 }
 
 export type PemicuSiklus = PemicuSiklusResponse;
@@ -59,6 +63,7 @@ export interface SiklusAktif {
   otomatis: boolean;
   /** null untuk siklus yang tidak otomatis (seed atau manual): tidak ada penjelasan mesin. */
   alasan: AlasanSiklus | null;
+  dinilaiPada?: string | null;
 }
 
 function toPemicu(p: PemicuSiklusResponse): PemicuSiklus {
@@ -91,7 +96,29 @@ export function toSiklusAktif(r: SiklusAktifResponse): SiklusAktif {
           ditekan: (r.alasan.ditekan ?? []).map(toPemicu),
         }
       : null,
+    ...(r.dinilai_pada ? { dinilaiPada: r.dinilai_pada } : {}),
   };
+}
+
+/** Yang diukur tiap aturan bawaan, dalam bahasa pembaca halaman. */
+const NAMA_ATURAN: Record<string, string> = {
+  "SKL-TKN-LONJAKAN-HARGA": "lonjakan harga",
+  "SKL-TKN-KELANGKAAN-STOK": "kelangkaan stok",
+  "SKL-TKN-ANOMALI-CUACA": "cuaca ekstrem",
+  "SKL-SRP-OVER-SUPPLY": "kelebihan pasokan",
+};
+
+/** Kalimat dari pemicu yang berlaku sekarang; null bila ada aturan yang tidak dikenal (pakai ringkasan server). */
+function teksPemicu(pemicu: PemicuSiklus[]): string | null {
+  const isi = pemicu.map((p) =>
+    p.indikator === "UTILISASI_STOK"
+      ? `cold storage terisi ${p.nilai.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`
+      : NAMA_ATURAN[p.aturan] &&
+        `${p.nilai.toLocaleString("id-ID")} peringatan ${NAMA_ATURAN[p.aturan]}`,
+  );
+  return isi.length > 0 && isi.every(Boolean)
+    ? `Penyebab saat ini: ${isi.join(", ")}.`
+    : null;
 }
 
 /**
@@ -112,5 +139,12 @@ export function keteranganSiklus(s: SiklusAktif): string {
   const sejak = tanggal ? ` sejak ${tanggal}` : "";
   if (!s.otomatis) return tanggal ? `Sejak ${tanggal}` : "";
   const dasar = `Ditentukan otomatis${sejak}`;
-  return s.alasan?.ringkasan ? `${dasar}. ${s.alasan.ringkasan}` : dasar;
+  // Hanya penilaian yang diperbarui yang boleh disebut "saat ini".
+  const alasan =
+    (s.dinilaiPada && teksPemicu(s.alasan?.pemicu ?? [])) ||
+    s.alasan?.ringkasan;
+  const teks = alasan ? `${dasar}. ${alasan}` : dasar;
+  return s.dinilaiPada
+    ? `${teks}${alasan ? "" : "."} Diperiksa ${waktuWib(s.dinilaiPada, true)}.`
+    : teks;
 }

@@ -106,7 +106,7 @@ pub struct PemicuAlasan {
     pub rincian: String,
 }
 
-/// Stored in `siklus_ekonomi.alasan`; the web shows `ringkasan`.
+/// Stored in `siklus_ekonomi.alasan` when a cycle starts and in `penilaian` after every evaluation.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Alasan {
     pub ringkasan: String,
@@ -152,7 +152,7 @@ pub fn putuskan(sekarang: DateTime<Utc>, aktif: Option<SiklusAktif>, hasil: &[Ha
     if kini == KodeSiklus::Normal {
         return match pemenang {
             Some(a) => ganti(a.siklus, Sebab::Masuk, kini, &memicu),
-            None => tetap(kini, None, "Siklus tetap NORMAL: tidak ada aturan yang memicu.".into()),
+            None => tetap(kini, None, "Siklus tetap NORMAL: tidak ada aturan yang memicu.".into(), &memicu),
         };
     }
 
@@ -164,6 +164,7 @@ pub fn putuskan(sekarang: DateTime<Utc>, aktif: Option<SiklusAktif>, hasil: &[Ha
                 kini,
                 None,
                 format!("Siklus tetap {}: {}.{}", kini.as_db_str(), daftar(&sendiri), kalimat_ditekan(&lain)),
+                &memicu,
             ),
         };
     }
@@ -194,15 +195,26 @@ pub fn putuskan(sekarang: DateTime<Utc>, aktif: Option<SiklusAktif>, hasil: &[Ha
             daftar(&memicu)
         ));
     }
-    tetap(kini, Some(sejak), ringkasan)
+    tetap(kini, Some(sejak), ringkasan, &memicu)
 }
 
 fn urutan(a: &AturanSiklus, b: &AturanSiklus) -> Ordering {
     (a.prioritas, a.siklus.rank(), a.id).cmp(&(b.prioritas, b.siklus.rank(), b.id))
 }
 
-fn tetap(siklus: KodeSiklus, pulih_sejak: Option<DateTime<Utc>>, ringkasan: String) -> Keputusan {
-    Keputusan { siklus, ganti: false, pulih_sejak, alasan: Alasan { ringkasan, ..Alasan::default() } }
+fn tetap(
+    siklus: KodeSiklus,
+    pulih_sejak: Option<DateTime<Utc>>,
+    ringkasan: String,
+    memicu: &[&HasilAturan],
+) -> Keputusan {
+    Keputusan { siklus, ganti: false, pulih_sejak, alasan: alasan(ringkasan, siklus, memicu) }
+}
+
+fn alasan(ringkasan: String, siklus: KodeSiklus, memicu: &[&HasilAturan]) -> Alasan {
+    let (pemicu, ditekan) = memicu.iter().partition::<Vec<&HasilAturan>, _>(|h| h.aturan.siklus == siklus);
+    let isi = |daftar: Vec<&HasilAturan>| daftar.into_iter().map(pemicu_alasan).collect();
+    Alasan { ringkasan, pemicu: isi(pemicu), ditekan: isi(ditekan) }
 }
 
 fn ganti(ke: KodeSiklus, sebab: Sebab, dari: KodeSiklus, memicu: &[&HasilAturan]) -> Keputusan {
@@ -228,11 +240,7 @@ fn ganti(ke: KodeSiklus, sebab: Sebab, dari: KodeSiklus, memicu: &[&HasilAturan]
         siklus: ke,
         ganti: true,
         pulih_sejak: None,
-        alasan: Alasan {
-            ringkasan: kalimat + &kalimat_ditekan(&ditekan),
-            pemicu: pemicu.iter().map(|h| pemicu_alasan(h)).collect(),
-            ditekan: ditekan.iter().map(|h| pemicu_alasan(h)).collect(),
-        },
+        alasan: alasan(kalimat + &kalimat_ditekan(&ditekan), ke, memicu),
     }
 }
 

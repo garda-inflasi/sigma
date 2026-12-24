@@ -264,7 +264,7 @@ describe("PanelMfa: setup sampai kode cadangan (mode tab)", () => {
   it("kode 6 digit diaktifkan: spasi dirapikan, toast 'MFA aktif', tampil 10 kode cadangan, tetap di tab", async () => {
     pasang(AKUN_BELUM);
     const { user, router, qc } = renderHalaman(<PanelMfa mode={MODE_TAB} />, {
-      url: "/profil?tab=mfa",
+      url: "/profil/mfa",
     });
     qc.setQueryData(qk.sesi.aktif(), []);
     qc.setQueryData(qk.profil.saya(), { marker: true });
@@ -303,7 +303,7 @@ describe("PanelMfa: setup sampai kode cadangan (mode tab)", () => {
       true,
       "data profil dimuat ulang: status MFA berubah",
     );
-    assert.equal(window.location.search, "?tab=mfa");
+    assert.equal(window.location.pathname, "/profil/mfa");
   });
 
   it("kode kosong ditolak di klien tanpa memanggil server", async () => {

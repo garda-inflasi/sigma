@@ -35,7 +35,7 @@ export function BannerKritis() {
             peringatan kritis belum ditindaklanjuti
           </span>
           <Link
-            href="/ews?severity=KRITIS"
+            href="/ews/kritis"
             className="inline-flex shrink-0 items-center gap-1 rounded-sm font-semibold underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             Tinjau <ArrowRight aria-hidden className="size-3.5" />

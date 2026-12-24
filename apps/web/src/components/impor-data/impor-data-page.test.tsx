@@ -144,7 +144,7 @@ const unggah = async (
 describe("rute dan navigasi /data/impor", () => {
   it("dijaga izin sumber.kelola dan terdaftar di grup Data", () => {
     assert.equal(canAccessRoute("MANAJER_DATA", "/data/impor"), true);
-    assert.equal(canAccessRoute("ADMIN_SISTEM", "/data/impor?tab=andil"), true);
+    assert.equal(canAccessRoute("ADMIN_SISTEM", "/data/impor/andil"), true);
     assert.equal(canAccessRoute("STRATEGIS_BI", "/data/impor"), false);
     assert.equal(canAccessRoute("MANAJER_PROGRAM", "/data/impor"), false);
     // Validasi harga tetap memakai izinnya sendiri.
@@ -192,7 +192,7 @@ describe("ImporDataPage", () => {
   it("tab ruang fiskal: sumber Kanwil DJPb atau BPKA Aceh dan templat CSV per jenis", async () => {
     pasang();
     const { user } = renderHalaman(<ImporDataPage />, {
-      url: "/data/impor?tab=ruang-fiskal",
+      url: "/data/impor/ruang-fiskal",
     });
     const status = await screen.findByRole("list", {
       name: "Status ruang fiskal",

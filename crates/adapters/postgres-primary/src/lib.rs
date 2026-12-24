@@ -2,6 +2,18 @@
 //! `REPEATABLE READ READ ONLY` helper, and live G1 repositories (`eksekutif`, `kpi`,
 //! `siklus`, `master`). ZERO MongoDB or `pgvector`.
 
+/// `ORDER BY` terms that pick the one official source of a price pair: PIHPS while its newest price is at most three
+/// days older than the reference day, then SP2KP, then the rest. The sources sit at different levels, so a change is
+/// only ever measured within one of them, and every page has to pick the same one.
+macro_rules! urut_sumber {
+    ($kode:literal, $tanggal:literal, $acuan:literal) => {
+        concat!(
+            "(", $tanggal, " < ", $acuan, " - 3), CASE ", $kode,
+            " WHEN 'SRC-BI' THEN 1 WHEN 'SRC-SP2KP' THEN 2 ELSE 3 END, ", $kode
+        )
+    };
+}
+
 pub mod audit_ops;
 pub mod audit_tx;
 pub mod brief_ops;

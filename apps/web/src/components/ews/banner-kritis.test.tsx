@@ -86,7 +86,7 @@ describe("BannerKritis", () => {
 
     const banner = await screen.findByTestId("banner-kritis");
     assert.match(banner.textContent ?? "", /12 peringatan kritis belum ditindaklanjuti/);
-    assert.equal(within(banner).getByRole("link").getAttribute("href"), "/ews?severity=KRITIS");
+    assert.equal(within(banner).getByRole("link").getAttribute("href"), "/ews/kritis");
     assert.equal(within(banner).queryByRole("button"), null, "banner tidak bisa ditutup");
     await waitFor(() => assert.equal(toast().length, 3));
   });
@@ -99,7 +99,7 @@ describe("BannerKritis", () => {
     assert.equal(tombol("Tutup").length, 0);
     await user.click(screen.getByRole("button", { name: "Lihat detail" }));
 
-    assert.deepEqual(router.push, ["/ews?id=1"]);
+    assert.deepEqual(router.push, ["/ews/1"]);
     assert.equal(toast().length, 1);
   });
 

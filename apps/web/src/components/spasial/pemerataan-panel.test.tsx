@@ -37,7 +37,7 @@ describe("PemerataanPanel (/peta, lapisan Pemerataan)", () => {
   it("menampilkan aliran surplus → defisit yang dapat dipilih beserta paket solusi", async () => {
     pasang();
     const { user } = renderHalaman(<PemerataanPanel />, {
-      url: "/peta?tab=pemerataan",
+      url: "/peta/pemerataan",
     });
 
     const daftar = await screen.findByRole("list", {
@@ -73,7 +73,7 @@ describe("PemerataanPanel (/peta, lapisan Pemerataan)", () => {
   it("simulasi mengirim efektivitas, batas jam, gangguan, dan penyesuaian lalu menampilkan selisih dampak", async () => {
     pasang();
     const { user } = renderHalaman(<PemerataanPanel />, {
-      url: "/peta?tab=pemerataan",
+      url: "/peta/pemerataan",
     });
     await screen.findByRole("list", { name: "Aliran surplus ke defisit" });
 
@@ -142,7 +142,7 @@ describe("PemerataanPanel (/peta, lapisan Pemerataan)", () => {
   it("menolak batas jam di luar 0–240 tanpa memanggil server", async () => {
     pasang();
     const { user } = renderHalaman(<PemerataanPanel />, {
-      url: "/peta?tab=pemerataan",
+      url: "/peta/pemerataan",
     });
     await screen.findByRole("list", { name: "Aliran surplus ke defisit" });
     await user.type(

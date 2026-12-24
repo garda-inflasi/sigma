@@ -30,6 +30,7 @@ import { ViewTabs } from "@/components/garda/view-tabs";
 import { SIKLUS_TAHAP, SIKLUS_URUTAN } from "@/lib/data/siklus";
 import { siklusMeta, toneClass } from "@/lib/design/tokens";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import { softReveal, useGSAP } from "@/lib/motion/gsap";
 import { cn } from "@/lib/utils";
 
@@ -203,7 +204,7 @@ const KEPUTUSAN: NodeAlur[] = [
   },
 ];
 
-const TAB = ["arsitektur", "siklus"] as const;
+const TAB = TAB_HALAMAN["/alur-sistem"];
 
 const BAGIAN_ALUR: {
   id: string;

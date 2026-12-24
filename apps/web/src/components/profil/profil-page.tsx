@@ -9,7 +9,7 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { gantiUrl, useSegmenHalaman } from "@/lib/hooks/use-tab-halaman";
 import { useRef, type KeyboardEvent } from "react";
 import { HalamanPas } from "@/components/garda/halaman-pas";
 import { PageHeader } from "@/components/garda/page-header";
@@ -78,12 +78,12 @@ function IsiTab({ tab }: { tab: TabProfil }) {
 
 /**
  * Kerangka /profil: tab sebaris dengan judul (bergulir mendatar di mobile) dan panel isi yang mengikuti ruang.
- * Tab aktif selalu diturunkan dari `?tab=`, jadi tautan menu akun di topbar dan tombol kembali peramban ikut
+ * Tab aktif selalu diturunkan dari path (`/profil/<tab>`), jadi tautan menu akun di topbar dan tombol kembali peramban ikut
  * menggantinya; klik tab memakai replaceState agar riwayat tidak menumpuk.
  */
 export function ProfilPage() {
-  const params = useSearchParams();
-  const diminta = bacaTabProfil(params.get("tab"));
+  const [segmen] = useSegmenHalaman();
+  const diminta = bacaTabProfil(segmen.tab);
   const aktif = TAB_TERSEDIA.includes(diminta) ? diminta : TAB_BAWAAN;
   const tombol = useRef<Partial<Record<TabProfil, HTMLButtonElement | null>>>(
     {},
@@ -93,7 +93,7 @@ export function ProfilPage() {
 
   const pilih = (tab: TabProfil) => {
     if (tab !== aktif)
-      window.history.replaceState(null, "", hrefTabProfil(tab));
+      gantiUrl(hrefTabProfil(tab));
   };
 
   // Pola tablist WAI-ARIA: panah pindah tab dan fokus, Home/End ke ujung.

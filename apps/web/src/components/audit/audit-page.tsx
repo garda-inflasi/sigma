@@ -3,6 +3,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { Download, Flag, Loader2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { useSegmenHalaman } from "@/lib/hooks/use-tab-halaman";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, SelTeks } from "@/components/data-table/data-table";
@@ -30,10 +31,11 @@ const HASIL_BADGE = {
 } as const;
 
 export function AuditPage() {
-  // Tautan dari halaman lain (mis. riwayat peran pengguna) membuka audit yang sudah disaring lewat kueri URL.
+  // Tautan dari halaman lain (mis. riwayat peran pengguna) membuka audit yang sudah disaring lewat path (`/audit/<entitas>/<id>`); saringan lain lewat kueri URL.
   const params = useSearchParams();
+  const [segmen] = useSegmenHalaman();
   const [filter, setFilter] = useState<AuditFilter>(() =>
-    filterAuditDariQuery(params),
+    ({ ...filterAuditDariQuery(params), ...segmen }),
   );
   const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useAudit(filter);

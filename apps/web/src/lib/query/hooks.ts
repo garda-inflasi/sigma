@@ -74,9 +74,10 @@ export const useSiklusAktif = (enabled = true, opsi?: LiveQueryOptions) => {
   return useQuery({
     queryKey: qk.siklus(),
     queryFn: api.siklus.aktif,
-    staleTime: 5 * 60_000,
+    staleTime: LIVE,
     enabled: opsi?.enabled ?? enabled,
-    refetchInterval: opsi?.refetchInterval,
+    // Mesin menilai ulang tiap 5 menit dan saat alert baru datang; tajuk mengikuti tanpa muat ulang halaman.
+    refetchInterval: opsi?.refetchInterval ?? 60_000,
     refetchIntervalInBackground: opsi?.refetchIntervalInBackground,
     placeholderData: keepPreviousData,
   });

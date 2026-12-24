@@ -233,7 +233,7 @@ impl PgOps0510 {
         hari: i64,
         mingguan: bool,
     ) -> Result<Vec<Value>, KernelError> {
-        sqlx::query_scalar(
+        sqlx::query_scalar(concat!(
             "WITH batas AS (
                  SELECT (NOW() AT TIME ZONE 'Asia/Jakarta')::date - $3::int AS dari
              ), lapangan AS (
@@ -245,10 +245,16 @@ impl PgOps0510 {
                     AND e.status IN ('DIVALIDASI', 'DIPUBLIKASI')
                     AND e.dicatat_pada >= b.dari::timestamp AT TIME ZONE 'Asia/Jakarta'
                   GROUP BY 1
+             ), pilih AS (
+                 SELECT s.id FROM harga_eksternal x JOIN sumber_data s ON s.id = x.sumber_id, batas b
+                  WHERE x.komoditas_kode = $1 AND x.kabupaten_kode = $2 AND x.tipe = 'KONSUMEN' AND x.tanggal >= b.dari
+                  GROUP BY s.id, s.kode
+                  ORDER BY ", urut_sumber!("s.kode", "MAX(x.tanggal)", "(NOW() AT TIME ZONE 'Asia/Jakarta')::date"), " LIMIT 1
              ), resmi AS (
                  SELECT date_trunc($4, x.tanggal::timestamp)::date AS tanggal, ROUND(AVG(x.harga))::float8 AS konsumen
                    FROM harga_eksternal x, batas b
                   WHERE x.komoditas_kode = $1 AND x.kabupaten_kode = $2 AND x.tipe = 'KONSUMEN' AND x.tanggal >= b.dari
+                    AND x.sumber_id = (SELECT id FROM pilih)
                   GROUP BY 1
              )
              SELECT to_jsonb(t) FROM (
@@ -256,7 +262,7 @@ impl PgOps0510 {
                         CASE WHEN l.konsumen IS NULL AND r.konsumen IS NOT NULL THEN 'EKSTERNAL' ELSE 'LAPANGAN' END AS sumber
                    FROM lapangan l FULL JOIN resmi r USING (tanggal)
                   ORDER BY tanggal) t",
-        )
+        ))
         .bind(komoditas)
         .bind(kabupaten)
         .bind(hari.clamp(1, 365) as i32)

@@ -101,6 +101,15 @@ describe("middleware: lolos", () => {
   });
 });
 
+describe("middleware: URL lama ber-query", () => {
+  it("dialihkan ke path baru sebelum pemeriksaan sesi, query lain tetap", () => {
+    const res = middleware(minta("/operasional?tab=harga&dari=2026-01-01"));
+    assert.equal(res.status, 307);
+    assert.equal(lokasi(res), `${BASE}/operasional/harga?dari=2026-01-01`);
+    harapHeaderKeamanan(res);
+  });
+});
+
 describe("middleware: tanpa sesi yang sah", () => {
   it("halaman tanpa cookie: ke pemulihan sesi membawa tujuan semula (path dan query)", () => {
     const res = middleware(minta("/pengguna?cari=ani&_rsc=x1"));

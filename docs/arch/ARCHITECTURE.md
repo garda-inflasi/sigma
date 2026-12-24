@@ -59,13 +59,15 @@ app/
    ├─ intervensi/             ▸ LAYER 4 — kanban 3 siklus (dnd-kit, izin per tahap) + tampilan tabel
    ├─ policy-brief/           ▸ LAYER 3 — generator draf beranimasi, telaah, persetujuan
    ├─ kpi/                    ▸ KPI 4 kelompok blueprint
-   ├─ profil/                 ▸ Akun sendiri — data diri, ganti kata sandi, MFA, sesi aktif, riwayat aktivitas (`?tab=`)
+   ├─ profil/                 ▸ Akun sendiri — data diri, ganti kata sandi, MFA, sesi aktif, riwayat aktivitas (`/profil/<tab>`)
    ├─ pengguna/               ▸ Tata kelola — akun + matriks peran × izin
    ├─ audit/                  ▸ Tata kelola — audit trail
    └─ alur-sistem/            ▸ Peta alur sistem & data (diagram beranimasi)
 ```
 
 Setiap `page.tsx` adalah Server Component tipis (metadata + `<Suspense>`); interaktivitas di komponen klien `components/<domain>/*-page.tsx`. Rute dinamis memakai `params: Promise<…>` (Next 15+/16).
+
+Tab, status, dan objek yang dibuka adalah segmen path, bukan query: `/crawler/siklus`, `/data/harga/diajukan`, `/ews/101`, `/peta/neraca/1106`, `/prediksi/simulasi/CBR-RWT/1174`. Aturannya satu di `lib/rute/halaman.ts` dan dipakai tiga pihak: middleware mengalihkan URL lama (`/crawler?tab=siklus`), `[[...segmen]]/page.tsx` menjawab 404 untuk segmen tak dikenal, dan komponen membaca/menulis path lewat `useSegmenHalaman`/`useTabHalaman` (History API, jadi halaman tidak dipasang ulang). Buat tautan dengan `hrefHalaman`. Yang tetap query: saringan yang bisa digabung (tanggal, pencarian, urutan, nomor halaman, `cycle_id`), isian awal `/lapangan/input` (form luring), dan parameter autentikasi.
 
 ## 2. Lapisan data di klien
 

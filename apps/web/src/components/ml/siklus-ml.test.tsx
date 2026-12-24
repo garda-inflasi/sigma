@@ -56,7 +56,7 @@ describe("PemilihSiklusMl", () => {
 
   it("memilih siklus lain menyimpan ?cycle_id= di URL; memilih terbaru menghapusnya", async () => {
     const { user } = renderHalaman(<PemilihSiklusMl />, {
-      url: "/prediksi?tab=model",
+      url: "/prediksi/model",
       router: routerUrl,
     });
     await user.click(
@@ -66,7 +66,7 @@ describe("PemilihSiklusMl", () => {
       await screen.findByRole("option", { name: /24 Nov 2026 11\.00 WIB/ }),
     );
     await waitFor(() =>
-      assert.equal(window.location.search, "?tab=model&cycle_id=C20261124T04Z"),
+      assert.equal(window.location.search, "?cycle_id=C20261124T04Z"),
     );
     const trigger = screen.getByRole("combobox", {
       name: "Pilih siklus training",
@@ -78,7 +78,7 @@ describe("PemilihSiklusMl", () => {
     await user.click(
       await screen.findByRole("option", { name: /24 Nov 2026 12\.00 WIB/ }),
     );
-    await waitFor(() => assert.equal(window.location.search, "?tab=model"));
+    await waitFor(() => assert.equal(window.location.pathname + window.location.search, "/prediksi/model"));
   });
 
   it("siklus BERJALAN dan GAGAL hanya metadata: tidak bisa dipilih", async () => {

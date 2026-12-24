@@ -7,7 +7,7 @@
 
 Menu akun di avatar dropdown topbar ([topbar.tsx](../../apps/web/src/components/layout/topbar.tsx)) mengarah ke tiga halaman auth terpisah di luar shell konsol: `/ganti-password`, `/mfa`, `/keamanan`. Belum ada halaman untuk melihat dan memperbarui profil sendiri (nama, telepon, lembaga, wilayah), dan belum ada endpoint `PATCH /v1/auth/me`.
 
-Tujuan: halaman **`/profil`** di `apps/web/src/app/(console)/profil/page.tsx` (di dalam `ConsoleShell`) dengan empat tab, ditautkan dari avatar dropdown dengan deep link `?tab=`. Seluruh lapisan dikerjakan: migrasi, API Go, BFF, dan UI.
+Tujuan: halaman **`/profil`** di `apps/web/src/app/(console)/profil/page.tsx` (di dalam `ConsoleShell`) dengan empat tab, ditautkan dari avatar dropdown dengan deep link `/profil/<tab>`. Seluruh lapisan dikerjakan: migrasi, API Go, BFF, dan UI.
 
 ## Yang sudah ada (dicek 8 Nov 2026, commit `bb264f5`)
 
@@ -43,7 +43,7 @@ Spesifikasi awal ditulis sebelum kode dicek. Pada butir berikut, task di bawah m
 ## Keputusan (ditetapkan 8 Nov 2026)
 
 - [x] **K1 — Pencabutan sesi saat ganti sandi:** perilaku sekarang dipertahankan, jadi sesi lain selalu dicabut. Checkbox diganti teks info "Perangkat lain akan dikeluarkan setelah kata sandi diganti." API tidak berubah.
-- [x] **K2 — Nasib `/keamanan`:** dialihkan ke `/profil?tab=keamanan`, karena rute ini bukan tujuan pengalihan wajib. `/ganti-password` dan `/mfa` tetap hidup (butir 15).
+- [x] **K2 — Nasib `/keamanan`:** dialihkan ke `/profil/keamanan`, karena rute ini bukan tujuan pengalihan wajib. `/ganti-password` dan `/mfa` tetap hidup (butir 15).
 - [x] **K3 — Format telepon:** E.164. Aturan yang sama dipakai di Go (usecase) dan web (`lib/profil/telepon.ts`):
   1. Trim; `""` berarti hapus (NULL).
   2. Buang spasi, `-`, `.`, `(`, `)`.
@@ -105,9 +105,9 @@ Spesifikasi awal ditulis sebelum kode dicek. Pada butir berikut, task di bawah m
    - [x] **Topbar** ([topbar.tsx](../../apps/web/src/components/layout/topbar.tsx)), urutan dropdown:
      1. Header profil (sudah ada).
      2. Profil Saya (`User`) → `/profil`.
-     3. Ganti Kata Sandi (`KeyRound`) → `/profil?tab=ganti-password`.
-     4. Verifikasi 2 Langkah (`ShieldCheck`) → `/profil?tab=mfa`.
-     5. Perangkat & Sesi Aktif (`MonitorSmartphone`) → `/profil?tab=keamanan`.
+     3. Ganti Kata Sandi (`KeyRound`) → `/profil/ganti-password`.
+     4. Verifikasi 2 Langkah (`ShieldCheck`) → `/profil/mfa`.
+     5. Perangkat & Sesi Aktif (`MonitorSmartphone`) → `/profil/keamanan`.
      6. Separator.
      7. Toggle Terang/Gelap (sudah ada).
      8. Separator.
@@ -118,7 +118,7 @@ Spesifikasi awal ditulis sebelum kode dicek. Pada butir berikut, task di bawah m
    - [x] Tes kontrak skema hijau dengan kolom `telepon`.
    - [x] Web unit: route BFF PATCH (CSRF ditolak 403, token baru dipasang bila nama berubah); `authApi.updateMe`; pembacaan `?tab=`.
    - [x] Web komponen: form edit (validasi, tombol nonaktif tanpa perubahan, batalkan perubahan); urutan dan `href` menu dropdown topbar.
-   - [x] E2E: ubah nama dari `/profil`, nama baru tampil di avatar topbar tanpa login ulang; tautan dropdown "Verifikasi 2 Langkah" membuka `/profil?tab=mfa`.
+   - [x] E2E: ubah nama dari `/profil`, nama baru tampil di avatar topbar tanpa login ulang; tautan dropdown "Verifikasi 2 Langkah" membuka `/profil/mfa`.
 6. **DoD**: checklist [00 §4](00-cara-kerja.md). Tambahkan `telepon` ke inventaris data pribadi UU PDP ([18 §D](18-platform-lintas-fitur.md)).
 
 ---
@@ -194,7 +194,7 @@ Selisih terhadap rencana di atas, beserta alasannya:
 
 ## Kriteria penerimaan
 
-1. **Navigasi topbar:** dropdown avatar menampilkan Profil Saya dan tiga sub-tab dengan urutan di 20-A; setiap tautan membuka tab yang benar (deep link `?tab=`).
+1. **Navigasi topbar:** dropdown avatar menampilkan Profil Saya dan tiga sub-tab dengan urutan di 20-A; setiap tautan membuka tab yang benar (deep link `/profil/<tab>`).
 2. **Edit profil:** nama dan telepon berhasil diubah; nilai baru tampil di avatar topbar tanpa login ulang, tersimpan di DB, dan tercatat di `/audit` sebagai `UPDATE_PROFIL`.
 3. **Ganti kata sandi:** meter kekuatan dan checklist bekerja real-time; sandi berhasil diubah; sesi lain dicabut sesuai K1.
 4. **MFA:** QR ter-render tajam (SVG); verifikasi TOTP 6 digit berhasil; 10 kode cadangan dapat disalin dan diunduh; nonaktifkan tidak tersedia bagi akun `mfa_wajib`.

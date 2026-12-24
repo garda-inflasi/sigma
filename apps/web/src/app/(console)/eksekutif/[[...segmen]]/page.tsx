@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { ExecutiveDashboard } from "@/components/eksekutif/executive-dashboard";
 import { HalamanPas, IsiPas } from "@/components/garda/halaman-pas";
 import { Shimmer } from "@/components/garda/shimmer";
+import { periksaSegmen } from "@/lib/rute/periksa-segmen";
 
 export const metadata = { title: "Dashboard eksekutif" };
 
@@ -18,7 +19,12 @@ function EksekutifSkeleton() {
   );
 }
 
-export default function EksekutifPage() {
+export default async function EksekutifPage({
+  params,
+}: {
+  params: Promise<{ segmen?: string[] }>;
+}) {
+  await periksaSegmen("/eksekutif", params);
   return (
     <Suspense fallback={<EksekutifSkeleton />}>
       <ExecutiveDashboard />

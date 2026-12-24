@@ -70,7 +70,7 @@ export function PengelolaToastKritis({ alerts, bolehAkui }: { alerts: EwsAlert[]
   handlerRef.current = (a) => {
     const siapTindak = dapatDitindaklanjutiEws(a, MODE_MOCK);
     return {
-      onView: () => router.push(siapTindak ? `/ews?id=${a.id}` : `/ews?severity=${encodeURIComponent(a.severity)}`),
+      onView: () => router.push(siapTindak ? `/ews/${a.id}` : `/ews/${a.severity.toLowerCase()}`),
       onAck:
         bolehAkui && siapTindak
           ? () => aksi.mutateAsync({ aksi: "akui", ids: [a.id], label: "Alert diakui" }).catch(() => undefined)

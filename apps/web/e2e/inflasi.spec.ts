@@ -12,7 +12,7 @@ test("inflasi per kota, tahun, dan prediksi tampil", async ({ page }, info) => {
   await page
     .getByRole("button", { name: "Lihat inflasi per kota sejak 2019" })
     .click();
-  await expect(page).toHaveURL(/tab=inflasi/);
+  await expect(page).toHaveURL(/\/inflasi$/);
 
   const kartu = page.getByRole("list", { name: "Inflasi terbaru per wilayah" });
   await expect(kartu.getByRole("listitem")).toHaveCount(6);

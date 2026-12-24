@@ -26,7 +26,6 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -63,7 +62,8 @@ import { SIKLUS_TAHAP, SIKLUS_URUTAN } from "@/lib/data/siklus";
 import type { KartuIntervensi } from "@/lib/data/types";
 import { siklusMeta, type Siklus } from "@/lib/design/tokens";
 import { formatTanggal } from "@/lib/format";
-import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { useSegmenHalaman, useTabHalaman } from "@/lib/hooks/use-tab-halaman";
+import { TAB_HALAMAN } from "@/lib/rute/halaman";
 import {
   useAjukanPersetujuan,
   useAksiKartu,
@@ -85,7 +85,7 @@ import { TambahIntervensiDialog } from "./tambah-intervensi-dialog";
 import { kartuSelesai, kartuTerlambat, labelTenggat } from "./tenggat";
 import type { ColumnDef } from "@tanstack/react-table";
 
-const TAB = ["papan", "tabel", "persetujuan"] as const;
+const TAB = TAB_HALAMAN["/intervensi"];
 type Saring = "terlambat" | "tinggi" | "eskalasi";
 
 const COCOK: Record<Saring, (k: KartuIntervensi) => boolean> = {
@@ -109,22 +109,9 @@ const SIKLUS_PILL: Record<Siklus, string> = {
 /** Kanban intervensi 3 siklus — warna adaptif per siklus, drag-drop sadar izin, aksi massal. */
 export function KanbanBoard() {
   const sesi = useSession();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const siklusUrl = params.get("siklus") as Siklus | null;
-  const siklus: Siklus =
-    siklusUrl && SIKLUS_URUTAN.includes(siklusUrl) ? siklusUrl : "tekanan";
-  const [view] = useTabHalaman(TAB, "papan");
-  // Tab dan siklus berbagi query string. History API dipakai karena router.replace yang masih tertunda
-  // dapat menimpa perubahan parameter lain bila keduanya diklik beruntun.
-  const ubahUrl = (ubah: (q: URLSearchParams) => void) => {
-    const q = new URLSearchParams(window.location.search);
-    ubah(q);
-    const s = q.toString();
-    window.history.replaceState(null, "", s ? `${pathname}?${s}` : pathname);
-  };
-  const setView = (t: (typeof TAB)[number]) =>
-    ubahUrl((q) => (t === "papan" ? q.delete("tab") : q.set("tab", t)));
+  const [segmen, ubahSegmen] = useSegmenHalaman();
+  const siklus = (segmen.siklus as Siklus | undefined) ?? "tekanan";
+  const [view, setView] = useTabHalaman(TAB, "papan");
   const [saring, setSaring] = useState<Saring>();
   const { data, isLoading } = useIntervensi();
   const tahapQ = useTahapIntervensi();
@@ -190,7 +177,7 @@ export function KanbanBoard() {
 
   function gantiSiklus(s: Siklus) {
     k.clearSelection();
-    ubahUrl((q) => q.set("siklus", s));
+    ubahSegmen({ siklus: s });
   }
 
   function gantiSaring(s: Saring) {

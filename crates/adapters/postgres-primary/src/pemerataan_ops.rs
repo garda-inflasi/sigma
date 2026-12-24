@@ -381,17 +381,13 @@ pub async fn muat_input_pemerataan(
         ));
     }
 
-    // Observed consumer prices: mean of the last 7 days against the 7 days ending 30 days earlier. Official
-    // (PIHPS/BI) prices first, validated field prices otherwise.
+    // Observed consumer prices. Official ones come from the change over 30 days the other pages show too; validated
+    // field prices fill the rest with the mean of the last 7 days against the 7 days ending 30 days earlier.
+    let resmi = crate::PgMlTerbitOps::new(pool.clone()).perubahan_harga(acuan).await?;
     let harga_rows = sqlx::query(
         "WITH harga AS (
-             SELECT 'EKSTERNAL' AS asal, komoditas_kode, kabupaten_kode, tanggal, harga::float8 AS harga
-               FROM harga_eksternal
-              WHERE tipe = 'KONSUMEN' AND tanggal BETWEEN $1::date - 60 AND $1::date
-                AND kabupaten_kode LIKE $2 || '%'
-             UNION ALL
-             SELECT 'LAPANGAN', e.komoditas_kode, p.kabupaten_kode,
-                    (e.dicatat_pada AT TIME ZONE 'Asia/Jakarta')::date, e.harga::float8
+             SELECT e.komoditas_kode, p.kabupaten_kode,
+                    (e.dicatat_pada AT TIME ZONE 'Asia/Jakarta')::date AS tanggal, e.harga::float8 AS harga
                FROM entri_harga e
                JOIN pasar p ON p.kode = e.pasar_id
               WHERE e.status IN ('DIVALIDASI', 'DIPUBLIKASI') AND e.tipe = 'KONSUMEN'
@@ -399,16 +395,16 @@ pub async fn muat_input_pemerataan(
                 AND e.dicatat_pada < (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')
                 AND p.kabupaten_kode LIKE $2 || '%'
          ), akhir AS (
-             SELECT asal, komoditas_kode, kabupaten_kode, MAX(tanggal) AS t FROM harga GROUP BY 1, 2, 3
+             SELECT komoditas_kode, kabupaten_kode, MAX(tanggal) AS t FROM harga GROUP BY 1, 2
          )
-         SELECT asal, komoditas_kode, kabupaten_kode, a.t,
+         SELECT komoditas_kode, kabupaten_kode, a.t,
                 AVG(h.harga) FILTER (WHERE h.tanggal > a.t - 7) AS kini,
                 AVG(h.harga) FILTER (WHERE h.tanggal <= a.t - 30 AND h.tanggal > a.t - 37) AS lalu
            FROM harga h
-           JOIN akhir a USING (asal, komoditas_kode, kabupaten_kode)
+           JOIN akhir a USING (komoditas_kode, kabupaten_kode)
           WHERE a.t >= $1::date - 14
-          GROUP BY 1, 2, 3, 4
-          ORDER BY 3, 2, 1
+          GROUP BY 1, 2, 3
+          ORDER BY 2, 1
           LIMIT 3000",
     )
     .bind(acuan)
@@ -416,7 +412,19 @@ pub async fn muat_input_pemerataan(
     .fetch_all(pool)
     .await
     .map_err(|e| map_db("pemerataan_harga", e))?;
-    let mut aktual: HashMap<(String, String), (bool, PerubahanHarga)> = HashMap::new();
+    let mut aktual: HashMap<(String, String), PerubahanHarga> = resmi
+        .into_iter()
+        .filter(|p| p.jendela_hari == 30 && p.kabupaten_kode.starts_with(PROVINSI))
+        .map(|p| {
+            let x = PerubahanHarga {
+                kabupaten_kode: p.kabupaten_kode,
+                komoditas_kode: p.komoditas_kode,
+                perubahan_pct: p.perubahan_pct,
+                tanggal: p.tanggal,
+            };
+            ((x.kabupaten_kode.clone(), x.komoditas_kode.clone()), x)
+        })
+        .collect();
     for r in &harga_rows {
         let (kini, lalu): (Option<f64>, Option<f64>) = (r.get("kini"), r.get("lalu"));
         let (Some(kini), Some(lalu)) = (kini, lalu) else {
@@ -425,7 +433,6 @@ pub async fn muat_input_pemerataan(
         if kini <= 0.0 || lalu <= 0.0 {
             continue;
         }
-        let resmi = r.get::<String, _>("asal") == "EKSTERNAL";
         let x = PerubahanHarga {
             kabupaten_kode: r.get("kabupaten_kode"),
             komoditas_kode: r.get("komoditas_kode"),
@@ -433,14 +440,9 @@ pub async fn muat_input_pemerataan(
             tanggal: r.get("t"),
         };
         let kunci = (x.kabupaten_kode.clone(), x.komoditas_kode.clone());
-        match aktual.get(&kunci) {
-            Some((true, _)) if !resmi => {}
-            _ => {
-                aktual.insert(kunci, (resmi, x));
-            }
-        }
+        aktual.entry(kunci).or_insert(x);
     }
-    let mut harga_aktual: Vec<PerubahanHarga> = aktual.into_values().map(|(_, x)| x).collect();
+    let mut harga_aktual: Vec<PerubahanHarga> = aktual.into_values().collect();
     harga_aktual
         .sort_by(|a, b| (&a.kabupaten_kode, &a.komoditas_kode).cmp(&(&b.kabupaten_kode, &b.komoditas_kode)));
 

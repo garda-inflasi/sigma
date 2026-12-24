@@ -1,5 +1,6 @@
 "use client";
 
+import { hrefHalaman } from "@/lib/rute/halaman";
 import { FileUp } from "lucide-react";
 import Link from "next/link";
 import type { JenisImpor } from "@/lib/api/impor-data";
@@ -8,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /** Alamat halaman impor data resmi, langsung ke tab jenisnya. */
 export const hrefImpor = (jenis: JenisImpor) =>
-  jenis === "inflasi" ? "/data/impor" : `/data/impor?tab=${jenis}`;
+  hrefHalaman("/data/impor", { tab: jenis });
 
 /**
  * Tautan "Impor data resmi" untuk keadaan kosong yang menunggu angka resmi. Hanya tampil bagi pemegang izin

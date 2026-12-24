@@ -975,6 +975,7 @@ mod tests {
             komoditas_nama: kode.into(),
             jendela_hari: 30,
             sejak: NaiveDate::from_ymd_opt(2026, 11, 23).unwrap(),
+            tanggal: NaiveDate::from_ymd_opt(2026, 11, 23).unwrap(),
             perubahan_pct,
         };
         let isi = [p("1171", "BRS-MED", 0.0), p("1171", "CBM-KRT", -10.0), p("1171", "BWM", 20.0)];
@@ -1012,6 +1013,7 @@ mod tests {
             komoditas_nama: kode.into(),
             jendela_hari,
             sejak: NaiveDate::from_ymd_opt(2026, 11, 22).unwrap(),
+            tanggal: NaiveDate::from_ymd_opt(2026, 11, 22).unwrap(),
             perubahan_pct,
         };
         let isi = [

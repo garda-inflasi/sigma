@@ -1,5 +1,5 @@
 /**
- * Tes kerangka /profil: pemilihan tab dari ?tab=, penggantian tab, dan pola tablist. Isi tab keamanan
+ * Tes kerangka /profil: pemilihan tab dari path, penggantian tab, dan pola tablist. Isi tab keamanan
  * (ganti sandi, MFA, sesi) dikerjakan dan diuji terpisah; di sini hanya kerangkanya, ditambah isi Edit Profil.
  */
 import assert from "node:assert/strict";
@@ -77,7 +77,7 @@ describe("ProfilPage: kerangka", () => {
   });
 
   it("tabpanel dilabeli tab yang terpilih dan tab menunjuk panelnya (aria-controls)", () => {
-    render("/profil?tab=mfa");
+    render("/profil/mfa");
 
     const panel = screen.getByRole("tabpanel");
     assert.equal(
@@ -106,32 +106,32 @@ describe("ProfilPage: tata letak", () => {
   });
 });
 
-describe("ProfilPage: tab dari ?tab=", () => {
-  it("tanpa ?tab= tab Edit Profil terpilih dan isinya form data pribadi", async () => {
+describe("ProfilPage: tab dari path", () => {
+  it("path dasar: tab Edit Profil terpilih dan isinya form data pribadi", async () => {
     render("/profil");
 
     assert.deepEqual(terpilih(), ["Edit Profil"]);
     assert.ok(await screen.findByLabelText("Nama lengkap"));
   });
 
-  it("setiap nilai ?tab= yang dikenal memilih tab yang sama", () => {
+  it("setiap segmen tab yang dikenal memilih tab yang sama", () => {
     for (const [id, nama] of Object.entries(NAMA_TAB)) {
-      const { unmount } = render(`/profil?tab=${id}`);
+      const { unmount } = render(`/profil/${id}`);
       assert.deepEqual(terpilih(), [nama], id);
       unmount();
     }
   });
 
   it("nilai kosong, tidak dikenal, atau beda huruf jatuh ke Edit Profil", () => {
-    for (const nilai of ["", "sesi", "MFA", "keamanan/", "%20mfa", "profil"]) {
-      const { unmount } = render(`/profil?tab=${nilai}`);
+    for (const nilai of ["", "sesi", "MFA", "keamanan/x", "%20mfa", "profil"]) {
+      const { unmount } = render(`/profil/${nilai}`);
       assert.deepEqual(terpilih(), ["Edit Profil"], nilai);
       unmount();
     }
   });
 
   it("hanya tab terpilih yang masuk urutan fokus (roving tabindex)", () => {
-    render("/profil?tab=mfa");
+    render("/profil/mfa");
 
     for (const [id, nama] of Object.entries(NAMA_TAB)) {
       assert.equal(tab(nama).tabIndex, id === "mfa" ? 0 : -1, nama);
@@ -142,7 +142,7 @@ describe("ProfilPage: tab dari ?tab=", () => {
     render("/profil");
     assert.deepEqual(terpilih(), ["Edit Profil"]);
 
-    window.history.pushState(null, "", "/profil?tab=keamanan");
+    window.history.pushState(null, "", "/profil/keamanan");
 
     await waitFor(() =>
       assert.deepEqual(terpilih(), ["Perangkat & Sesi Aktif"]),
@@ -158,12 +158,12 @@ describe("ProfilPage: mengganti tab", () => {
     await user.click(tab("Verifikasi 2 Langkah"));
     assert.equal(
       window.location.pathname + window.location.search,
-      "/profil?tab=mfa",
+      "/profil/mfa",
     );
     await waitFor(() => assert.deepEqual(terpilih(), ["Verifikasi 2 Langkah"]));
 
     await user.click(tab("Perangkat & Sesi Aktif"));
-    assert.equal(window.location.search, "?tab=keamanan");
+    assert.equal(window.location.pathname, "/profil/keamanan");
     await waitFor(() =>
       assert.deepEqual(terpilih(), ["Perangkat & Sesi Aktif"]),
     );
@@ -175,8 +175,8 @@ describe("ProfilPage: mengganti tab", () => {
     );
   });
 
-  it("kembali ke Edit Profil menghapus ?tab= dari URL, dan isi tab berganti", async () => {
-    const { user } = render("/profil?tab=mfa");
+  it("kembali ke Edit Profil kembali ke path dasar, dan isi tab berganti", async () => {
+    const { user } = render("/profil/mfa");
 
     await user.click(tab("Edit Profil"));
 
@@ -187,12 +187,12 @@ describe("ProfilPage: mengganti tab", () => {
   });
 
   it("klik tab yang sedang terpilih tidak mengubah URL", async () => {
-    const { user } = render("/profil?tab=mfa");
+    const { user } = render("/profil/mfa");
     const riwayat = window.history.length;
 
     await user.click(tab("Verifikasi 2 Langkah"));
 
-    assert.equal(window.location.search, "?tab=mfa");
+    assert.equal(window.location.pathname, "/profil/mfa");
     assert.equal(window.history.length, riwayat);
   });
 });
@@ -205,7 +205,7 @@ describe("ProfilPage: papan ketik", () => {
     await user.keyboard("{ArrowDown}");
     await waitFor(() => assert.deepEqual(terpilih(), ["Ganti Kata Sandi"]));
     assert.equal(document.activeElement, tab("Ganti Kata Sandi"));
-    assert.equal(window.location.search, "?tab=ganti-password");
+    assert.equal(window.location.pathname, "/profil/ganti-password");
 
     await user.keyboard("{ArrowRight}");
     await waitFor(() => assert.deepEqual(terpilih(), ["Verifikasi 2 Langkah"]));
@@ -224,11 +224,11 @@ describe("ProfilPage: papan ketik", () => {
     // Dan dari yang terakhir kembali ke yang pertama.
     await user.keyboard("{ArrowDown}");
     await waitFor(() => assert.deepEqual(terpilih(), ["Edit Profil"]));
-    assert.equal(window.location.search, "");
+    assert.equal(window.location.pathname, "/profil");
   });
 
   it("Home ke tab pertama dan End ke tab terakhir", async () => {
-    const { user } = render("/profil?tab=mfa");
+    const { user } = render("/profil/mfa");
     tab("Verifikasi 2 Langkah").focus();
 
     await user.keyboard("{End}");
@@ -241,12 +241,12 @@ describe("ProfilPage: papan ketik", () => {
   });
 
   it("tombol lain tidak mengganti tab", async () => {
-    const { user } = render("/profil?tab=mfa");
+    const { user } = render("/profil/mfa");
     tab("Verifikasi 2 Langkah").focus();
 
     await user.keyboard("a{Enter}{Escape}");
 
     assert.deepEqual(terpilih(), ["Verifikasi 2 Langkah"]);
-    assert.equal(window.location.search, "?tab=mfa");
+    assert.equal(window.location.pathname, "/profil/mfa");
   });
 });

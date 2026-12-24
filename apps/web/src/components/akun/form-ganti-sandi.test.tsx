@@ -219,7 +219,7 @@ describe("FormGantiSandi: mode tab (tetap di tempat)", () => {
     api = pasangFetchPalsu({ [`POST ${RUTE}`]: { success: true } });
     const { user, router, qc } = renderHalaman(
       <FormGantiSandi mode={MODE_TAB} />,
-      { url: "/profil?tab=ganti-password" },
+      { url: "/profil/ganti-password" },
     );
     qc.setQueryData(qk.profil.saya(), { id: "admin-1" });
     qc.setQueryData(qk.sesi.aktif(), []);
@@ -248,7 +248,7 @@ describe("FormGantiSandi: mode tab (tetap di tempat)", () => {
     assert.equal(router.refresh, 0);
     assert.equal(
       window.location.pathname + window.location.search,
-      "/profil?tab=ganti-password",
+      "/profil/ganti-password",
     );
     assert.equal(
       qc.getQueryState(qk.profil.saya())?.isInvalidated,

@@ -123,7 +123,7 @@ describe("Formulir peristiwa", () => {
       [`GET ${PATH}/p-9`]: amplop(jadi),
       [`GET ${PATH}/p-9/riwayat`]: amplop([]),
     });
-    const { user } = render("?tab=daftar");
+    const { user } = render("/daftar");
     await user.click(
       await screen.findByRole("button", { name: "Tambah peristiwa" }),
     );
@@ -150,7 +150,7 @@ describe("Formulir peristiwa", () => {
       [`GET ${PATH}/p-1/riwayat`]: amplop([]),
       [`PATCH ${PATH}/p-1`]: galatApi(409, "basi", "KALENDER_VERSI_BASI"),
     });
-    const { user } = render("?id=p-1");
+    const { user } = render("/p-1");
     await user.click(await screen.findByRole("button", { name: "Buat revisi" }));
     const dialog = within(
       await screen.findByRole("dialog", { name: /Buat revisi/ }),
@@ -181,7 +181,7 @@ describe("Persetujuan", () => {
       [`GET ${PATH}/p-2`]: amplop(detail),
       [`POST ${PATH}/p-2/setujui`]: amplop({ ...usulan, status: "DISETUJUI" }),
     });
-    const { user } = render("?tab=persetujuan", "STRATEGIS_BPS", "u-2");
+    const { user } = render("/persetujuan", "STRATEGIS_BPS", "u-2");
     const tabel = await screen.findByRole("table", {
       name: "Perbandingan sebelum dan sesudah",
     });
@@ -196,7 +196,7 @@ describe("Persetujuan", () => {
 
   it("pengaju sendiri: tombol nonaktif dengan penjelasan", async () => {
     pasang([usulan], { [`GET ${PATH}/p-2`]: amplop(detail) });
-    render("?tab=persetujuan", "ADMIN_SISTEM", "u-1");
+    render("/persetujuan", "ADMIN_SISTEM", "u-1");
     assert.ok(await screen.findByText(/Anda yang mengajukan usulan ini/));
     for (const name of ["Setujui", "Tolak"])
       assert.ok(
@@ -207,7 +207,7 @@ describe("Persetujuan", () => {
 
   it("perbandingan gagal dimuat: belum boleh menyetujui", async () => {
     pasang([usulan], { [`GET ${PATH}/p-2`]: galatApi(500, "rusak") });
-    render("?tab=persetujuan", "STRATEGIS_BPS", "u-2");
+    render("/persetujuan", "STRATEGIS_BPS", "u-2");
     assert.ok(await screen.findByText(/Perbandingan gagal dimuat/));
     assert.ok(
       screen.getByRole("button", { name: "Setujui" }).hasAttribute("disabled"),
@@ -251,7 +251,7 @@ describe("Bencana, dasar hukum, dan dampak", () => {
       [`GET ${PATH}/bencana`]: amplop([b]),
       [`POST ${PATH}/fase/f-1/perpanjang`]: amplop(b.fase[0]),
     });
-    const { user } = render("?tab=bencana");
+    const { user } = render("/bencana");
     await user.click(await screen.findByText("Simeulue", { selector: "summary *" }));
     await user.click(screen.getByRole("button", { name: "Perpanjang" }));
     const dialog = within(await screen.findByRole("dialog"));
@@ -292,7 +292,7 @@ describe("Bencana, dasar hukum, dan dampak", () => {
         },
       ]),
     });
-    const { user } = render("?tab=regulasi");
+    const { user } = render("/regulasi");
     await user.click(
       await screen.findByRole("button", { name: "Qanun UJI-1 Tahun 2020" }),
     );
@@ -319,7 +319,7 @@ describe("Bencana, dasar hukum, dan dampak", () => {
       ],
     };
     pasang([], { [`GET ${PATH}/dampak`]: amplop(d) });
-    render("?tab=dampak");
+    render("/dampak");
     assert.ok(await screen.findByText("Data belum cukup"));
     assert.ok(screen.getByText(/Baru 2 kejadian/));
     assert.ok(screen.getByText("4,2%"));
@@ -348,7 +348,7 @@ describe("Bencana, dasar hukum, dan dampak", () => {
         ],
       } satisfies Dampak),
     });
-    render("?tab=dampak");
+    render("/dampak");
     const grafik = await screen.findByRole("figure");
     assert.match(grafik.textContent ?? "", /3 kejadian/);
     assert.match(grafik.textContent ?? "", /Hari H.*\+2,5%/);
@@ -376,7 +376,7 @@ describe("Impor", () => {
           ditambah: valid ? 1 : 0,
         }),
     });
-    const { user } = render("?tab=daftar");
+    const { user } = render("/daftar");
     await user.click(await screen.findByRole("button", { name: "Impor" }));
     const dialog = within(await screen.findByRole("dialog"));
     const berkas = new File(

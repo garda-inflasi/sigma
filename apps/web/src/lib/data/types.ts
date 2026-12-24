@@ -141,6 +141,12 @@ export interface SelHeatmap {
   harga: number;
   /** LAPANGAN = entri tervalidasi; EKSTERNAL = hasil ingestion bagi sel yang belum punya data lapangan. */
   sumber: "LAPANGAN" | "EKSTERNAL";
+  /** Penerbit harga EKSTERNAL; perubahan selalu dihitung di dalam satu penerbit. */
+  sumberResmi?: string | null;
+  /** Tanggal harga, YYYY-MM-DD. */
+  tanggal?: string;
+  /** Perubahan 30 hari: angka yang sama dengan Ringkasan Dewan Pengarah dan peta wilayah. */
+  perubahan30Hari?: number | null;
 }
 
 export type Prioritas = "TINGGI" | "SEDANG" | "RENDAH";

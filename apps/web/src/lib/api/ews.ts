@@ -227,7 +227,7 @@ export function toUbahAturanBody(i: UbahAturanInput) {
 }
 
 /**
- * Apakah rujukan dari tautan (`/ews?id=…`) menunjuk alert ini? Tautan baru memakai ID desimal; tautan lama
+ * Apakah rujukan dari tautan (`/ews/<id>`) menunjuk alert ini? Tautan baru memakai ID desimal; tautan lama
  * dari email atau push yang sudah terkirim memakai kode (EWS-0901), yang tetap berlaku sebagai alias.
  */
 export function cocokRujukanAlert(a: Pick<EwsAlert, "id" | "kode">, rujukan: string | null | undefined): boolean {

@@ -17,6 +17,7 @@ import {
   REFRESH_COOKIE,
   RESUME_COOKIE,
 } from "@/lib/bff/cookie-policy";
+import { alihkanUrlLama } from "@/lib/rute/halaman";
 import { decideEdge, type EdgeDecision } from "@/lib/rbac/edge-guard";
 
 function respond(request: NextRequest, decision: EdgeDecision): NextResponse {
@@ -67,6 +68,16 @@ function withSecurityHeaders(
 }
 
 export function middleware(request: NextRequest) {
+  // URL lama ber-query (`/crawler?tab=siklus`) dialihkan sebelum pemeriksaan sesi, supaya `lanjut` sudah memuat path baru.
+  const baru = alihkanUrlLama(
+    request.nextUrl.pathname,
+    request.nextUrl.search,
+  );
+  if (baru)
+    return withSecurityHeaders(
+      NextResponse.redirect(new URL(baru, request.url)),
+      request.nextUrl.pathname,
+    );
   const decision = decideEdge({
     pathname: request.nextUrl.pathname,
     search: request.nextUrl.search,

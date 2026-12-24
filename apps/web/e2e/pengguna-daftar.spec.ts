@@ -714,7 +714,7 @@ test("riwayat peran: dua perubahan peran tampil di dialog dengan pelaku, dan tau
   const tautan = dialog.getByRole("link", { name: "Lihat di audit trail" });
   await expect(tautan).toHaveAttribute(
     "href",
-    `/audit?entitas=pengguna&entitas_id=${uPeran.id}`,
+    `/audit/pengguna/${uPeran.id}`,
   );
   const permintaanAudit = page.waitForRequest((r) => {
     const u = new URL(r.url());
@@ -724,7 +724,7 @@ test("riwayat peran: dua perubahan peran tampil di dialog dengan pelaku, dan tau
     );
   });
   await tautan.click();
-  await expect(page).toHaveURL(/\/audit\?/);
+  await expect(page).toHaveURL(`/audit/pengguna/${uPeran.id}`);
   expect(
     new URL((await permintaanAudit).url()).searchParams.get("entitas"),
   ).toBe("pengguna");

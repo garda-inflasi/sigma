@@ -14,7 +14,7 @@ import { TabGantiSandi } from "./tab-ganti-sandi";
 configure({ asyncUtilTimeout: 3000 });
 
 const RUTE = "/api/auth/change-password";
-const URL_TAB = "/profil?tab=ganti-password";
+const URL_TAB = "/profil/ganti-password";
 
 let api: FetchPalsu;
 afterEach(async () => {
@@ -58,7 +58,7 @@ describe("TabGantiSandi", () => {
     assert.ok(kartu.className.includes("rounded-xl"));
   });
 
-  it("sukses: tetap di /profil?tab=ganti-password, toast, form direset, tanpa router.replace/refresh", async () => {
+  it("sukses: tetap di /profil/ganti-password, toast, form direset, tanpa router.replace/refresh", async () => {
     api = pasangFetchPalsu({ [`POST ${RUTE}`]: { success: true } });
     const { user, router, qc } = renderHalaman(<TabGantiSandi />, {
       url: URL_TAB,
@@ -93,8 +93,7 @@ describe("TabGantiSandi", () => {
     assert.deepEqual(router.replace, []);
     assert.deepEqual(router.push, []);
     assert.equal(router.refresh, 0);
-    assert.equal(window.location.pathname, "/profil");
-    assert.equal(window.location.search, "?tab=ganti-password");
+    assert.equal(window.location.pathname, URL_TAB);
     assert.equal(qc.getQueryState(qk.profil.saya())?.isInvalidated, true);
     assert.equal(qc.getQueryState(qk.sesi.aktif())?.isInvalidated, true);
   });

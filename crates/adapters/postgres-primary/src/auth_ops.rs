@@ -13,14 +13,13 @@ pub const MAX_LOGIN_FAILURES: i32 = 5;
 pub const LOCKOUT_SECS: i64 = 15 * 60;
 
 #[derive(Debug, Clone)]
-pub struct RefreshRotationResult {
-    pub user_id: Uuid,
-    pub family_id: Uuid,
+pub struct PgAuthOps {
+    pub(crate) pool: PgPool,
 }
 
-#[derive(Debug, Clone)]
-pub struct PgAuthOps {
-    pool: PgPool,
+/// `kunci_login` key counting wrong MFA codes of an account, separate from the e-mail key of wrong passwords.
+pub fn mfa_attempts_key(user_id: Uuid) -> String {
+    security::sha256_hex(format!("mfa:{user_id}").as_bytes())
 }
 
 impl PgAuthOps {
@@ -156,136 +155,6 @@ impl PgAuthOps {
         Ok(family_id)
     }
 
-    /// Atomic refresh token rotation with **reuse detection**: if a previously rotated token is
-    /// presented again, the ENTIRE `family_id` is revoked immediately and `Unauthorized` returned.
-    pub async fn rotate_refresh_token(
-        &self,
-        old_hash: &str,
-        new_hash: &str,
-        ttl_hours: i64,
-    ) -> Result<RefreshRotationResult, KernelError> {
-        let now = Utc::now();
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| KernelError::Internal(format!("begin tx refresh: {e}")))?;
-
-        let row = sqlx::query(
-            "SELECT id, user_id, family_id, expires_at, revoked_at, rotated_at
-               FROM refresh_tokens
-              WHERE token_hash = $1
-              FOR UPDATE",
-        )
-        .bind(old_hash)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| KernelError::Internal(format!("cari refresh token: {e}")))?;
-
-        let Some(r) = row else {
-            return Err(KernelError::Unauthorized("refresh token tidak dikenal".into()));
-        };
-
-        let id: i64 = r.get("id");
-        let user_id: Uuid = r.get("user_id");
-        let family_id: Uuid = r.get("family_id");
-        let expires_at: DateTime<Utc> = r.get("expires_at");
-        let revoked_at: Option<DateTime<Utc>> = r.get("revoked_at");
-        let rotated_at: Option<DateTime<Utc>> = r.get("rotated_at");
-
-        if rotated_at.is_some() {
-            // Reuse attack detected -> revoke entire session family immediately!
-            sqlx::query("UPDATE refresh_tokens SET revoked_at = $1 WHERE family_id = $2 AND revoked_at IS NULL")
-                .bind(now)
-                .bind(family_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| KernelError::Internal(format!("revoke reuse family: {e}")))?;
-            tx.commit()
-                .await
-                .map_err(|e| KernelError::Internal(format!("commit reuse revoke: {e}")))?;
-            return Err(KernelError::Unauthorized(
-                "reuse refresh token terdeteksi; seluruh sesi dicabut".into(),
-            ));
-        }
-        if revoked_at.is_some() || expires_at <= now {
-            return Err(KernelError::Unauthorized(
-                "refresh token telah dicabut atau kedaluwarsa".into(),
-            ));
-        }
-
-        sqlx::query("UPDATE refresh_tokens SET rotated_at = $1, last_used_at = $1 WHERE id = $2")
-            .bind(now)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| KernelError::Internal(format!("tandai rotated: {e}")))?;
-
-        sqlx::query(
-            "INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, created_at, session_started_at)
-             VALUES ($1, $2, $3, $4, $5, $5)",
-        )
-        .bind(user_id)
-        .bind(new_hash)
-        .bind(family_id)
-        .bind(now + Duration::hours(ttl_hours))
-        .bind(now)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| KernelError::Internal(format!("simpan refresh baru: {e}")))?;
-
-        tx.commit()
-            .await
-            .map_err(|e| KernelError::Internal(format!("commit refresh: {e}")))?;
-        Ok(RefreshRotationResult { user_id, family_id })
-    }
-
-    pub async fn revoke_family(&self, family_id: Uuid, owner_id: Option<Uuid>) -> Result<u64, KernelError> {
-        let now = Utc::now();
-        let res = match owner_id {
-            Some(uid) => {
-                sqlx::query(
-                    "UPDATE refresh_tokens SET revoked_at = $1 WHERE family_id = $2 AND user_id = $3 AND revoked_at IS NULL",
-                )
-                .bind(now)
-                .bind(family_id)
-                .bind(uid)
-                .execute(&self.pool)
-                .await
-            }
-            None => {
-                sqlx::query(
-                    "UPDATE refresh_tokens SET revoked_at = $1 WHERE family_id = $2 AND revoked_at IS NULL",
-                )
-                .bind(now)
-                .bind(family_id)
-                .execute(&self.pool)
-                .await
-            }
-        }
-        .map_err(|e| KernelError::Internal(format!("revoke family: {e}")))?;
-        Ok(res.rows_affected())
-    }
-
-    pub async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>) -> Result<Vec<Uuid>, KernelError> {
-        let now = Utc::now();
-        let rows: Vec<Uuid> = sqlx::query_scalar(
-            "UPDATE refresh_tokens
-                SET revoked_at = $1
-              WHERE user_id = $2
-                AND revoked_at IS NULL
-                AND ($3::uuid IS NULL OR family_id <> $3)
-              RETURNING family_id",
-        )
-        .bind(now)
-        .bind(user_id)
-        .bind(except_family)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("revoke all user sessions: {e}")))?;
-        Ok(rows)
-    }
-
     // ── Password Reset & Account Activation (`01-auth.md`) ──────────────────
 
     /// Create a 60-minute password reset token row (storing SHA-256 `token_hash` only).
@@ -354,7 +223,7 @@ impl PgAuthOps {
         .map_err(|e| KernelError::Internal(format!("cari reset token: {e}")))?;
 
         let Some(r) = row else {
-            return Err(KernelError::Unauthorized("token reset tidak valid".into()));
+            return Err(KernelError::Unauthorized("Tautan atur ulang tidak valid atau sudah dipakai. Minta tautan baru.".into()));
         };
         let tok_id: i64 = r.get("id");
         let user_id: Uuid = r.get("user_id");
@@ -362,7 +231,7 @@ impl PgAuthOps {
         let used_at: Option<DateTime<Utc>> = r.get("used_at");
         if used_at.is_some() || expires_at <= now {
             return Err(KernelError::Unauthorized(
-                "token reset sudah digunakan atau kedaluwarsa".into(),
+                "Tautan atur ulang tidak valid atau sudah dipakai. Minta tautan baru.".into(),
             ));
         }
 
@@ -462,7 +331,7 @@ impl PgAuthOps {
         let revoked_at: Option<DateTime<Utc>> = r.get("dicabut_pada");
         if used_at.is_some() || revoked_at.is_some() || expires_at <= now {
             return Err(KernelError::Unauthorized(
-                "undangan sudah digunakan, dicabut, atau kedaluwarsa".into(),
+                "Tautan undangan tidak valid atau sudah dipakai. Minta administrator mengirim undangan baru.".into(),
             ));
         }
 

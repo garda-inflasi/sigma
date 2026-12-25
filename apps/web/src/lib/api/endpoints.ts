@@ -1,5 +1,5 @@
 import { EVALUASI_KOSONG, STATUS_EVALUASI_KOSONG, type EvaluasiModel, type StatusEvaluasi } from "./evaluasi-model";
-import { ApiError, apiFetch, apiFetchEnvelope, mockDelay, MODE_MOCK } from "./client";
+import { adminFetch, ApiError, apiFetch, apiFetchEnvelope, mockDelay, MODE_MOCK } from "./client";
 import { getLingkunganData } from "@/lib/stores/ui-store";
 import {
   ringkasanEksekutifKosong,
@@ -587,7 +587,7 @@ export const api = {
     page: (filter: AuditFilter, cursor?: string): Promise<AuditPage> =>
       MODE_MOCK
         ? mockDelay(() => queryMockAudit(m.mockAudit(), filter, cursor))
-        : apiFetch<AuditPageResponse>(`/v1/audit${toAuditQuery(filter, cursor)}`).then(toAuditPage),
+        : adminFetch<AuditPageResponse>(`/v1/audit${toAuditQuery(filter, cursor)}`).then(toAuditPage),
     /** Satu entri lengkap dengan diff sebelum/sesudah. */
     detail: (id: string): Promise<AuditDetail> =>
       MODE_MOCK
@@ -596,12 +596,12 @@ export const api = {
             if (!row) throw new Error("Entri audit tidak ditemukan");
             return toMockAuditDetail(row);
           })
-        : apiFetch<AuditDetailResponse>(`/v1/audit/${encodeURIComponent(id)}`).then(toAuditDetail),
+        : adminFetch<AuditDetailResponse>(`/v1/audit/${encodeURIComponent(id)}`).then(toAuditDetail),
     /** Status rantai hash audit: verifikasi terakhir, partisi bulanan aktif, dan arsip. */
     integritas: (): Promise<AuditIntegritas> =>
       MODE_MOCK
         ? mockDelay(() => mockAuditIntegritas())
-        : apiFetch<AuditIntegritasResponse>("/v1/audit/integritas").then(toAuditIntegritas),
+        : adminFetch<AuditIntegritasResponse>("/v1/audit/integritas").then(toAuditIntegritas),
     /** Mengunduh CSV sesuai filter (dibuat server; mode mock membuatnya di klien). */
     ekspor: (filter: AuditFilter): Promise<HasilEkspor> =>
       MODE_MOCK

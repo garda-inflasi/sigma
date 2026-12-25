@@ -16,6 +16,7 @@ use kernel::{
     validate_code, validate_email, validate_enum, validate_name, validate_org,
     validate_phone_e164, validate_wilayah_kode,
 };
+use postgres_primary::sesi_ops::Asal;
 use rand::RngCore;
 use security::password::hash_password;
 use security::sha256_hex;
@@ -404,6 +405,7 @@ async fn unlock_user(
 async fn revoke_user_sessions(
     State(cfg): State<AdminAccessConfig>,
     deps: Option<Extension<AdminLiveDeps>>,
+    principal: Option<Extension<Principal>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
@@ -414,7 +416,10 @@ async fn revoke_user_sessions(
     let Some(auth_ops) = live.auth_ops else {
         return ApiError::new(ProblemCode::ServiceUnavailable, "adapter IAM belum di-wire").into_response();
     };
-    match auth_ops.revoke_all_for_user(id, None).await {
+    let Some(actor) = principal.and_then(|Extension(p)| Uuid::parse_str(&p.user_id).ok()) else {
+        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    };
+    match auth_ops.revoke_sessions_audited(id, None, (actor, "FORCE_LOGOUT"), &Asal::default()).await {
         Ok(fids) => {
             if let Some(ref r) = live.redis {
                 for fid in &fids {

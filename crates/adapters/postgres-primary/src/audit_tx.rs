@@ -100,9 +100,10 @@ pub async fn record_audit_tx(
 ) -> Result<i64, KernelError> {
     let mut resolved_nama = event.aktor_nama.clone();
     let mut resolved_email = event.aktor_email.clone();
+    let mut resolved_peran = event.aktor_peran.clone();
     if let Some(uid) = event.aktor_id
-        && (resolved_nama.is_none() || resolved_email.is_none())
-        && let Some(row) = sqlx::query("SELECT nama, email FROM pengguna WHERE id = $1 LIMIT 1")
+        && (resolved_nama.is_none() || resolved_email.is_none() || resolved_peran.is_none())
+        && let Some(row) = sqlx::query("SELECT nama, email, peran::text AS peran FROM pengguna WHERE id = $1 LIMIT 1")
             .bind(uid)
             .fetch_optional(&mut **tx)
             .await
@@ -117,6 +118,9 @@ pub async fn record_audit_tx(
         if resolved_email.is_none() {
             resolved_email = row.get::<Option<String>, _>("email");
         }
+        if resolved_peran.is_none() {
+            resolved_peran = row.get::<Option<String>, _>("peran");
+        }
     }
 
     let row_id: i64 = sqlx::query_scalar(
@@ -129,7 +133,7 @@ pub async fn record_audit_tx(
     .bind(event.aktor_id)
     .bind(resolved_nama.as_deref())
     .bind(resolved_email.as_deref())
-    .bind(event.aktor_peran.as_deref())
+    .bind(resolved_peran.as_deref())
     .bind(&event.aksi)
     .bind(&event.entitas)
     .bind(&event.entitas_id)

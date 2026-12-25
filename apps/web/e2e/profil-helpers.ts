@@ -24,6 +24,7 @@ import {
   PETUNJUK_BATAS_LAJU,
   tungguTenang,
   type PantauGalat,
+  KUNCI_ADMIN,
 } from "./fixtures";
 
 // ── Klien API Go ─────────────────────────────────────────────────────────
@@ -69,18 +70,21 @@ export async function goApi<T = unknown>(
       "Content-Type": "application/json",
       Origin: BASE_URL,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...KUNCI_ADMIN,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as {
     code?: string;
     message?: string;
+    /** Galat API (Problem Details) membawa alasannya di sini. */
+    detail?: string;
     data?: T;
   };
   return {
     status: res.status,
     code: json.code ?? "",
-    message: json.message ?? "",
+    message: json.message ?? json.detail ?? "",
     data: json.data as T,
   };
 }

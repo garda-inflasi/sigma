@@ -62,7 +62,7 @@ let api: FetchPalsu;
 afterEach(() => api?.pulihkan());
 
 function pasang(data: unknown) {
-  api = pasangFetchPalsu({ "GET /v1/audit/integritas": data });
+  api = pasangFetchPalsu({ "GET /api/admin/v1/audit/integritas": data });
 }
 
 describe("AuditIntegritasCard", () => {
@@ -82,7 +82,7 @@ describe("AuditIntegritasCard", () => {
     assert.ok(screen.getByText(/terjadwal/));
     assert.equal(screen.queryByRole("button"), null);
     assert.equal(screen.queryByText(/diarsipkan/), null);
-    assert.equal(api.ke("GET", "/v1/audit/integritas").length, 1);
+    assert.equal(api.ke("GET", "/api/admin/v1/audit/integritas").length, 1);
   });
 
   it("RUSAK: menyebut baris bermasalah dan tombol membuka detail barisnya", async () => {

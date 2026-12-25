@@ -135,9 +135,46 @@ pub fn parse_user_agent(ua: &str) -> ParsedUserAgent {
     }
 }
 
+/// Short device name for session lists, e.g. "Chrome di macOS". Order matters: most user agents name
+/// several browsers at once.
+pub fn device_label(ua: &str) -> String {
+    const BROWSERS: &[(&str, &str)] = &[
+        ("Edg/", "Edge"), ("EdgA/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Opera", "Opera"),
+        ("SamsungBrowser/", "Samsung Internet"), ("Firefox/", "Firefox"), ("FxiOS/", "Firefox"),
+        ("CriOS/", "Chrome"), ("Chromium/", "Chromium"), ("Chrome/", "Chrome"), ("Safari/", "Safari"),
+        ("curl/", "curl"), ("undici", "Node.js"), ("node", "Node.js"),
+    ];
+    const SYSTEMS: &[(&str, &str)] = &[
+        ("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iOS"), ("iPad", "iPadOS"), ("iPod", "iOS"),
+        ("Mac OS X", "macOS"), ("Macintosh", "macOS"), ("CrOS", "ChromeOS"), ("Linux", "Linux"), ("X11", "Linux"),
+    ];
+    let find = |table: &[(&str, &'static str)]| table.iter().find(|(t, _)| ua.contains(t)).map(|(_, name)| *name);
+    match (find(BROWSERS), find(SYSTEMS)) {
+        (Some(browser), Some(system)) => format!("{browser} di {system}"),
+        (Some(name), None) | (None, Some(name)) => name.into(),
+        (None, None) => "Perangkat tidak dikenal".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_labels_name_browser_and_system() {
+        let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1";
+        let edge = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 Edg/131.0";
+        for (ua, label) in [
+            (mac, "Chrome di macOS"),
+            (iphone, "Safari di iOS"),
+            (edge, "Edge di Windows"),
+            ("curl/8.0", "curl"),
+            ("", "Perangkat tidak dikenal"),
+        ] {
+            assert_eq!(device_label(ua), label);
+        }
+    }
 
     #[test]
     fn missing_mmdb_degrades_gracefully_and_ua_parser_matches_common_clients() {

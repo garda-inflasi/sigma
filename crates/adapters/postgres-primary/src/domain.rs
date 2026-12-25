@@ -252,101 +252,27 @@ impl PgDomainRepo {
         active == Some(0)
     }
 
+    /// Profile of the account for its owner. Optional fields are left out while empty.
     pub async fn get_me(&self, user_id: &str) -> Result<Option<Value>, KernelError> {
         let uid = Uuid::parse_str(user_id)
             .map_err(|_| KernelError::Validation("user_id bukan UUID valid".into()))?;
-        let row = sqlx::query(
-            "SELECT id::text AS id, nama, email, peran::text AS role, lapis::text AS lapis,
-                    lembaga, kabupaten_kode, mfa_aktif, mfa_wajib, wajib_ganti_password,
-                    status::text AS status, telepon, terakhir_masuk
-               FROM pengguna WHERE id = $1 LIMIT 1",
+        sqlx::query_scalar(
+            "SELECT jsonb_strip_nulls(jsonb_build_object(
+                        'id', p.id, 'nama', nama, 'email', email, 'peran', peran, 'role', peran, 'lapis', lapis,
+                        'lembaga', COALESCE(lembaga, ''), 'kabupaten_kode', kabupaten_kode, 'telepon', telepon,
+                        'status', status, 'terakhir_masuk', terakhir_masuk, 'dibuat_pada', p.dibuat_pada,
+                        'wajib_ganti_password', wajib_ganti_password,
+                        'mfa_aktif', mfa_aktif, 'mfa_wajib', mfa_wajib,
+                        'mfa_setup_diwajibkan', mfa_wajib AND NOT mfa_aktif,
+                        'kode_cadangan_tersisa', CASE WHEN mfa_aktif THEN
+                            (SELECT COUNT(*) FROM mfa_kode_cadangan k
+                              WHERE k.user_id = p.id AND k.dipakai_pada IS NULL) END))
+               FROM pengguna p WHERE p.id = $1",
         )
         .bind(uid)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| map_err("get_me", e))?;
-
-        Ok(row.map(|r| {
-            json!({
-                "id": r.get::<String, _>("id"),
-                "nama": r.get::<String, _>("nama"),
-                "email": r.get::<String, _>("email"),
-                "role": r.get::<String, _>("role"),
-                "lapis": r.get::<String, _>("lapis"),
-                "lembaga": r.get::<Option<String>, _>("lembaga"),
-                "kabupaten_kode": r.get::<Option<String>, _>("kabupaten_kode"),
-                "mfa_aktif": r.get::<bool, _>("mfa_aktif"),
-                "mfa_wajib": r.get::<bool, _>("mfa_wajib"),
-                "wajib_ganti_password": r.get::<bool, _>("wajib_ganti_password"),
-                "status": r.get::<String, _>("status"),
-                "telepon": r.get::<Option<String>, _>("telepon"),
-                "terakhir_masuk": r.get::<Option<DateTime<Utc>>, _>("terakhir_masuk"),
-            })
-        }))
-    }
-
-    pub async fn list_my_sessions(&self, user_id: &str) -> Result<Vec<Value>, KernelError> {
-        let uid = Uuid::parse_str(user_id)
-            .map_err(|_| KernelError::Validation("user_id bukan UUID valid".into()))?;
-        let rows = sqlx::query(
-            "SELECT id, family_id::text AS family_id, device, ip, user_agent,
-                    created_at, last_used_at, expires_at
-               FROM refresh_tokens
-              WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > NOW()
-              ORDER BY created_at DESC LIMIT 50",
-        )
-        .bind(uid)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_err("list_my_sessions", e))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                json!({
-                    "id": r.get::<i64, _>("id").to_string(),
-                    "family_id": r.get::<String, _>("family_id"),
-                    "device": r.get::<Option<String>, _>("device"),
-                    "ip": r.get::<Option<String>, _>("ip"),
-                    "user_agent": r.get::<Option<String>, _>("user_agent"),
-                    "created_at": r.get::<DateTime<Utc>, _>("created_at"),
-                    "last_used_at": r.get::<Option<DateTime<Utc>>, _>("last_used_at"),
-                    "expires_at": r.get::<DateTime<Utc>, _>("expires_at"),
-                })
-            })
-            .collect())
-    }
-
-    pub async fn list_my_activity(&self, user_id: &str, limit: i64) -> Result<Vec<Value>, KernelError> {
-        let uid = Uuid::parse_str(user_id)
-            .map_err(|_| KernelError::Validation("user_id bukan UUID valid".into()))?;
-        let rows = sqlx::query(
-            "SELECT id, waktu, kode, aksi, entitas, entitas_id, hasil, ip
-               FROM audit_log
-              WHERE aktor_id = $1
-              ORDER BY waktu DESC, id DESC LIMIT $2",
-        )
-        .bind(uid)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_err("list_my_activity", e))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                json!({
-                    "id": r.get::<i64, _>("id").to_string(),
-                    "waktu": r.get::<DateTime<Utc>, _>("waktu"),
-                    "kode": r.get::<Option<String>, _>("kode"),
-                    "aksi": r.get::<String, _>("aksi"),
-                    "entitas": r.get::<String, _>("entitas"),
-                    "entitas_id": r.get::<String, _>("entitas_id"),
-                    "hasil": r.get::<String, _>("hasil"),
-                    "ip": r.get::<Option<String>, _>("ip"),
-                })
-            })
-            .collect())
+        .map_err(|e| map_err("get_me", e))
     }
 
     // ── Admin IAM & Audit ───────────────────────────────────────────────────

@@ -3,16 +3,15 @@
 //! email password-reset & activation, Google OIDC PKCE SSO, atomic refresh rotation (reuse detection),
 //! logout/session revocation (PG + Redis), and GeoIP/UA session enrichment.
 
-use axum::extract::{Extension, Path};
+use axum::extract::Extension;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use geoip::{GeoIpAdapter, parse_user_agent};
 use http::{HeaderMap, Method, header};
 use http_core::{ApiError, AuthMode, ClientIp, LimitedJson, ProblemCode, RateScope, RoutePolicy, RouteTable};
 use identity::validate_password_policy;
-use kernel::{Principal, TokenClaims};
+use kernel::TokenClaims;
 use rand::RngCore;
 use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER, DEFAULT_MFA_CHALLENGE_TTL_SECS};
 use security::password::{dummy_verify, hash_password, verify_password};
@@ -24,6 +23,7 @@ use sso_oidc::generate_pkce_pair;
 use uuid::Uuid;
 
 use crate::live::G1LiveDeps;
+use crate::sesi;
 
 pub const AUTH_ROUTE_SPECS: &[(Method, &str, AuthMode, RateScope, &str)] = &[
     (Method::POST, "/v1/auth/login", AuthMode::Public, RateScope::AuthCredentialsIp, "Login email & kata sandi"),
@@ -56,7 +56,7 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     Ok(())
 }
 
-fn new_opaque_token() -> String {
+pub(crate) fn new_opaque_token() -> String {
     let mut buf = [0u8; 32];
     rand::rng().fill_bytes(&mut buf);
     buf.iter().map(|b| format!("{b:02x}")).collect()
@@ -68,14 +68,10 @@ struct LoginReq {
     password: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct RefreshReq {
-    refresh_token: String,
-}
-
 async fn login_handler(
     deps: Option<Extension<G1LiveDeps>>,
     client_ip: Option<Extension<ClientIp>>,
+    headers: HeaderMap,
     LimitedJson(body): LimitedJson<LoginReq>,
 ) -> Response {
     let Some(Extension(live)) = deps else {
@@ -144,9 +140,10 @@ async fn login_handler(
     let raw_refresh = new_opaque_token();
     let refresh_hash = sha256_hex(raw_refresh.as_bytes());
     let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
+    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
 
     let family_id = match auth_ops
-        .create_session_with_audit(uid, &nama, &email, &role, &refresh_hash, ip_str, None, 24)
+        .create_session_with_audit(uid, &nama, &email, &role, &refresh_hash, ip_str, user_agent, 24)
         .await
     {
         Ok(fid) => fid,
@@ -197,204 +194,6 @@ async fn login_handler(
         }
     }))
     .into_response()
-}
-
-async fn refresh_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    LimitedJson(body): LimitedJson<RefreshReq>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let (Some(domain), Some(auth_ops), Some(jwt)) = (live.domain, live.auth_ops, live.jwt) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-
-    let old_hash = sha256_hex(body.refresh_token.as_bytes());
-    let new_raw = new_opaque_token();
-    let new_hash = sha256_hex(new_raw.as_bytes());
-
-    let rot = match auth_ops.rotate_refresh_token(&old_hash, &new_hash, 24).await {
-        Ok(r) => r,
-        Err(e) => {
-            let code = match e {
-                kernel::KernelError::Unauthorized(_) => ProblemCode::Unauthorized,
-                _ => ProblemCode::InternalError,
-            };
-            return ApiError::new(code, e.to_string()).into_response();
-        }
-    };
-
-    let me = match domain.get_me(&rot.user_id.to_string()).await {
-        Ok(Some(v)) => v,
-        _ => return ApiError::new(ProblemCode::Unauthorized, "pengguna tidak aktif").into_response(),
-    };
-    let role = me["role"].as_str().unwrap_or_default().to_string();
-    let perms = domain.effective_permissions(rot.user_id, &role).await.unwrap_or_default();
-    let now = Utc::now().timestamp();
-    let claims = TokenClaims {
-        user_id: rot.user_id.to_string(),
-        role,
-        permissions: perms,
-        wajib_ganti_password: me["wajib_ganti_password"].as_bool().unwrap_or(false),
-        wajib_setup_mfa: me["mfa_wajib"].as_bool().unwrap_or(false)
-            && !me["mfa_aktif"].as_bool().unwrap_or(false),
-        sid: Some(rot.family_id.to_string()),
-        metode_login: None,
-        name: me["nama"].as_str().map(ToOwned::to_owned),
-        email: me["email"].as_str().map(ToOwned::to_owned),
-        org: me["lembaga"].as_str().map(ToOwned::to_owned),
-        kab: me["kabupaten_kode"].as_str().map(ToOwned::to_owned),
-        imp: None,
-        iss: DEFAULT_ISSUER.into(),
-        aud: vec![DEFAULT_API_AUDIENCE.into()],
-        exp: now + DEFAULT_ACCESS_TTL_SECS,
-        iat: Some(now),
-        jti: Some(Uuid::new_v4().to_string()),
-    };
-    match jwt.sign(&claims) {
-        Ok(access_token) => Json(json!({
-            "code": "OK",
-            "data": {
-                "access_token": access_token,
-                "refresh_token": new_raw,
-                "token_type": "Bearer",
-                "expires_in": DEFAULT_ACCESS_TTL_SECS
-            }
-        }))
-        .into_response(),
-        Err(e) => http_core::internal_error("auth", e),
-    }
-}
-
-async fn logout_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    if let Some(ref sid) = p.session_id {
-        if let Some(ref r) = live.redis {
-            r.mark_session_revoked(sid, DEFAULT_ACCESS_TTL_SECS as u64).await;
-        }
-        if let (Some(auth_ops), Ok(fid), Ok(uid)) =
-            (&live.auth_ops, Uuid::parse_str(sid), Uuid::parse_str(&p.user_id))
-        {
-            let _ = auth_ops.revoke_family(fid, Some(uid)).await;
-        }
-    }
-    Json(json!({ "code": "OK", "message": "Logout berhasil" })).into_response()
-}
-
-async fn logout_all_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    if let (Some(auth_ops), Ok(uid)) = (&live.auth_ops, Uuid::parse_str(&p.user_id))
-        && let Ok(fids) = auth_ops.revoke_all_for_user(uid, None).await
-        && let Some(ref r) = live.redis
-    {
-        for fid in fids {
-            r.mark_session_revoked(&fid.to_string(), DEFAULT_ACCESS_TTL_SECS as u64).await;
-        }
-    }
-    Json(json!({ "code": "OK", "message": "Seluruh sesi berhasil dicabut" })).into_response()
-}
-
-pub(crate) fn enrich_sessions(data: &mut [Value], geoip: Option<&GeoIpAdapter>) {
-    for item in data.iter_mut() {
-        if let Some(obj) = item.as_object_mut() {
-            if let Some(ua) = obj.get("user_agent").and_then(|v| v.as_str()) {
-                let parsed = parse_user_agent(ua);
-                obj.insert("browser".into(), json!(parsed.browser));
-                obj.insert("os".into(), json!(parsed.os));
-                obj.insert("device_type".into(), json!(parsed.device));
-            }
-            if let (Some(g), Some(ip)) = (geoip, obj.get("ip").and_then(|v| v.as_str()))
-                && let Some(loc) = g.lookup_str(ip)
-            {
-                obj.insert("country".into(), json!(loc.country));
-                obj.insert("city".into(), json!(loc.city));
-            }
-        }
-    }
-}
-
-async fn list_sessions_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let Some(repo) = live.domain else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    match repo.list_my_sessions(&p.user_id).await {
-        Ok(mut data) => {
-            enrich_sessions(&mut data, live.geoip.as_deref());
-            Json(json!({ "code": "OK", "data": data })).into_response()
-        }
-        Err(e) => http_core::internal_error("auth", e),
-    }
-}
-
-async fn revoke_one_session_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-    Path(id): Path<String>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let (Ok(fid), Ok(uid)) = (Uuid::parse_str(&id), Uuid::parse_str(&p.user_id)) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "ID sesi bukan UUID valid").into_response();
-    };
-    if let Some(ref auth_ops) = live.auth_ops {
-        let _ = auth_ops.revoke_family(fid, Some(uid)).await;
-    }
-    if let Some(ref r) = live.redis {
-        r.mark_session_revoked(&id, DEFAULT_ACCESS_TTL_SECS as u64).await;
-    }
-    Json(json!({ "code": "OK", "message": "Sesi berhasil dicabut" })).into_response()
-}
-
-async fn revoke_others_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let except = p.session_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
-    if let (Some(auth_ops), Ok(uid)) = (&live.auth_ops, Uuid::parse_str(&p.user_id))
-        && let Ok(fids) = auth_ops.revoke_all_for_user(uid, except).await
-        && let Some(ref r) = live.redis
-    {
-        for fid in fids {
-            r.mark_session_revoked(&fid.to_string(), DEFAULT_ACCESS_TTL_SECS as u64).await;
-        }
-    }
-    Json(json!({ "code": "OK", "message": "Sesi lain berhasil dicabut" })).into_response()
 }
 
 async fn jwks_handler() -> Json<Value> {
@@ -456,6 +255,7 @@ async fn forgot_password_handler(
 #[derive(Debug, Deserialize)]
 struct ResetPasswordReq {
     token: String,
+    #[serde(alias = "password")]
     new_password: String,
 }
 
@@ -551,20 +351,21 @@ fn open_totp_secret(kr: &security::keyring::Keyring, sealed: &str, uid: Uuid) ->
     secret
 }
 
-/// Hashes under which a backup code may be stored: this API hashes the lowercase code alone; the former
-/// Go API hashed `<user id>:<CODE without dashes>`, with the pre-UUID id for codes older than migration 110.
+/// Stored form of a backup code: `<user id>:<CODE without dashes and spaces>`, hashed.
+pub(crate) fn backup_code_hash(user_id: &str, code: &str) -> String {
+    let normalized: String = code.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+    sha256_hex(format!("{user_id}:{}", normalized.to_ascii_uppercase()).as_bytes())
+}
+
+/// Hashes under which a backup code may be stored. Codes older than migration 110 use the pre-UUID id;
+/// codes issued between the move to this API and this format hash the lowercase code alone.
 fn backup_code_hashes(uid: Uuid, legacy_id: Option<&str>, code: &str) -> Vec<String> {
-    let normalized: String = code
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '-'))
-        .collect::<String>()
-        .to_ascii_uppercase();
     let mut hashes = vec![
+        backup_code_hash(&uid.to_string(), code),
         sha256_hex(code.to_ascii_lowercase().as_bytes()),
-        sha256_hex(format!("{uid}:{normalized}").as_bytes()),
     ];
     if let Some(id) = legacy_id {
-        hashes.push(sha256_hex(format!("{id}:{normalized}").as_bytes()));
+        hashes.push(backup_code_hash(id, code));
     }
     hashes
 }
@@ -596,10 +397,9 @@ async fn mfa_validate_handler(
     };
     let claims = match jwt.verify_mfa_challenge(&mfa_tok) {
         Ok(c) => c,
-        // The web recognises "masuk ulang" and sends the user back to the password step.
         Err(e) => {
             tracing::info!(error = %e, "token tantangan MFA ditolak");
-            return ApiError::new(ProblemCode::Unauthorized, "sesi verifikasi berakhir, silakan masuk ulang")
+            return ApiError::new(ProblemCode::MfaChallengeExpired, "sesi verifikasi berakhir, silakan masuk ulang")
                 .into_response();
         }
     };
@@ -611,6 +411,14 @@ async fn mfa_validate_handler(
     };
     if !mfa_aktif {
         return ApiError::new(ProblemCode::Unauthorized, "MFA tidak aktif pada akun ini").into_response();
+    }
+
+    // Separate counter from the password one: whoever reaches this step already knows the password.
+    let attempts_key = postgres_primary::auth_ops::mfa_attempts_key(uid);
+    match auth_ops.check_lockout_remaining_secs(&attempts_key).await {
+        Ok(Some(wait)) => return ApiError::rate_limited(wait).into_response(),
+        Ok(None) => {}
+        Err(e) => return http_core::internal_error("auth", e),
     }
 
     let code_trimmed = body.code.trim();
@@ -636,7 +444,13 @@ async fn mfa_validate_handler(
         }
     }
     if !verified {
-        return ApiError::new(ProblemCode::Unauthorized, "kode OTP atau kode cadangan tidak valid").into_response();
+        if let Err(e) = auth_ops.record_failed_login(&attempts_key).await {
+            tracing::warn!(error = %e, "gagal mencatat percobaan kode MFA");
+        }
+        return ApiError::new(ProblemCode::MfaCodeInvalid, "kode OTP atau kode cadangan tidak valid").into_response();
+    }
+    if let Err(e) = auth_ops.clear_lockout(&attempts_key).await {
+        tracing::warn!(error = %e, "gagal menghapus hitungan percobaan kode MFA");
     }
 
     let me = match domain.get_me(&uid.to_string()).await {
@@ -851,27 +665,11 @@ async fn sso_google_callback_handler(
     }
 }
 
-async fn list_my_activity(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk aktivitas belum di-wire").into_response();
-    };
-    match repo.list_my_activity(&p.user_id, 50).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => http_core::internal_error("auth", e),
-    }
-}
-
 pub fn routes() -> Router {
     Router::new()
         .route("/.well-known/jwks.json", get(jwks_handler))
         .route("/v1/auth/login", post(login_handler))
-        .route("/v1/auth/refresh", post(refresh_handler))
+        .route("/v1/auth/refresh", post(sesi::refresh))
         .route("/v1/auth/forgot-password", post(forgot_password_handler))
         .route("/v1/auth/reset-password", post(reset_password_handler))
         .route("/v1/auth/aktivasi", post(aktivasi_handler))
@@ -879,10 +677,10 @@ pub fn routes() -> Router {
         .route("/v1/auth/sso/status", get(sso_status_handler))
         .route("/v1/auth/sso/google/authorize", post(sso_google_authorize_handler))
         .route("/v1/auth/sso/google/callback", post(sso_google_callback_handler))
-        .route("/v1/auth/logout", post(logout_handler))
-        .route("/v1/auth/logout-all", post(logout_all_handler))
-        .route("/v1/auth/sessions", get(list_sessions_handler))
-        .route("/v1/auth/sessions/{id}", delete(revoke_one_session_handler))
-        .route("/v1/auth/sessions/revoke-others", post(revoke_others_handler))
-        .route("/v1/auth/me/aktivitas", get(list_my_activity))
+        .route("/v1/auth/logout", post(sesi::logout))
+        .route("/v1/auth/logout-all", post(sesi::logout_all))
+        .route("/v1/auth/sessions", get(sesi::list))
+        .route("/v1/auth/sessions/{id}", delete(sesi::revoke_one))
+        .route("/v1/auth/sessions/revoke-others", post(sesi::revoke_others))
+        .route("/v1/auth/me/aktivitas", get(sesi::activity))
 }

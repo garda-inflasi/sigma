@@ -135,53 +135,44 @@ impl PgOps1721 {
 
     // ── 19: Profil & MFA ────────────────────────────────────────────────────
 
+    /// Change own name and/or phone (`Some(None)` removes the number). Writes and audits only when a value
+    /// really differs. `false` when the account does not exist.
     pub async fn update_profile_tx(
         &self,
         user_id: Uuid,
         nama: Option<&str>,
-        telepon: Option<&str>,
+        telepon: Option<Option<&str>>,
     ) -> Result<bool, KernelError> {
         let mut tx = self.pool.begin().await.map_err(|e| map_db("upd_prof_begin", e))?;
-        let done = sqlx::query(
-            "UPDATE pengguna
-                SET nama = COALESCE($2, nama),
-                    telepon = COALESCE($3, telepon),
-                    diupdate_pada = NOW()
-              WHERE id = $1",
-        )
-        .bind(user_id)
-        .bind(nama)
-        .bind(telepon)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| map_db("upd_prof_exec", e))?;
-        if done.rows_affected() > 0 {
-            record_audit_tx(
-                &mut tx,
-                &AuditWriteEvent {
-                    aktor_id: Some(user_id),
-                    aktor_nama: nama.map(ToOwned::to_owned),
-                    aktor_email: None,
-                    aktor_peran: None,
-                    aksi: "UPDATE_PROFIL".into(),
-                    entitas: "pengguna".into(),
-                    entitas_id: user_id.to_string(),
-                    hasil: "BERHASIL".into(),
-                    ip: None,
-                    user_agent: None,
-                    correlation_id: None,
-                    sebelum: None,
-                    sesudah: Some(json!({
-                        "nama": nama,
-                        "telepon": telepon.map(mask_phone),
-                    })),
-                    metadata: None,
-                },
-            )
-            .await?;
+        let row = sqlx::query("SELECT nama, telepon FROM pengguna WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| map_db("upd_prof_read", e))?;
+        let Some(row) = row else { return Ok(false) };
+        let old_name: String = row.get("nama");
+        let old_phone: Option<String> = row.get("telepon");
+        let new_name = nama.unwrap_or(&old_name);
+        let new_phone = telepon.unwrap_or(old_phone.as_deref());
+        if new_name == old_name && new_phone == old_phone.as_deref() {
+            return Ok(true);
         }
+        sqlx::query("UPDATE pengguna SET nama = $2, telepon = $3, diupdate_pada = NOW() WHERE id = $1")
+            .bind(user_id)
+            .bind(new_name)
+            .bind(new_phone)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| map_db("upd_prof_exec", e))?;
+        let state = |nama: &str, telepon: Option<&str>| json!({ "nama": nama, "telepon": telepon.map(mask_phone) });
+        let event = AuditWriteEvent {
+            sebelum: Some(state(&old_name, old_phone.as_deref())),
+            sesudah: Some(state(new_name, new_phone)),
+            ..AuditWriteEvent::baru(Some(user_id), "UPDATE_PROFIL", "pengguna", user_id.to_string())
+        };
+        record_audit_tx(&mut tx, &event).await?;
         tx.commit().await.map_err(|e| map_db("upd_prof_commit", e))?;
-        Ok(done.rows_affected() > 0)
+        Ok(true)
     }
 
     pub async fn get_password_and_mfa_flags(
@@ -227,7 +218,7 @@ impl PgOps1721 {
                 aktor_nama: None,
                 aktor_email: None,
                 aktor_peran: None,
-                aksi: "GANTI_PASSWORD".into(),
+                aksi: "CHANGE_PASSWORD".into(),
                 entitas: "pengguna".into(),
                 entitas_id: user_id.to_string(),
                 hasil: "BERHASIL".into(),
@@ -285,7 +276,7 @@ impl PgOps1721 {
                 aktor_nama: None,
                 aktor_email: None,
                 aktor_peran: None,
-                aksi: "AKTIFKAN_MFA".into(),
+                aksi: "MFA_VERIFY".into(),
                 entitas: "pengguna".into(),
                 entitas_id: user_id.to_string(),
                 hasil: "BERHASIL".into(),
@@ -321,7 +312,7 @@ impl PgOps1721 {
                 aktor_nama: None,
                 aktor_email: None,
                 aktor_peran: None,
-                aksi: "NONAKTIFKAN_MFA".into(),
+                aksi: "MFA_DISABLE".into(),
                 entitas: "pengguna".into(),
                 entitas_id: user_id.to_string(),
                 hasil: "BERHASIL".into(),

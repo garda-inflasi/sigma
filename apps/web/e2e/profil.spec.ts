@@ -441,8 +441,7 @@ test("Edit Profil: ubah nama dan telepon → toast, menu akun berubah tanpa masu
         aksi: string;
         hasil: string;
         aktor_id?: string;
-        sebelum?: unknown;
-        sesudah?: unknown;
+        id: string;
       }[] = [];
       await expect
         .poll(
@@ -463,8 +462,12 @@ test("Edit Profil: ubah nama dan telepon → toast, menu akun berubah tanpa masu
         hasil: "BERHASIL",
         aktor_id: u.id,
       });
-      const sebelum = JSON.stringify(entri[0].sebelum);
-      const sesudah = JSON.stringify(entri[0].sesudah);
+      // Daftar tidak memuat isi perubahan; itu ada di detail satu entri.
+      const detail = await admin.get(`audit/${entri[0].id}`);
+      expect(detail.status(), "GET detail audit").toBe(200);
+      const isi = ((await detail.json()) as { data: { sebelum?: unknown; sesudah?: unknown } }).data;
+      const sebelum = JSON.stringify(isi.sebelum);
+      const sesudah = JSON.stringify(isi.sesudah);
       expect(sebelum).toContain(namaAwal);
       expect(sesudah).toContain(namaBaru);
       expect(sesudah).toContain(teleponTersamar);

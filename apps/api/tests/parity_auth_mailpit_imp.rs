@@ -11,6 +11,7 @@ use std::time::Duration;
 use chrono::Utc;
 use email_adapter::{EmailAdapter, EmailConfig};
 use kernel::{Clock, ImpersonatedBy, ImpersonationClaim, Principal};
+use postgres_primary::sesi_ops::{Asal, HasilRefresh};
 use postgres_primary::{
     AksiLot, DrafBrief,
     AksiSumber, KartuBaru, Pelaku, PgAdminMasterOps, PgAuthOps, PgConfig, PgOps1721, connect_pool,
@@ -99,13 +100,25 @@ async fn auth_full_login_refresh_reuse_and_lockout_pg() {
         .expect("create session");
 
     // 2. Normal refresh rotates rt1 -> rt2.
-    let rot = ops.rotate_refresh_token(&rt1_hash, &rt2_hash, 24).await.expect("rotate ok");
-    assert_eq!(rot.family_id, fam);
-    assert_eq!(rot.user_id, uid);
+    let asal = Asal::new(Some("127.0.0.1"), Some("testkit/1.0"));
+    let rot = ops.rotate_refresh_token(&rt1_hash, &rt2_hash, 24, &asal).await.expect("rotate ok");
+    assert_eq!(rot, HasilRefresh::Diputar { user_id: uid, family_id: fam });
 
-    // 3. Reuse detection: presenting rt1 again revokes ENTIRE family!
-    let reuse_err = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24).await;
-    assert!(reuse_err.is_err(), "reused refresh token must fail");
+    // 3. The same token again right away is a second tab: no new refresh token, the session lives on.
+    let again = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24, &asal).await.expect("grace window");
+    assert_eq!(again, HasilRefresh::Diulang { user_id: uid, family_id: fam });
+    let sessions = ops.list_sessions(uid).await.unwrap();
+    assert_eq!(sessions.len(), 1, "a rotated token is not a second session");
+    assert_eq!((sessions[0].id, sessions[0].user_agent.as_deref()), (fam, Some("testkit/1.0")));
+
+    // After the window it is a stolen token: the ENTIRE family is revoked.
+    sqlx::query("UPDATE refresh_tokens SET rotated_at = NOW() - INTERVAL '1 minute' WHERE token_hash = $1")
+        .bind(&rt1_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reuse = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24, &asal).await.expect("reuse is reported");
+    assert_eq!(reuse, HasilRefresh::DipakaiUlang { family_id: fam });
     let active_after: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL",
     )
@@ -321,8 +334,8 @@ async fn revocation_redis_and_pg_fallback_plus_dual_actor_audit() {
         .create_session_with_audit(target_id, "Target", &target_email, "OPS_MAHASISWA", &rt_hash, None, None, 24)
         .await
         .unwrap();
-    let revoked_cnt = auth.revoke_family(fam, Some(target_id)).await.unwrap();
-    assert!(revoked_cnt >= 1);
+    let revoked = auth.revoke_session_audited(target_id, fam, "LOGOUT", &Asal::default()).await.unwrap();
+    assert!(revoked);
     let active_rows: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL",
     )

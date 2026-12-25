@@ -1,4 +1,4 @@
-import { MODE_MOCK, apiFetch, apiFetchHalaman, mockDelay } from "./client";
+import { MODE_MOCK, adminFetch, apiFetchHalaman, mockDelay } from "./client";
 import { MOCK_TITIK_DESA, type JenisTitikDesa } from "./spasial-jarak";
 
 export interface LokasiSpasialRow {
@@ -107,7 +107,7 @@ export async function simpanMasterLangsung(
   }
 
   if (kodeEdit) {
-    return apiFetch<{ kode: string }>(
+    return adminFetch<{ kode: string }>(
       `/v1/master/langsung/${entitas}/${encodeURIComponent(kodeEdit)}`,
       {
         method: "PUT",
@@ -115,7 +115,7 @@ export async function simpanMasterLangsung(
       },
     );
   }
-  return apiFetch<{ kode: string }>(`/v1/master/langsung/${entitas}`, {
+  return adminFetch<{ kode: string }>(`/v1/master/langsung/${entitas}`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -129,7 +129,7 @@ export async function hapusMasterLangsung(
     mockLokasiStore = mockLokasiStore.filter((r) => r.kode !== kode);
     return mockDelay(undefined, 80, 140);
   }
-  await apiFetch<void>(
+  await adminFetch<void>(
     `/v1/master/langsung/${entitas}/${encodeURIComponent(kode)}`,
     { method: "DELETE" },
   );

@@ -15,7 +15,7 @@ pub use impersonation::{
 };
 pub use policy::{
     MAX_BCRYPT_BYTES, MAX_LOGIN_FAILURES, LOCKOUT_DURATION_SECS, MFA_ALLOWLIST_PATHS,
-    PASSWORD_CHANGE_ALLOWLIST_PATHS, is_allowed_during_mfa_setup,
+    PASSWORD_CHANGE_ALLOWLIST_PATHS, is_allowed_during_mfa_setup, is_forbidden_during_impersonation,
     is_allowed_during_password_change, normalize_phone_e164, validate_password_policy,
 };
 pub use ports::{

@@ -78,6 +78,19 @@ pub fn is_allowed_during_password_change(path: &str) -> bool {
     PASSWORD_CHANGE_ALLOWLIST_PATHS.contains(&path)
 }
 
+/// While impersonating, nobody may change credentials (password, MFA, sessions, profile) or rights (users,
+/// roles, impersonation settings). Reading and `/v1/auth/impersonation/*` (stop, switch) stay open.
+pub fn is_forbidden_during_impersonation(method: &str, path: &str) -> bool {
+    let changes = matches!(method, "POST" | "PUT" | "PATCH" | "DELETE");
+    let under = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    under("/v1/admin/impersonation")
+        || changes
+            && (matches!(path, "/v1/auth/me" | "/v1/auth/change-password" | "/v1/auth/logout-all")
+                || ["/v1/auth/mfa", "/v1/auth/sessions", "/v1/users", "/v1/roles"].iter().any(|p| under(p))
+                || under("/admin/v1/users")
+                || under("/admin/v1/roles"))
+}
+
 pub fn is_allowed_during_mfa_setup(path: &str) -> bool {
     MFA_ALLOWLIST_PATHS.contains(&path)
 }
@@ -109,6 +122,24 @@ mod tests {
         assert!(is_allowed_during_password_change("/v1/auth/logout"));
         assert!(is_allowed_during_password_change("/v1/auth/change-password"));
         assert!(!is_allowed_during_password_change("/v1/users"));
+        for (method, path) in [
+            ("POST", "/v1/auth/mfa/setup"),
+            ("PATCH", "/v1/auth/me"),
+            ("DELETE", "/v1/auth/sessions/x"),
+            ("PATCH", "/v1/users/x"),
+            ("GET", "/v1/admin/impersonation/policy"),
+        ] {
+            assert!(is_forbidden_during_impersonation(method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            ("GET", "/v1/auth/me"),
+            ("GET", "/v1/users"),
+            ("POST", "/v1/auth/logout"),
+            ("POST", "/v1/auth/impersonation/stop"),
+            ("POST", "/v1/harga"),
+        ] {
+            assert!(!is_forbidden_during_impersonation(method, path), "{method} {path}");
+        }
         assert!(is_allowed_during_mfa_setup("/v1/auth/mfa/setup"));
         assert!(!is_allowed_during_mfa_setup("/v1/audit"));
     }

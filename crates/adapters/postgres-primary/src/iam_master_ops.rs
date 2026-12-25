@@ -12,6 +12,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
+use crate::auth_ops::mfa_attempts_key;
 
 /// Verify `backoffice::ALL_PERMISSIONS` (39) matches PostgreSQL `permissions` table.
 pub async fn verify_catalog_against_db(pool: &PgPool) -> Result<(), KernelError> {
@@ -116,8 +117,8 @@ impl PgAdminMasterOps {
         let email_hash = sha256_lower(&email);
 
         let mut tx = self.pool.begin().await.map_err(|e| KernelError::Internal(e.to_string()))?;
-        sqlx::query("DELETE FROM kunci_login WHERE email_hash = $1")
-            .bind(&email_hash)
+        sqlx::query("DELETE FROM kunci_login WHERE email_hash = ANY($1)")
+            .bind([email_hash, mfa_attempts_key(target_id)])
             .execute(&mut *tx)
             .await
             .map_err(|e| KernelError::Internal(e.to_string()))?;
@@ -127,7 +128,7 @@ impl PgAdminMasterOps {
             aktor_nama: None,
             aktor_email: None,
             aktor_peran: Some(actor_role.into()),
-            aksi: "BUKA_KUNCI_AKUN".into(),
+            aksi: "UNLOCK_USER".into(),
             entitas: "pengguna".into(),
             entitas_id: target_id.to_string(),
             hasil: "BERHASIL".into(),
@@ -240,7 +241,7 @@ impl PgAdminMasterOps {
             aktor_nama: None,
             aktor_email: None,
             aktor_peran: None,
-            aksi: "BERI_IZIN_LANGSUNG".into(),
+            aksi: "GRANT_USER_PERMISSION".into(),
             entitas: "pengguna".into(),
             entitas_id: target_id.to_string(),
             hasil: "BERHASIL".into(),
@@ -294,7 +295,7 @@ impl PgAdminMasterOps {
                 aktor_nama: None,
                 aktor_email: None,
                 aktor_peran: None,
-                aksi: "CABUT_IZIN_LANGSUNG".into(),
+                aksi: "REVOKE_USER_PERMISSION".into(),
                 entitas: "pengguna".into(),
                 entitas_id: target_id.to_string(),
                 hasil: "BERHASIL".into(),
@@ -943,7 +944,7 @@ impl PgAdminMasterOps {
             aktor_nama: None,
             aktor_email: None,
             aktor_peran: None,
-            aksi: "ADMIN_RESET_PASSWORD".into(),
+            aksi: "RESET_PASSWORD_ADMIN".into(),
             entitas: "pengguna".into(),
             entitas_id: target_id.to_string(),
             hasil: "BERHASIL".into(),

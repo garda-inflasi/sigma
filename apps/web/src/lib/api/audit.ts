@@ -15,7 +15,7 @@ import type {
   AuditVerifikasi,
 } from "@/lib/data/types";
 import { formatAngka } from "@/lib/format";
-import { API_BASE, ApiError } from "./client";
+import { ADMIN_BASE, ApiError } from "./client";
 import { fetchSesi } from "@/lib/auth/sesi-client";
 
 /** Satu baris audit sebagaimana dikirim backend Go. */
@@ -433,7 +433,7 @@ export async function unduhEksporAudit(
   filter: AuditFilter,
 ): Promise<HasilEkspor> {
   const res = await fetchSesi(
-    `${API_BASE}/v1/audit/export${toExportQuery(filter)}`,
+    `${ADMIN_BASE}/v1/audit/export${toExportQuery(filter)}`,
     {
       credentials: "include",
       headers: { Accept: "text/csv" },
@@ -442,8 +442,8 @@ export async function unduhEksporAudit(
   if (!res.ok) {
     let pesan = `Ekspor gagal (${res.status})`;
     try {
-      const payload = (await res.json()) as { message?: string };
-      pesan = payload.message ?? pesan;
+      const payload = (await res.json()) as { message?: string; detail?: string };
+      pesan = payload.message ?? payload.detail ?? pesan;
     } catch {}
     throw new ApiError(res.status, pesan);
   }

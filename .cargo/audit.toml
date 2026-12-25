@@ -1,0 +1,8 @@
+# `cargo audit` reads Cargo.lock, which also lists optional packages that are never compiled here.
+# `cargo deny check advisories` follows the real dependency graph; `cargo tree -i <crate>` shows that these are not in it.
+[advisories]
+ignore = [
+    "RUSTSEC-2023-0071", # rsa: only through sqlx-mysql, which is not enabled
+    "RUSTSEC-2026-0459", # libsqlite3-sys: only through sqlx-sqlite, which is not enabled
+    "RUSTSEC-2026-0543", # chrono is unmaintained, without a known vulnerability; no fixed version exists
+]

@@ -76,8 +76,8 @@ mod_module_files = "deny"
 
 [workspace.dependencies]
 aes-gcm = "0.10"
-arrow-array = "55"
-arrow-schema = "55"
+arrow-array = "60"
+arrow-schema = "60"
 async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
@@ -93,8 +93,8 @@ jsonwebtoken = { version = "9", default-features = false }
 matchit = "0.8"
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.17", default-features = false }
-object_store = { version = "0.12", features = ["aws"] }
-parquet = { version = "55", default-features = false, features = ["arrow", "zstd"] }
+object_store = { version = "0.14", features = ["aws"] }
+parquet = { version = "60", default-features = false, features = ["arrow", "zstd"] }
 rand = "0.9"
 redis = { version = "0.31", features = ["tokio-comp", "connection-manager"] }
 safetensors = "0.5"

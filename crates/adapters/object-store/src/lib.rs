@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatchReader;
 use kernel::{KernelError, S3Env, SecretString, split_bucket};
-use object_store::ObjectStore;
+use object_store::{ObjectStore, ObjectStoreExt};
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as ObjPath;
 use object_store::prefix::PrefixStore;

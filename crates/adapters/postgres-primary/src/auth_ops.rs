@@ -652,6 +652,15 @@ impl PgAuthOps {
         Ok(res.rows_affected() > 0)
     }
 
+    /// Id the account had before user ids became UUIDs (migration 110), if any.
+    pub async fn legacy_user_id(&self, user_id: Uuid) -> Result<Option<String>, KernelError> {
+        sqlx::query_scalar("SELECT id_lama FROM pengguna_id_lama WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| KernelError::Internal(format!("baca id lama pengguna: {e}")))
+    }
+
     /// Atomically consume a single unused backup code hash.
     pub async fn consume_backup_code(&self, user_id: Uuid, code_hash: &str) -> Result<bool, KernelError> {
         let res = sqlx::query(

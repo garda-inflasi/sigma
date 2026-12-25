@@ -15,7 +15,7 @@ use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUE
 use security::password::{hash_password, verify_password};
 use security::qr::{build_otpauth_uri, encode_base32_nopad, render_qr_data_url, render_qr_svg};
 use security::sha256_hex;
-use security::totp::{encode_secret_b64, verify_totp};
+use security::totp::{decode_stored_secret, encode_secret_b64, verify_totp};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -309,11 +309,11 @@ async fn mfa_verify(
     let Some((_, _, _, Some(sealed))) = ops.get_password_and_mfa_flags(uid).await.ok().flatten() else {
         return ApiError::new(ProblemCode::ValidationFailed, "secret MFA belum disiapkan").into_response();
     };
-    let plain_b64 = match kr.open(&sealed) {
+    let plain = match kr.open(&sealed) {
         Ok(s) => s,
         Err(e) => return http_core::internal_error("profile", e),
     };
-    let Ok(secret_bytes) = base64_decode(&plain_b64) else {
+    let Some(secret_bytes) = decode_stored_secret(&plain) else {
         return ApiError::new(ProblemCode::InternalError, "format secret MFA tidak valid").into_response();
     };
     if verify_totp(&secret_bytes, &body.code, chrono::Utc::now().timestamp(), -1).is_none() {
@@ -427,7 +427,7 @@ async fn mfa_backup_codes(
     if let Err(e) = ops.activate_mfa_with_codes_tx(uid, &hashed_codes).await {
         return http_core::internal_error("profile", e);
     }
-    Json(json!({ "code": "OK", "data": { "backup_codes": raw_codes } })).into_response()
+    Json(json!({ "code": "OK", "data": { "kode_cadangan": raw_codes, "backup_codes": raw_codes } })).into_response()
 }
 
 async fn mfa_disable(
@@ -485,31 +485,6 @@ async fn get_riwayat_sesi(
             ApiError::new(ProblemCode::InternalError, "Terjadi kesalahan internal server.").into_response()
         }
     }
-}
-
-pub(crate) fn base64_decode(s: &str) -> Result<Vec<u8>, ()> {
-    let mut out = Vec::new();
-    let table = |c: u8| -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let bytes: Vec<u8> = s.bytes().filter(|&b| b != b'=' && b != b'\n' && b != b'\r').collect();
-    for chunk in bytes.chunks(4) {
-        let mut val = 0u32;
-        for (i, &c) in chunk.iter().enumerate() {
-            val |= u32::from(table(c).ok_or(())?) << (18 - 6 * i);
-        }
-        if chunk.len() >= 2 { out.push((val >> 16) as u8); }
-        if chunk.len() >= 3 { out.push((val >> 8) as u8); }
-        if chunk.len() >= 4 { out.push(val as u8); }
-    }
-    Ok(out)
 }
 
 pub fn routes() -> Router {

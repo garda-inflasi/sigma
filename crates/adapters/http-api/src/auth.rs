@@ -17,7 +17,7 @@ use rand::RngCore;
 use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER, DEFAULT_MFA_CHALLENGE_TTL_SECS};
 use security::password::{dummy_verify, hash_password, verify_password};
 use security::sha256_hex;
-use security::totp::verify_totp;
+use security::totp::{decode_stored_secret, verify_totp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sso_oidc::generate_pkce_pair;
@@ -538,6 +538,37 @@ struct MfaValidateReq {
     code: String,
 }
 
+/// Open the sealed TOTP secret. A failure here is a server fault, not a wrong code, so it is logged.
+fn open_totp_secret(kr: &security::keyring::Keyring, sealed: &str, uid: Uuid) -> Option<Vec<u8>> {
+    let plain = kr
+        .open(sealed)
+        .inspect_err(|e| tracing::error!(error = %e, user_id = %uid, "rahasia MFA tidak dapat dibuka"))
+        .ok()?;
+    let secret = decode_stored_secret(&plain);
+    if secret.is_none() {
+        tracing::error!(user_id = %uid, "format rahasia MFA tidak dikenal");
+    }
+    secret
+}
+
+/// Hashes under which a backup code may be stored: this API hashes the lowercase code alone; the former
+/// Go API hashed `<user id>:<CODE without dashes>`, with the pre-UUID id for codes older than migration 110.
+fn backup_code_hashes(uid: Uuid, legacy_id: Option<&str>, code: &str) -> Vec<String> {
+    let normalized: String = code
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-'))
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let mut hashes = vec![
+        sha256_hex(code.to_ascii_lowercase().as_bytes()),
+        sha256_hex(format!("{uid}:{normalized}").as_bytes()),
+    ];
+    if let Some(id) = legacy_id {
+        hashes.push(sha256_hex(format!("{id}:{normalized}").as_bytes()));
+    }
+    hashes
+}
+
 async fn mfa_validate_handler(
     deps: Option<Extension<G1LiveDeps>>,
     client_ip: Option<Extension<ClientIp>>,
@@ -565,7 +596,12 @@ async fn mfa_validate_handler(
     };
     let claims = match jwt.verify_mfa_challenge(&mfa_tok) {
         Ok(c) => c,
-        Err(e) => return ApiError::new(ProblemCode::Unauthorized, e.to_string()).into_response(),
+        // The web recognises "masuk ulang" and sends the user back to the password step.
+        Err(e) => {
+            tracing::info!(error = %e, "token tantangan MFA ditolak");
+            return ApiError::new(ProblemCode::Unauthorized, "sesi verifikasi berakhir, silakan masuk ulang")
+                .into_response();
+        }
     };
     let Ok(uid) = Uuid::parse_str(&claims.user_id) else {
         return ApiError::new(ProblemCode::Unauthorized, "identitas tantangan MFA tidak valid").into_response();
@@ -581,17 +617,22 @@ async fn mfa_validate_handler(
     let mut verified = false;
     if code_trimmed.len() == 6 && code_trimmed.bytes().all(|b| b.is_ascii_digit())
         && let Some(sealed) = sealed_opt
-        && let Ok(plain_b64) = kr.open(&sealed)
-        && let Ok(secret_bytes) = crate::profile::base64_decode(&plain_b64)
+        && let Some(secret_bytes) = open_totp_secret(&kr, &sealed, uid)
         && let Some(step) = verify_totp(&secret_bytes, code_trimmed, Utc::now().timestamp(), last_step)
         && auth_ops.record_mfa_step(uid, step).await.unwrap_or(false)
     {
         verified = true;
     }
     if !verified {
-        let code_hash = sha256_hex(code_trimmed.to_ascii_lowercase().as_bytes());
-        if auth_ops.consume_backup_code(uid, &code_hash).await.unwrap_or(false) {
-            verified = true;
+        let legacy_id = auth_ops.legacy_user_id(uid).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "gagal membaca ID lama pengguna untuk kode cadangan");
+            None
+        });
+        for code_hash in backup_code_hashes(uid, legacy_id.as_deref(), code_trimmed) {
+            if auth_ops.consume_backup_code(uid, &code_hash).await.unwrap_or(false) {
+                verified = true;
+                break;
+            }
         }
     }
     if !verified {

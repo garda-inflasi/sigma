@@ -42,7 +42,7 @@ export const metadata: Metadata = {
   applicationName: "Garda Inflasi",
   appleWebApp: {
     capable: true,
-    title: "Garda Lapangan",
+    title: "Garda Inflasi",
     statusBarStyle: "default",
   },
   // Tanpa ini browser jatuh ke /favicon.ico yang tidak ada → 404 di konsol.

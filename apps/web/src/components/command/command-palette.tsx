@@ -95,15 +95,6 @@ export function CommandPalette() {
         run: go("/command-center"),
       },
       {
-        id: "input",
-        label: "Input harga baru",
-        icon: PlusCircle,
-        perm: "harga.input",
-        shortcut: "I",
-        keywords: ["entri", "catat"],
-        run: go("/lapangan/input"),
-      },
-      {
         id: "validasi",
         label: "Buka antrean validasi",
         icon: ClipboardCheck,

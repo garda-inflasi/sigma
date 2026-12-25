@@ -156,11 +156,6 @@ export function TampilanOperasional({
                 <ClipboardCheck /> Antrean validasi
               </SpringLink>
             )}
-            {bisaInput && (
-              <SpringLink href="/lapangan/input">
-                <Plus /> Input harga
-              </SpringLink>
-            )}
           </>
         }
       />

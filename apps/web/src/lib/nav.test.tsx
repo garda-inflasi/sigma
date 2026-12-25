@@ -121,12 +121,12 @@ describe("item nav Impersonasi", () => {
 });
 
 describe("menu ADMIN_SISTEM", () => {
-  it("seluruh menu konsol, lapangan, dan pintasan terbuka", () => {
+  it("seluruh menu konsol dan pintasan terbuka; lapangan tidak lagi menjadi menu web", () => {
     for (const item of [...NAV_FLAT, ...NAV_PINTASAN]) {
       assert.ok(!item.perm || can("ADMIN_SISTEM", item.perm), item.href);
       assert.ok(canAccessRoute("ADMIN_SISTEM", item.href), item.href);
     }
-    assert.ok(NAV_FLAT.some((i) => i.href === "/lapangan/input"));
+    assert.ok(![...NAV_FLAT, ...NAV_PINTASAN].some((i) => i.href.startsWith("/lapangan")));
   });
 });
 

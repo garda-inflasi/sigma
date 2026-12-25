@@ -269,18 +269,6 @@ export const NAV: { grup: string; items: NavItem[] }[] = [
       },
     ],
   },
-  {
-    grup: "Lapangan",
-    items: [
-      {
-        href: "/lapangan/input",
-        label: "Aplikasi lapangan",
-        icon: Smartphone,
-        perm: "harga.input",
-        keywords: ["mobile", "input harga"],
-      },
-    ],
-  },
 ];
 
 export const NAV_FLAT = NAV.flatMap((g) => g.items);

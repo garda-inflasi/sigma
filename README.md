@@ -145,7 +145,7 @@ tidak mengirim permintaan apa pun. Sumber lain (PIHPS, SP2KP, BMKG, Open-Meteo, 
 | `000139_dim_wilayah_kode_bmkg` | Kode desa BMKG untuk Aceh Barat Daya, Nagan Raya, dan Kota Sabang | Kembali ke kode lama yang dijawab 404 oleh BMKG |
 
 Terapkan 138 sebelum menjalankan crawler versi baru, karena versi itu menulis kedua status tersebut. Cadangkan basis data
-lebih dulu; `scripts/deploy/deploy.sh --backup` melakukannya sebelum deploy.
+lebih dulu; `scripts/deploy/deploy.sh --backup` melakukannya sebelum deploy. Backup otomatis dan pemulihan: `docs/BACKUP.md`.
 
 ## Alur lokal (pengembangan)
 

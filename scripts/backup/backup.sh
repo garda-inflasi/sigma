@@ -13,6 +13,7 @@
 #  Variabel: lihat lib.sh, ditambah
 #    BACKUP_RETENTION_DAYS  hapus dump lebih tua dari N hari          [14]
 #    BACKUP_KEEP_MIN        minimal N dump terbaru selalu disimpan    [3]
+#    BACKUP_COMPRESS        nilai --compress pg_dump, mis. zstd:9     [6]
 #    BACKUP_MANIFEST        0 = lewati manifest (tabel sangat besar)  [1]
 #
 #  Aman dijalankan pada database yang sedang dipakai (pg_dump memakai snapshot
@@ -63,7 +64,7 @@ if [ "${BACKUP_MANIFEST:-1}" = "1" ]; then
   GOOSE="$(goose_version "${PGDATABASE}")"
   row_counts "${PGDATABASE}" >"${PRE}"
 fi
-pg_run pg_dump -U "${PGUSER}" -d "${PGDATABASE}" --format=custom --compress=6 --no-owner >"${TMP}"
+pg_run pg_dump -U "${PGUSER}" -d "${PGDATABASE}" --format=custom --compress="${BACKUP_COMPRESS:-6}" --no-owner >"${TMP}"
 
 [ -s "${TMP}" ] || die "Dump kosong; backup dibatalkan."
 # Dump custom yang utuh bisa didaftar isinya; gagal bila terpotong/rusak.

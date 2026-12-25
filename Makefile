@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help setup/env dev/api dev/web build/api build/web build/gardactl test/api test/ml test/web test/e2e lint/api lint/web gen-module db/migrate db/migrate/down db/migrate/version db/seed/reference db/seed/admin db/seed/demo db/impor/kecamatan ctl/ingest ctl/kpi openapi/sync openapi/check db/backup db/restore db/backup/verify docker/backup/up docker/up docker/down docker/infra/up docker/infra/down docker/app/up docker/app/down docker/demo/up docker/demo/down clean deploy deploy/sync deploy/build deploy/save deploy/transfer deploy/init-env deploy/init-vm deploy/sync-caddy deploy/remote deploy/prune rollback status logs mongo/tunnel
+.PHONY: help setup/env dev/api dev/web build/api build/web build/gardactl test/api test/ml test/web test/e2e lint/api lint/web gen-module db/migrate db/migrate/down db/migrate/version db/seed/reference db/seed/admin db/seed/demo db/impor/kecamatan ctl/ingest ctl/kpi openapi/sync openapi/check db/backup db/restore db/backup/verify backup/kunci backup/pasang backup/now backup/list backup/status backup/verify backup/restore backup/undo backup/uji docker/backup/up docker/up docker/down docker/infra/up docker/infra/down docker/app/up docker/app/down docker/demo/up docker/demo/down clean deploy deploy/sync deploy/build deploy/save deploy/transfer deploy/init-env deploy/init-vm deploy/sync-caddy deploy/remote deploy/prune rollback status logs mongo/tunnel
 
 # Muat konfigurasi root `.env` ke environment semua target (backend, db, dsb).
 # File dibuat dari `make setup/env`. Abaikan error bila belum ada.
@@ -163,7 +163,7 @@ openapi/check: ## Gagal bila salinan embed Swagger berbeda dari sumber tunggal
 	@cmp -s packages/contracts/openapi.yaml apps/api/pkg/swagger/openapi.yaml || { echo "Beda: jalankan make openapi/sync"; exit 1; }
 	@echo "✓ OpenAPI sinkron"
 
-# ── Backup & restore (scripts/backup, lihat docs/DEPLOYMENT.md §10) ─────
+# ── Backup & restore (scripts/backup, lihat docs/BACKUP.md) ─────
 # Berjalan lewat `docker exec` ke container Postgres (PG_CONTAINER, bawaan garda-postgres).
 # Ganti PG_CONTAINER/PGUSER/PGDATABASE/BACKUP_DIR lewat environment bila perlu.
 db/backup: ## Backup database (pg_dump -Fc + checksum + manifest) ke ./backups
@@ -176,7 +176,35 @@ db/restore: ## Restore dump ke database BARU: make db/restore FILE=backups/x.dum
 	@if [ -z "$(FILE)" ] || [ -z "$(TARGET)" ]; then echo "Usage: make db/restore FILE=<dump> TARGET=<database baru>"; exit 1; fi
 	@sh scripts/backup/restore.sh "$(FILE)" --target-db "$(TARGET)"
 
-docker/backup/up: ## Nyalakan backup terjadwal (profile backup di docker/compose.infra.yaml)
+# Backup otomatis VM ke S3, pukul 08.00 dan 20.00 WIB (docs/BACKUP.md). ID kosong = backup sah terbaru.
+backup/kunci: ## Buat kunci enkripsi backup di secrets/backup (sekali saja)
+	@bash scripts/backup/vm.sh kunci
+
+backup/pasang: ## Pasang atau perbarui backup otomatis di VM
+	@bash scripts/backup/vm.sh pasang
+
+backup/now: ## Backup VM sekarang: zip, unggah, uji restore
+	@bash scripts/backup/vm.sh sekarang
+
+backup/list: ## Daftar backup di S3
+	@bash scripts/backup/vm.sh daftar
+
+backup/status: ## Kesehatan, usia, dan kapasitas backup
+	@bash scripts/backup/vm.sh status
+
+backup/verify: ## Uji restore sebuah backup tanpa mengubah database: make backup/verify [ID=...]
+	@bash scripts/backup/vm.sh verifikasi $(if $(ID),--id $(ID),)
+
+backup/restore: ## Pulihkan database VM dari backup: make backup/restore [ID=...]
+	@bash scripts/backup/vm.sh pulihkan $(if $(ID),--id $(ID),) $(if $(TANPA_BACKUP_AWAL),--tanpa-backup-awal,)
+
+backup/undo: ## Batalkan pemulihan terakhir (aktifkan lagi database sebelumnya)
+	@bash scripts/backup/vm.sh kembalikan
+
+backup/uji: ## Uji skrip backup dengan PostgreSQL sementara dan S3 tiruan
+	@python3 scripts/backup/uji_backup.py
+
+docker/backup/up: ## Nyalakan backup terjadwal lokal saja (VM memakai backup/pasang)
 	docker compose --project-directory . -f docker/compose.infra.yaml --profile backup up -d backup
 
 # ── Docker Compose targets ──────────────────────────────────────────────

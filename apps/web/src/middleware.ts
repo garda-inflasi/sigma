@@ -17,8 +17,22 @@ import {
   REFRESH_COOKIE,
   RESUME_COOKIE,
 } from "@/lib/bff/cookie-policy";
+import { HEADER_NONCE, nonceBaru, susunCsp } from "@/lib/keamanan/csp";
 import { alihkanUrlLama } from "@/lib/rute/halaman";
 import { decideEdge, type EdgeDecision } from "@/lib/rbac/edge-guard";
+
+/** Meneruskan permintaan; halaman mendapat CSP dengan nonce baru, yang juga dibaca Next.js dari header permintaan. */
+function lanjutkan(request: NextRequest): NextResponse {
+  if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
+  const nonce = nonceBaru();
+  const csp = susunCsp(nonce);
+  const headers = new Headers(request.headers);
+  headers.set(HEADER_NONCE, nonce);
+  headers.set("Content-Security-Policy", csp);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
 
 function respond(request: NextRequest, decision: EdgeDecision): NextResponse {
   let response: NextResponse;
@@ -35,7 +49,7 @@ function respond(request: NextRequest, decision: EdgeDecision): NextResponse {
       response = NextResponse.json(decision.body, { status: decision.status });
       break;
     default:
-      response = NextResponse.next();
+      response = lanjutkan(request);
   }
   if ("clearAccessCookie" in decision && decision.clearAccessCookie) {
     response.cookies.delete(ACCESS_COOKIE);

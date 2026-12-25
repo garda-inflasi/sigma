@@ -7,8 +7,9 @@ use chrono::{DateTime, Days, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use geoip::device_label;
 use http::{HeaderMap, header};
 use http_core::{ApiError, ClientIp, LimitedJson, ProblemCode};
-use kernel::{Principal, TokenClaims};
-use postgres_primary::sesi_ops::{Asal, HasilRefresh, SaringAktivitas, StatusRiwayat};
+use kernel::{Principal, TokenClaims, decode_cursor, encode_cursor};
+use postgres_primary::impersonasi_ops::Pemanggil;
+use postgres_primary::sesi_ops::{Asal, HasilRefresh, SaringAktivitas, SesiRefresh, StatusRiwayat};
 use postgres_primary::{PgAuthOps, PgDomainRepo};
 use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER};
 use security::sha256_hex;
@@ -17,6 +18,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth::new_opaque_token;
+use crate::impersonation::{impersonation_claims, pemanggil};
 use crate::live::G1LiveDeps;
 
 pub(crate) const REFRESH_TTL_HOURS: i64 = 24;
@@ -86,7 +88,7 @@ pub(crate) async fn renew_current_session(live: &G1LiveDeps, p: &Principal, asal
     Some((access, refresh))
 }
 
-async fn mark_revoked(live: &G1LiveDeps, families: &[Uuid]) {
+pub(crate) async fn mark_revoked(live: &G1LiveDeps, families: &[Uuid]) {
     if let Some(redis) = &live.redis {
         for id in families {
             redis.mark_session_revoked(&id.to_string(), DEFAULT_ACCESS_TTL_SECS as u64).await;
@@ -147,10 +149,10 @@ pub(crate) async fn refresh(
     let old_hash = sha256_hex(body.refresh_token.as_bytes());
     let new_hash = sha256_hex(new_raw.as_bytes());
     let outcome = auth.rotate_refresh_token(&old_hash, &new_hash, REFRESH_TTL_HOURS, &asal(&ip, &headers)).await;
-    let (user_id, family_id, refresh_token) = match outcome {
-        Ok(HasilRefresh::Diputar { user_id, family_id }) => (user_id, family_id, Some(new_raw)),
+    let (sesi, refresh_token) = match outcome {
+        Ok(HasilRefresh::Diputar(sesi)) => (sesi, Some(new_raw)),
         // The other tab already received the only replacement; this one keeps the shared cookie.
-        Ok(HasilRefresh::Diulang { user_id, family_id }) => (user_id, family_id, None),
+        Ok(HasilRefresh::Diulang(sesi)) => (sesi, None),
         Ok(HasilRefresh::DipakaiUlang { family_id }) => {
             tracing::warn!(%family_id, "refresh token lama dipakai ulang; sesi dicabut");
             mark_revoked(&live, &[family_id]).await;
@@ -161,17 +163,34 @@ pub(crate) async fn refresh(
         }
         Err(e) => return http_core::internal_error("auth", e),
     };
+    let SesiRefresh { user_id, family_id, impersonasi } = sesi;
+    let running = if impersonasi.is_some() {
+        match auth.check_impersonation(Pemanggil { user_id, sid: Some(family_id), impersonasi }).await {
+            Ok(Some(rec)) => Some(rec),
+            Ok(None) => {
+                mark_revoked(&live, &[family_id]).await;
+                return ApiError::new(ProblemCode::Unauthorized, "sesi impersonasi telah berakhir").into_response();
+            }
+            Err(e) => return http_core::internal_error("auth", e),
+        }
+    } else {
+        None
+    };
     let me = match domain.get_me(&user_id.to_string()).await {
         Ok(Some(me)) if me["status"] == "AKTIF" => me,
         Ok(_) => return ApiError::new(ProblemCode::Unauthorized, "pengguna tidak aktif").into_response(),
         Err(e) => return http_core::internal_error("auth", e),
     };
-    match jwt.sign(&claims_for(domain, user_id, &me, family_id).await) {
+    let claims = match &running {
+        Some(rec) => impersonation_claims(domain, &me, rec).await,
+        None => claims_for(domain, user_id, &me, family_id).await,
+    };
+    match jwt.sign(&claims) {
         Ok(access_token) => {
             let mut data = json!({
                 "access_token": access_token,
                 "token_type": "Bearer",
-                "expires_in": DEFAULT_ACCESS_TTL_SECS,
+                "expires_in": claims.exp - Utc::now().timestamp(),
             });
             if let Some(token) = refresh_token {
                 data["refresh_token"] = token.into();
@@ -183,12 +202,22 @@ pub(crate) async fn refresh(
 }
 
 pub(crate) async fn logout(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
+    let running = principal.as_ref().and_then(|Extension(p)| pemanggil(p)?.impersonasi);
     let a = match akun(deps, principal) {
         Ok(a) => a,
         Err(r) => return *r,
     };
-    if let Some(id) = a.sid {
-        if let Err(e) = a.auth.revoke_session_audited(a.uid, id, "LOGOUT", &asal(&ip, &headers)).await {
+    let asal = asal(&ip, &headers);
+    if let Some(id) = running {
+        match a.auth.end_impersonation(id, "LOGOUT", None, &asal).await {
+            Ok(ended) => mark_revoked(&a.live, ended.as_slice()).await,
+            Err(e) => return http_core::internal_error("auth", e),
+        }
+        if let Some(redis) = &a.live.redis {
+            redis.set_impersonation_status(&id.to_string(), false, 300).await;
+        }
+    } else if let Some(id) = a.sid {
+        if let Err(e) = a.auth.revoke_session_audited(a.uid, id, "LOGOUT", &asal).await {
             return http_core::internal_error("auth", e);
         }
         mark_revoked(&a.live, &[id]).await;
@@ -284,20 +313,6 @@ pub(crate) async fn list(deps: Deps, principal: Caller) -> Response {
             .collect()),
         Err(e) => http_core::internal_error("auth", e),
     }
-}
-
-fn encode_cursor(at: DateTime<Utc>, id: &str) -> String {
-    format!("{}.{id}", at.timestamp_micros())
-}
-
-/// `Ok(None)` without a cursor, `Err` for one this API did not issue.
-fn decode_cursor<T: std::str::FromStr>(raw: Option<&str>) -> Result<Option<(DateTime<Utc>, T)>, ()> {
-    let Some(raw) = raw.filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let (at, id) = raw.split_once('.').ok_or(())?;
-    let at = at.parse().ok().and_then(DateTime::from_timestamp_micros).ok_or(())?;
-    Ok(Some((at, id.parse().map_err(|_| ())?)))
 }
 
 fn page_size(limit: Option<i64>) -> i64 {
@@ -444,16 +459,6 @@ mod tests {
         assert_eq!(at("2026-12-25T08:00:00Z", true), "2026-12-25T08:00:00+00:00");
         assert_eq!(boundary(Some(""), false), Ok(None));
         assert!(boundary(Some("kemarin"), false).is_err());
-    }
-
-    #[test]
-    fn cursors_round_trip_and_reject_foreign_text() {
-        let at = DateTime::from_timestamp_micros(1_798_160_433_123_456).unwrap();
-        assert_eq!(decode_cursor::<i64>(Some(&encode_cursor(at, "42"))), Ok(Some((at, 42))));
-        assert_eq!(decode_cursor::<i64>(None), Ok(None));
-        for bad in ["42", "x.42", "1.x", "."] {
-            assert!(decode_cursor::<i64>(Some(bad)).is_err(), "{bad}");
-        }
     }
 
     #[test]

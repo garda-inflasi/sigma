@@ -27,7 +27,7 @@ pub use lock::{
     job_owner_env_key, validate_pool_budget,
 };
 pub use money::{MAX_REASONABLE_PRICE_IDR, Rupiah};
-pub use pagination::{Page, Pagination};
+pub use pagination::{Page, Pagination, decode_cursor, encode_cursor};
 pub use pii::{mask_email, mask_ip_partial, mask_nik, mask_phone, mask_token_hint};
 pub use secret::SecretString;
 pub use storage_env::{DeployEnv, S3Env, split_bucket};

@@ -49,6 +49,7 @@ mod rujukan;
 pub mod riwayat_ops;
 pub mod rute_ops;
 mod siklus_engine;
+pub mod impersonasi_ops;
 pub mod sesi_ops;
 pub mod sumber_ops;
 pub mod worker_ops;

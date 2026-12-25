@@ -19,6 +19,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::auth::backup_code_hash;
+use crate::impersonation::pemanggil;
 use crate::live::G1LiveDeps;
 use crate::sesi;
 
@@ -62,11 +63,23 @@ async fn get_me(
     let Some(Extension(p)) = principal else {
         return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
     };
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
+    let Some((repo, auth)) = deps.and_then(|Extension(d)| Some((d.domain?, d.auth_ops))) else {
         return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk profil belum di-wire").into_response();
     };
+    let running = match (auth, pemanggil(&p).filter(|c| c.impersonasi.is_some())) {
+        (Some(auth), Some(caller)) => match auth.impersonation_of(caller).await {
+            Ok(rec) => rec,
+            Err(e) => return http_core::internal_error("profile", e),
+        },
+        _ => None,
+    };
     match repo.get_me(&p.user_id).await {
-        Ok(Some(data)) => Json(json!({ "code": "OK", "data": data, "permissions": p.permissions })).into_response(),
+        Ok(Some(mut data)) => {
+            if let Some(rec) = running {
+                data["impersonasi"] = rec.meta();
+            }
+            Json(json!({ "code": "OK", "data": data, "permissions": p.permissions })).into_response()
+        }
         Ok(None) => ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response(),
         Err(e) => {
             tracing::error!(error = %e, "internal error in profile get_me");

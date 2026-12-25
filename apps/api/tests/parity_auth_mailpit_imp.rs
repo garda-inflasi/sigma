@@ -11,7 +11,7 @@ use std::time::Duration;
 use chrono::Utc;
 use email_adapter::{EmailAdapter, EmailConfig};
 use kernel::{Clock, ImpersonatedBy, ImpersonationClaim, Principal};
-use postgres_primary::sesi_ops::{Asal, HasilRefresh};
+use postgres_primary::sesi_ops::{Asal, HasilRefresh, SesiRefresh};
 use postgres_primary::{
     AksiLot, DrafBrief,
     AksiSumber, KartuBaru, Pelaku, PgAdminMasterOps, PgAuthOps, PgConfig, PgOps1721, connect_pool,
@@ -102,11 +102,11 @@ async fn auth_full_login_refresh_reuse_and_lockout_pg() {
     // 2. Normal refresh rotates rt1 -> rt2.
     let asal = Asal::new(Some("127.0.0.1"), Some("testkit/1.0"));
     let rot = ops.rotate_refresh_token(&rt1_hash, &rt2_hash, 24, &asal).await.expect("rotate ok");
-    assert_eq!(rot, HasilRefresh::Diputar { user_id: uid, family_id: fam });
+    assert_eq!(rot, HasilRefresh::Diputar(SesiRefresh { user_id: uid, family_id: fam, impersonasi: None }));
 
     // 3. The same token again right away is a second tab: no new refresh token, the session lives on.
     let again = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24, &asal).await.expect("grace window");
-    assert_eq!(again, HasilRefresh::Diulang { user_id: uid, family_id: fam });
+    assert_eq!(again, HasilRefresh::Diulang(SesiRefresh { user_id: uid, family_id: fam, impersonasi: None }));
     let sessions = ops.list_sessions(uid).await.unwrap();
     assert_eq!(sessions.len(), 1, "a rotated token is not a second session");
     assert_eq!((sessions[0].id, sessions[0].user_agent.as_deref()), (fam, Some("testkit/1.0")));

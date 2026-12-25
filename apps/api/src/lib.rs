@@ -7,15 +7,22 @@ pub mod state;
 
 use std::sync::Arc;
 
+use axum::extract::{MatchedPath, Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
 use axum::{Extension, Router};
 use chrono::Utc;
 use http_admin::{AdminAccessConfig, AdminLiveDeps};
 use http_api::G1LiveDeps;
 use http_core::{
-    ApiError, BearerAuthFn, LayerProbe, ProblemCode, RateLimitFn, RateScope, RedMetrics,
+    ApiError, BearerAuthFn, ClientIp, LayerProbe, ProblemCode, RateLimitFn, RateScope, RedMetrics,
     RouteTable, StackConfig, build_9layer_stack,
 };
 use kernel::Principal;
+use postgres_primary::PgAuthOps;
+use postgres_primary::audit_tx::{AuditWriteEvent, attach_impersonation_metadata};
+use postgres_primary::impersonasi_ops::Pemanggil;
+use postgres_primary::sesi_ops::Asal;
 use security::jwt::JwtManager;
 
 pub fn build_merged_router(
@@ -69,12 +76,12 @@ pub fn build_live_router_with_metrics(
     let bearer_auth: Option<BearerAuthFn> = jwt_manager.map(|mgr| {
         let redis = g1_deps.redis.clone();
         let domain = g1_deps.domain.clone();
-        let ops_imp = g1_deps.ops_17_21.clone();
+        let auth_imp = g1_deps.auth_ops.clone();
         let auth_fn: BearerAuthFn = Arc::new(move |token: String| {
             let mgr = Arc::clone(&mgr);
             let redis = redis.clone();
             let domain = domain.clone();
-            let ops_imp = ops_imp.clone();
+            let auth_imp = auth_imp.clone();
             Box::pin(async move {
                 let claims = mgr
                     .verify(&token)
@@ -94,11 +101,23 @@ pub fn build_live_router_with_metrics(
                     let active = match cached {
                         Some(v) => v,
                         None => {
-                            let db_active = match (
-                                &ops_imp,
-                                uuid::Uuid::parse_str(&imp.id).ok(),
-                            ) {
-                                (Some(ops), Some(sid)) => ops.is_impersonation_active(sid).await,
+                            let id = |raw: &str| uuid::Uuid::parse_str(raw).ok();
+                            let db_active = match (&auth_imp, id(&claims.user_id), id(&imp.id)) {
+                                (Some(auth), Some(user_id), Some(record)) => auth
+                                    .check_impersonation(Pemanggil {
+                                        user_id,
+                                        sid: claims.sid.as_deref().and_then(id),
+                                        impersonasi: Some(record),
+                                    })
+                                    .await
+                                    .map_err(|e| {
+                                        tracing::error!(error = %e, "gagal memeriksa sesi impersonasi");
+                                        ApiError::new(
+                                            ProblemCode::ServiceUnavailable,
+                                            "tidak dapat memverifikasi sesi impersonasi",
+                                        )
+                                    })?
+                                    .is_some(),
                                 _ => false,
                             };
                             if let Some(r) = &redis {
@@ -115,9 +134,7 @@ pub fn build_live_router_with_metrics(
                         ));
                     }
                 }
-                if let Some(ref sid) = claims.sid
-                    && claims.imp.is_none()
-                {
+                if let Some(ref sid) = claims.sid {
                     let redis_status = match &redis {
                         Some(r) => r.try_is_session_revoked(sid).await,
                         None => None,
@@ -218,6 +235,7 @@ pub fn build_live_router_with_metrics(
     let inner = Router::new()
         .merge(http_api::build_api_router())
         .merge(http_admin::build_admin_router(admin_access)?)
+        .layer(axum::middleware::from_fn_with_state(g1_deps.auth_ops.clone(), audit_impersonated_change))
         .layer(Extension(g1_deps))
         .layer(Extension(admin_deps));
 
@@ -250,4 +268,49 @@ pub fn build_live_router_with_metrics(
     };
 
     Ok(build_9layer_stack(inner, stack_cfg))
+}
+
+/// Every change made while impersonating is recorded under the account really acting, whatever the handler
+/// itself writes. Starting, switching and stopping have their own rows.
+async fn audit_impersonated_change(
+    State(auth): State<Option<Arc<PgAuthOps>>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let impersonated = req.extensions().get::<Principal>().filter(|p| p.impersonation.is_some()).cloned();
+    let method = req.method().clone();
+    let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned()).unwrap_or_default();
+    let (Some(p), Some(auth), false, false) =
+        (impersonated, auth, method.is_safe(), route.starts_with("/v1/auth/"))
+    else {
+        return next.run(req).await;
+    };
+    let asal = Asal::new(
+        req.extensions().get::<ClientIp>().map(|c| c.0.as_str()),
+        req.headers().get(http::header::USER_AGENT).and_then(|v| v.to_str().ok()),
+    );
+    let response = next.run(req).await;
+    let status = response.status().as_u16();
+    let (actor, id) = p
+        .impersonation
+        .as_ref()
+        .map(|imp| (uuid::Uuid::parse_str(&imp.by.user_id).ok(), imp.id.clone()))
+        .unwrap_or_default();
+    let metadata = serde_json::json!({ "metode": method.as_str(), "rute": route, "status": status });
+    let event = AuditWriteEvent {
+        hasil: match status {
+            401 | 403 => "DITOLAK",
+            400.. => "GAGAL",
+            _ => "BERHASIL",
+        }
+        .into(),
+        ip: asal.ip,
+        user_agent: asal.user_agent,
+        metadata: attach_impersonation_metadata(Some(metadata), Some(&p)),
+        ..AuditWriteEvent::baru(actor, "IMPERSONASI_AKSI", "impersonasi_sesi", id)
+    };
+    if let Err(e) = auth.record_impersonated_request(event).await {
+        tracing::error!(error = %e, "gagal mencatat perubahan selama impersonasi");
+    }
+    response
 }

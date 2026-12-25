@@ -37,11 +37,19 @@ impl Asal {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SesiRefresh {
+    pub user_id: Uuid,
+    pub family_id: Uuid,
+    /// The caller must check that this impersonation may still go on before issuing an access token.
+    pub impersonasi: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HasilRefresh {
     /// The new token is stored and replaces the old one.
-    Diputar { user_id: Uuid, family_id: Uuid },
+    Diputar(SesiRefresh),
     /// Simultaneous refresh within the grace window: only a new access token may be issued.
-    Diulang { user_id: Uuid, family_id: Uuid },
+    Diulang(SesiRefresh),
     /// An old token was used again: the whole session has been revoked.
     DipakaiUlang { family_id: Uuid },
 }
@@ -110,33 +118,39 @@ fn unik(mut ids: Vec<Uuid>) -> Vec<Uuid> {
     ids
 }
 
-struct TokenBaru<'a> {
-    user_id: Uuid,
-    family_id: Uuid,
-    hash: &'a str,
-    mulai: DateTime<Utc>,
-    ttl_hours: i64,
+pub(crate) struct TokenBaru<'a> {
+    pub user_id: Uuid,
+    pub family_id: Uuid,
+    pub hash: &'a str,
+    pub mulai: DateTime<Utc>,
+    pub ttl_hours: i64,
+    /// Impersonation this session belongs to and when that ends.
+    pub impersonasi: Option<(Uuid, Option<DateTime<Utc>>)>,
 }
 
-async fn simpan_token(
+pub(crate) async fn simpan_token(
     tx: &mut Transaction<'_, Postgres>,
     token: TokenBaru<'_>,
     asal: &Asal,
 ) -> Result<(), KernelError> {
     let now = Utc::now();
+    let expires = now + Duration::hours(token.ttl_hours);
+    let impersonation_end = token.impersonasi.and_then(|i| i.1);
     sqlx::query(
         "INSERT INTO refresh_tokens
-           (user_id, token_hash, family_id, ip, user_agent, expires_at, created_at, last_used_at, session_started_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)",
+           (user_id, token_hash, family_id, ip, user_agent, expires_at, created_at, last_used_at,
+            session_started_at, impersonasi_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)",
     )
     .bind(token.user_id)
     .bind(token.hash)
     .bind(token.family_id)
     .bind(&asal.ip)
     .bind(&asal.user_agent)
-    .bind(now + Duration::hours(token.ttl_hours))
+    .bind(impersonation_end.map_or(expires, |end| end.min(expires)))
     .bind(now)
     .bind(token.mulai)
+    .bind(token.impersonasi.map(|i| i.0))
     .execute(&mut **tx)
     .await
     .map_err(db("simpan refresh token"))?;
@@ -193,9 +207,10 @@ impl PgAuthOps {
     ) -> Result<HasilRefresh, KernelError> {
         let mut tx = self.pool().begin().await.map_err(db("mulai refresh"))?;
         let row = sqlx::query(
-            "SELECT id, user_id, family_id, expires_at, revoked_at, rotated_at, session_started_at,
-                    impersonasi_id IS NOT NULL AS impersonasi
-               FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE",
+            "SELECT t.id, t.user_id, t.family_id, t.expires_at, t.revoked_at, t.rotated_at, t.session_started_at,
+                    t.impersonasi_id, i.kedaluwarsa_pada AS impersonasi_sampai
+               FROM refresh_tokens t LEFT JOIN impersonasi_sesi i ON i.id = t.impersonasi_id
+              WHERE t.token_hash = $1 FOR UPDATE OF t",
         )
         .bind(old_hash)
         .fetch_optional(&mut *tx)
@@ -208,10 +223,7 @@ impl PgAuthOps {
         let user_id: Uuid = row.get("user_id");
         let family_id: Uuid = row.get("family_id");
         let rotated_at: Option<DateTime<Utc>> = row.get("rotated_at");
-        // Impersonation tokens cannot be renewed here: the result would be a plain session of the target.
-        if row.get("impersonasi") {
-            return Err(KernelError::Unauthorized("sesi impersonasi tidak dapat diperpanjang".into()));
-        }
+        let sesi = SesiRefresh { user_id, family_id, impersonasi: row.get("impersonasi_id") };
 
         if let Some(rotated) = rotated_at {
             let live: bool = sqlx::query_scalar(&format!(
@@ -225,7 +237,7 @@ impl PgAuthOps {
                 return Err(KernelError::Unauthorized("sesi sudah berakhir".into()));
             }
             if now - rotated <= Duration::seconds(REFRESH_GRACE_SECS) {
-                return Ok(HasilRefresh::Diulang { user_id, family_id });
+                return Ok(HasilRefresh::Diulang(sesi));
             }
             sqlx::query("UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL")
                 .bind(family_id)
@@ -255,9 +267,11 @@ impl PgAuthOps {
             .await
             .map_err(db("tandai token lama"))?;
         let mulai = row.get("session_started_at");
-        simpan_token(&mut tx, TokenBaru { user_id, family_id, hash: new_hash, mulai, ttl_hours }, asal).await?;
+        let impersonasi = sesi.impersonasi.map(|id| (id, row.get("impersonasi_sampai")));
+        let token = TokenBaru { user_id, family_id, hash: new_hash, mulai, ttl_hours, impersonasi };
+        simpan_token(&mut tx, token, asal).await?;
         tx.commit().await.map_err(db("simpan refresh"))?;
-        Ok(HasilRefresh::Diputar { user_id, family_id })
+        Ok(HasilRefresh::Diputar(sesi))
     }
 
     /// After a credential change: revoke every other session and give the current one a new token.
@@ -293,7 +307,8 @@ impl PgAuthOps {
         .await
         .map_err(db("pensiunkan token lama"))?;
         let mulai = mulai.unwrap_or_else(Utc::now);
-        simpan_token(&mut tx, TokenBaru { user_id, family_id, hash: new_hash, mulai, ttl_hours }, asal).await?;
+        let token = TokenBaru { user_id, family_id, hash: new_hash, mulai, ttl_hours, impersonasi: None };
+        simpan_token(&mut tx, token, asal).await?;
         tx.commit().await.map_err(db("simpan sesi"))?;
         Ok((family_id, revoked))
     }

@@ -177,6 +177,23 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Error of one feature: the status and title of `kind`, a `code` the client acts on, and optional `data`.
+pub fn coded_error(kind: ProblemCode, code: &str, detail: &str, data: Option<serde_json::Value>) -> Response {
+    let mut body = serde_json::json!({
+        "type": format!("https://garda-inflasi.id/problems/{}", code.to_lowercase()),
+        "title": kind.title(),
+        "status": kind.status().as_u16(),
+        "detail": detail,
+        "code": code,
+    });
+    if let Some(data) = data {
+        body["data"] = data;
+    }
+    let mut resp = (kind.status(), body.to_string()).into_response();
+    resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
+    resp
+}
+
 /// Generic Indonesian message returned for `ProblemCode::InternalError` so internal/SQL details
 /// never leak to HTTP callers.
 pub const INTERNAL_ERROR_DETAIL: &str = "Terjadi kesalahan internal server.";

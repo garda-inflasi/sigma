@@ -49,6 +49,8 @@ mod rujukan;
 pub mod riwayat_ops;
 pub mod rute_ops;
 mod siklus_engine;
+pub mod impersonasi_ops;
+pub mod sesi_ops;
 pub mod sumber_ops;
 pub mod worker_ops;
 
@@ -63,7 +65,7 @@ pub use brief_ops::DrafBrief;
 pub use cold_storage_ops::{AksiLot, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas};
 pub use crawler_dataset_ops::{GrupDataset, PgCrawlerDatasetOps, RunDataset, SaringRunDataset};
 pub use audit_tx::{AuditWriteEvent, attach_impersonation_metadata, record_audit_tx};
-pub use auth_ops::{PgAuthOps, RefreshRotationResult};
+pub use auth_ops::PgAuthOps;
 pub use dashboard_ops::Wilayah;
 pub use domain::{PgDomainRepo, UserListQuery};
 pub use hnt_ops::{FiskalBaris, HarianBaris, InflasiBaris, PgHntOps, ProyeksiBaris, RataBaris, SaringHnt};

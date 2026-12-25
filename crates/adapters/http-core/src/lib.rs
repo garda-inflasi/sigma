@@ -16,7 +16,7 @@ pub use extract::{LimitedJson, MAX_JSON_DEPTH, validate_json_depth};
 pub use headers::{SECURITY_HEADERS, apply_security_headers};
 pub use metrics::{LATENCY_BUCKETS_SECS, RedMetrics};
 pub use problem::{
-    ApiError, INTERNAL_ERROR_DETAIL, ProblemBody, ProblemCode, V1CompatEnvelope, internal_error,
+    ApiError, INTERNAL_ERROR_DETAIL, ProblemBody, ProblemCode, V1CompatEnvelope, coded_error, internal_error,
     map_kernel_error, rate_limited_response,
 };
 pub use redact::{is_sensitive_field, is_sensitive_header, redact_json_value};

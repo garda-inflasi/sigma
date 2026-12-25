@@ -32,6 +32,7 @@ import {
   sesiApi,
   test,
   tungguTenang,
+  KUNCI_ADMIN,
 } from "./fixtures";
 import { cariPengguna } from "./pengguna-helpers";
 
@@ -62,6 +63,7 @@ async function goApi(
       "Content-Type": "application/json",
       Origin: BASE_URL,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...KUNCI_ADMIN,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

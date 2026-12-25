@@ -395,22 +395,34 @@ where
                     // Enforce `wajib_ganti_password` & `wajib_setup_mfa` allowlists live!
                     if let Some(principal) = req.extensions().get::<kernel::Principal>() {
                         let path = req.uri().path();
-                        if principal.password_change_required
-                            && !identity::is_allowed_during_password_change(path)
+                        // Reading the own profile stays open during a forced step, changing it does not.
+                        let edits_profile = path == "/v1/auth/me" && *req.method() != Method::GET;
+                        if principal.impersonation.is_some()
+                            && identity::is_forbidden_during_impersonation(req.method().as_str(), path)
                         {
                             use axum::response::IntoResponse;
                             return Ok(ApiError::new(
-                                ProblemCode::Forbidden,
+                                ProblemCode::ImpersonationRestricted,
+                                "Aksi ini tidak tersedia selama impersonasi. Kembali ke akun asli terlebih dahulu",
+                            )
+                            .into_response());
+                        }
+                        if principal.password_change_required
+                            && (edits_profile || !identity::is_allowed_during_password_change(path))
+                        {
+                            use axum::response::IntoResponse;
+                            return Ok(ApiError::new(
+                                ProblemCode::PasswordChangeRequired,
                                 "wajib mengganti kata sandi sebelum mengakses endpoint ini",
                             )
                             .into_response());
                         }
                         if principal.mfa_setup_required
-                            && !identity::is_allowed_during_mfa_setup(path)
+                            && (edits_profile || !identity::is_allowed_during_mfa_setup(path))
                         {
                             use axum::response::IntoResponse;
                             return Ok(ApiError::new(
-                                ProblemCode::Forbidden,
+                                ProblemCode::MfaSetupRequired,
                                 "wajib mengaktifkan MFA sebelum mengakses endpoint ini",
                             )
                             .into_response());

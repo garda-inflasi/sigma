@@ -1358,6 +1358,7 @@ dependencies = [
  "backoffice",
  "chrono",
  "email-adapter",
+ "geoip",
  "http",
  "http-core",
  "kernel",

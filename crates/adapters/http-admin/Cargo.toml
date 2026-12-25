@@ -12,6 +12,7 @@ axum.workspace = true
 backoffice = { path = "../../contexts/backoffice" }
 chrono.workspace = true
 email-adapter = { path = "../email" }
+geoip = { path = "../geoip" }
 http.workspace = true
 http-core = { path = "../http-core" }
 kernel = { path = "../../kernel" }

@@ -1,6 +1,9 @@
 //! Pagination request/response primitives shared across read models and repositories.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::KernelError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pagination {
@@ -36,6 +39,37 @@ impl<T> Page<T> {
             items,
             total,
             next_cursor,
+        }
+    }
+}
+
+/// Position after a row in a list ordered by time and id.
+pub fn encode_cursor(at: DateTime<Utc>, id: &str) -> String {
+    format!("{}.{id}", at.timestamp_micros())
+}
+
+/// `Ok(None)` without a cursor, an error for one this API did not issue.
+pub fn decode_cursor<T: std::str::FromStr>(raw: Option<&str>) -> Result<Option<(DateTime<Utc>, T)>, KernelError> {
+    let Some(raw) = raw.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    raw.split_once('.')
+        .and_then(|(at, id)| Some((DateTime::from_timestamp_micros(at.parse().ok()?)?, id.parse().ok()?)))
+        .map(Some)
+        .ok_or_else(|| KernelError::Validation("cursor tidak valid".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursors_round_trip_and_reject_foreign_text() {
+        let at = DateTime::from_timestamp_micros(1_798_160_433_123_456).unwrap();
+        assert_eq!(decode_cursor::<i64>(Some(&encode_cursor(at, "42"))).unwrap(), Some((at, 42)));
+        assert_eq!(decode_cursor::<i64>(None).unwrap(), None);
+        for bad in ["42", "x.42", "1.x", "."] {
+            assert!(decode_cursor::<i64>(Some(bad)).is_err(), "{bad}");
         }
     }
 }

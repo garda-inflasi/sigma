@@ -7,6 +7,8 @@ import { getLingkunganData, useUi, type LingkunganData } from "@/lib/stores/ui-s
 import type { LampiranMlResponse } from "./ml-prod";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+/** Rute admin yang butuh kunci klien, jadi lewat BFF (`lib/bff/admin-api.ts`) dan bukan langsung ke API. */
+export const ADMIN_BASE = "/api/admin";
 export const MODE_MOCK = !API_BASE;
 export const HEADER_DATA_ENV = "X-Garda-Data-Env";
 
@@ -25,13 +27,14 @@ export interface ApiEnvelope<T> {
 async function kirimApi<T>(
   path: string,
   init: RequestInit & { idempotencyKey?: string },
+  base = API_BASE,
 ): Promise<ApiEnvelope<T> & { res: Response }> {
   const { idempotencyKey, headers, ...rest } = init;
   const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
   const envAktif = getLingkunganData();
   // 401 karena access token habis/dicabut → refresh senyap lalu ulangi sekali (lihat sesi-client).
   // Init berupa fungsi: token CSRF dibaca ulang saat permintaan diulang setelah refresh.
-  const res = await fetchSesi(`${API_BASE}${path}`, () => ({
+  const res = await fetchSesi(`${base}${path}`, () => ({
     credentials: "include",
     ...rest,
     headers: {
@@ -83,6 +86,11 @@ async function kirimApi<T>(
 
 export async function apiFetch<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
   return (await kirimApi<T>(path, init)).data;
+}
+
+/** Seperti `apiFetch`, untuk rute admin yang diteruskan BFF. */
+export async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await kirimApi<T>(path, init, ADMIN_BASE)).data;
 }
 
 /** Memuat respons lengkap termasuk lampiran `ml` (hasil training) bila dikirim backend. */

@@ -79,8 +79,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Mulai impersonasi ber-klaim imp",
-        "x-permission": "impersonasi.kelola"
+        "summary": "Mulai atau ganti impersonasi menurut kebijakan"
       }
     },
     "/v1/auth/impersonation/stop": {

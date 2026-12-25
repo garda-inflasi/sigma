@@ -105,6 +105,11 @@ export async function masukSebagai(
   await page.context().addCookies(cookies);
 }
 
+/** Rute admin API menuntut kunci ini bila `ADMIN_CLIENT_KEY` server terisi. */
+export const KUNCI_ADMIN: Record<string, string> = process.env.E2E_ADMIN_CLIENT_KEY
+  ? { "X-Client-Key": process.env.E2E_ADMIN_CLIENT_KEY }
+  : {};
+
 /**
  * Klien API Go (`/api/v1/…`) sebagai akun tertentu, untuk menyiapkan atau membersihkan data uji.
  * `sandi` hanya perlu diisi untuk akun uji sementara yang kata sandinya bukan `SANDI_DEMO`.
@@ -119,6 +124,7 @@ export async function apiSebagai(
     extraHTTPHeaders: {
       Authorization: `Bearer ${accessToken}`,
       Origin: BASE_URL,
+      ...KUNCI_ADMIN,
     },
   });
 }

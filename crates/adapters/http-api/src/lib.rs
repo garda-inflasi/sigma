@@ -29,6 +29,7 @@ pub mod openapi;
 pub mod policy_brief;
 pub mod prediksi;
 pub mod profile;
+mod sesi;
 pub mod siklus;
 pub mod spasial;
 pub mod sumber_data;

@@ -27,7 +27,7 @@ import type { UndanganWire } from "@/lib/api/pengguna-undangan";
 import type { ImporWire } from "@/lib/pengguna/impor";
 import type { UndangPenggunaInput } from "@/lib/pengguna/undang";
 
-const API_BASE = process.env.GO_API_BASE_URL || "http://localhost:8080/v1";
+export const API_BASE = process.env.GO_API_BASE_URL || "http://localhost:8080/v1";
 
 interface ApiResponse<T> {
   code: string;
@@ -83,6 +83,12 @@ export async function headerKlien(): Promise<Record<string, string>> {
   }
 }
 
+/** Kunci BFF yang diwajibkan API di rute admin bila `ADMIN_CLIENT_KEY` terisi. Jangan pernah dikirim ke peramban. */
+export function headerKunciKlien(): Record<string, string> {
+  const kunci = process.env.ADMIN_CLIENT_KEY;
+  return kunci ? { "X-Client-Key": kunci } : {};
+}
+
 /**
  * Internal fetch to the Go backend.
  * This is server-to-server, no cookies or CSRF needed.
@@ -99,6 +105,7 @@ export async function apiFetch<T>(
       "Content-Type": "application/json",
       Accept: "application/json",
       ...(await headerKlien()),
+      ...headerKunciKlien(),
       ...options.headers,
     },
   });
@@ -689,6 +696,7 @@ export const userApi = {
       headers: {
         Accept: "text/csv",
         ...(await headerKlien()),
+        ...headerKunciKlien(),
         ...bearer(accessToken),
       },
     });

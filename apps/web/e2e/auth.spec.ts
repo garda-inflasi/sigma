@@ -138,7 +138,7 @@ test("lupa kata sandi → email Mailpit → atur ulang → masuk dengan sandi ba
   let path = "";
   await test.step("ambil tautan dari kotak masuk Mailpit", async () => {
     const email = await tungguEmail(uReset.email);
-    expect(email.subjek).toContain("Reset Password");
+    expect(email.subjek).toContain("Reset Kata Sandi");
     ({ path } = tautanReset(email.isi));
   });
 

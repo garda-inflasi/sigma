@@ -6,12 +6,7 @@ all-features = false
 [advisories]
 # Existing transitive advisories documented per-ID for follow-up lockfile/major upgrades (not introduced by Tasks 01-05):
 ignore = [
-    { id = "RUSTSEC-2025-0132", reason = "Transitive upstream advisory (tracked for dependency upgrade)" },
-    { id = "RUSTSEC-2026-0194", reason = "Transitive quick-xml advisory (tracked for dependency upgrade)" },
-    { id = "RUSTSEC-2026-0195", reason = "Transitive quick-xml advisory (tracked for dependency upgrade)" },
-    { id = "RUSTSEC-2026-0435", reason = "Transitive thrift advisory via parquet 55 (tracked for parquet upgrade)" },
     { id = "RUSTSEC-2026-0543", reason = "Upstream chrono unmaintained notice (tracked for migration review)" },
-    { id = "RUSTSEC-2026-0595", reason = "parquet 55 encrypted bloom filter; workspace does not write encrypted Parquet with bloom filters (tracked for parquet >=56)" },
 ]
 
 [licenses]

@@ -68,42 +68,34 @@ fn map_err(e: KernelError) -> Response {
     ApiError::new(code, detail).into_response()
 }
 
-async fn list_my_tasks(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+async fn list_my_tasks(deps: Option<Extension<G1LiveDeps>>, principal: Option<Extension<Principal>>) -> Response {
+    let hasil = async {
+        let (p, uid) = pemanggil(principal)?;
+        let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("lapangan"))) };
+        let ops = live.ops_05_10.clone().ok_or_else(|| Box::new(tidak_siap("lapangan")))?;
+        let c = cakupan(&live, uid, p.has_permission("tugas.kelola")).await?;
+        ops.lapangan_tugas(&c).await.map(ok).map_err(|e| Box::new(map_err(e)))
     };
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk lapangan belum di-wire").into_response();
-    };
-    match repo.list_my_tasks(&p.user_id).await {
-        Ok(data) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Err(e) => map_err(e),
-    }
+    hasil.await.unwrap_or_else(|r| *r)
 }
 
 async fn get_task_detail(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
-    Path(id): Path<i64>,
+    Path(rujukan): Path<String>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let hasil = async {
+        let (p, uid) = pemanggil(principal)?;
+        let Some(Extension(live)) = deps else { return Err(Box::new(tidak_siap("lapangan"))) };
+        let ops = live.ops_05_10.clone().ok_or_else(|| Box::new(tidak_siap("lapangan")))?;
+        let c = cakupan(&live, uid, p.has_permission("tugas.kelola")).await?;
+        match ops.lapangan_tugas_detail(&rujukan, &c).await {
+            Ok(Some(tugas)) => Ok(ok(tugas)),
+            Ok(None) => Err(Box::new(galat(ProblemCode::NotFound, "tugas tidak ditemukan"))),
+            Err(e) => Err(Box::new(map_err(e))),
+        }
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter lapangan belum di-wire").into_response();
-    };
-    let can_manage = p.has_permission("tugas.kelola");
-    match ops.get_tugas_detail(id, uid, can_manage).await {
-        Ok(Some(data)) => Json(json!({ "code": "OK", "data": data })).into_response(),
-        Ok(None) => ApiError::new(ProblemCode::NotFound, "tugas tidak ditemukan").into_response(),
-        Err(e) => map_err(e),
-    }
+    hasil.await.unwrap_or_else(|r| *r)
 }
 
 /// Rows the caller works with: their own tasks, or the scope of their role when they manage tasks.

@@ -137,6 +137,9 @@ pub struct LoginUserRecord {
     pub kabupaten_kode: Option<String>,
 }
 
+/// Batas baris satu ekspor pengguna; daftar per halaman dibatasi jauh lebih kecil oleh handlernya.
+pub const EKSPOR_PENGGUNA_MAKS_BARIS: i64 = 20_000;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UserListQuery<'a> {
     pub search: Option<&'a str>,
@@ -147,6 +150,8 @@ pub struct UserListQuery<'a> {
     pub terkunci: Option<&'a str>,
     pub sort: Option<&'a str>,
     pub arah: Option<&'a str>,
+    /// Hanya pengguna ini; `None` = tanpa batasan id.
+    pub ids: Option<&'a [Uuid]>,
     pub limit: i64,
     pub offset: i64,
 }
@@ -289,15 +294,9 @@ impl PgDomainRepo {
     ) -> Result<(Vec<Value>, i64), KernelError> {
         self.list_users_query(UserListQuery {
             search,
-            peran: None,
-            status: None,
-            lapis: None,
-            mfa: None,
-            terkunci: None,
-            sort: None,
-            arah: None,
             limit,
             offset,
+            ..Default::default()
         })
         .await
     }
@@ -351,7 +350,8 @@ impl PgDomainRepo {
              AND ($3::text IS NULL OR p.status::text = $3)
              AND ($4::text IS NULL OR p.lapis::text = $4)
              AND ($5::bool IS NULL OR p.mfa_aktif = $5)
-             AND ($6::bool IS NULL OR (kl.terkunci_sampai IS NOT NULL) = $6)";
+             AND ($6::bool IS NULL OR (kl.terkunci_sampai IS NOT NULL) = $6)
+             AND ($7::uuid[] IS NULL OR p.id = ANY($7))";
 
         let count_sql = format!("SELECT COUNT(*) {where_sql}");
         let total: i64 = sqlx::query_scalar(&count_sql)
@@ -361,6 +361,7 @@ impl PgDomainRepo {
             .bind(lapis)
             .bind(mfa)
             .bind(terkunci)
+            .bind(q.ids)
             .fetch_one(&self.pool)
             .await
             .map_err(|e| map_err("count_users_q", e))?;
@@ -371,7 +372,7 @@ impl PgDomainRepo {
                     p.terakhir_masuk, p.dibuat_pada, kl.terkunci_sampai
              {where_sql}
              ORDER BY {order_col} {order_dir} NULLS LAST, p.id {order_dir}
-             LIMIT $7 OFFSET $8"
+             LIMIT $8 OFFSET $9"
         );
         let rows = sqlx::query(&list_sql)
             .bind(&search_pat)
@@ -380,7 +381,8 @@ impl PgDomainRepo {
             .bind(lapis)
             .bind(mfa)
             .bind(terkunci)
-            .bind(q.limit.clamp(1, 200))
+            .bind(q.ids)
+            .bind(q.limit.clamp(1, EKSPOR_PENGGUNA_MAKS_BARIS))
             .bind(q.offset.max(0))
             .fetch_all(&self.pool)
             .await
@@ -471,41 +473,6 @@ impl PgDomainRepo {
                     "nama": nama,
                     "deskripsi": r.get::<Option<String>, _>("deskripsi"),
                     "kelompok": r.get::<Option<String>, _>("kelompok"),
-                })
-            })
-            .collect())
-    }
-
-    // ── Core Domain G2 / G3 Reads ───────────────────────────────────────────
-
-    pub async fn list_my_tasks(&self, user_id: &str) -> Result<Vec<Value>, KernelError> {
-        let uid = Uuid::parse_str(user_id)
-            .map_err(|_| KernelError::Validation("user_id bukan UUID valid".into()))?;
-        let rows = sqlx::query(
-            "SELECT id, kode, judul, pasar_id, tipe::text AS tipe, status::text AS status,
-                    target, jumlah_selesai, tenggat
-               FROM tugas_lapangan
-              WHERE petugas_id = $1
-              ORDER BY tenggat ASC LIMIT 100",
-        )
-        .bind(uid)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_err("list_my_tasks", e))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                json!({
-                    "id": r.get::<i64, _>("id").to_string(),
-                    "kode": r.get::<Option<String>, _>("kode"),
-                    "judul": r.get::<String, _>("judul"),
-                    "pasar_id": r.get::<String, _>("pasar_id"),
-                    "tipe": r.get::<String, _>("tipe"),
-                    "status": r.get::<String, _>("status"),
-                    "target": r.get::<i32, _>("target"),
-                    "jumlah_selesai": r.get::<i32, _>("jumlah_selesai"),
-                    "tenggat": r.get::<DateTime<Utc>, _>("tenggat"),
                 })
             })
             .collect())

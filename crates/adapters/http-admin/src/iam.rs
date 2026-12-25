@@ -237,20 +237,12 @@ struct PageQuery {
     terkunci: Option<String>,
     sort: Option<String>,
     arah: Option<String>,
+    ids: Option<String>,
     page: Option<i64>,
     limit: Option<i64>,
 }
 
-async fn list_users(
-    State(cfg): State<AdminAccessConfig>,
-    deps: Option<Extension<AdminLiveDeps>>,
-    headers: HeaderMap,
-    Query(q): Query<PageQuery>,
-) -> Response {
-    if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
-    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk IAM belum di-wire").into_response();
-    };
+fn saringan_tidak_valid(q: &PageQuery) -> Option<Response> {
     for (field, val) in [
         ("q", q.q.as_deref()),
         ("peran", q.peran.as_deref()),
@@ -264,12 +256,28 @@ async fn list_users(
         if let Some(s) = val
             && (s.len() > 200 || reject_unsafe_chars(field, s, false).is_err())
         {
-            return ApiError::new(
+            return Some(ApiError::new(
                 ProblemCode::ValidationFailed,
                 format!("parameter filter {field} tidak valid"),
             )
-            .into_response();
+            .into_response());
         }
+    }
+    None
+}
+
+async fn list_users(
+    State(cfg): State<AdminAccessConfig>,
+    deps: Option<Extension<AdminLiveDeps>>,
+    headers: HeaderMap,
+    Query(q): Query<PageQuery>,
+) -> Response {
+    if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
+    let Some(repo) = deps.and_then(|Extension(d)| d.domain) else {
+        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk IAM belum di-wire").into_response();
+    };
+    if let Some(galat) = saringan_tidak_valid(&q) {
+        return galat;
     }
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let page = q.page.unwrap_or(1).max(1);
@@ -283,6 +291,7 @@ async fn list_users(
             terkunci: q.terkunci.as_deref(),
             sort: q.sort.as_deref(),
             arah: q.arah.as_deref(),
+            ids: None,
             limit,
             offset: (page - 1) * limit,
         })
@@ -332,27 +341,77 @@ async fn list_permissions(
     }
 }
 
+/// `GET /users/ekspor`: CSV dengan saringan daftar yang sama dan, opsional, hanya id terpilih.
 async fn export_users(
     State(cfg): State<AdminAccessConfig>,
     deps: Option<Extension<AdminLiveDeps>>,
+    principal: Option<Extension<Principal>>,
     headers: HeaderMap,
+    Query(q): Query<PageQuery>,
 ) -> Response {
+    const MAKS_ID: usize = 500;
     if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops) else {
+    let Some((ops, repo)) = deps.and_then(|Extension(d)| d.ops.zip(d.domain)) else {
         return ApiError::new(ProblemCode::ServiceUnavailable, "adapter IAM belum di-wire").into_response();
     };
-    match ops.export_users_csv().await {
+    if let Some(galat) = saringan_tidak_valid(&q) {
+        return galat;
+    }
+    // Nilai asing atau pilihan yang ternyata kosong tidak boleh diam-diam menjadi "semua pengguna".
+    for (nama, nilai) in [("mfa", &q.mfa), ("terkunci", &q.terkunci)] {
+        if nilai.as_deref().is_some_and(|v| !matches!(v.trim(), "" | "true" | "false")) {
+            return ApiError::new(ProblemCode::ValidationFailed, format!("parameter {nama} harus true atau false")).into_response();
+        }
+    }
+    let ids = match q.ids.as_deref().map(|s| s.split(',').map(|id| Uuid::parse_str(id.trim())).collect::<Result<Vec<_>, _>>()) {
+        None => None,
+        Some(Ok(ids)) if ids.len() <= MAKS_ID => Some(ids),
+        Some(Ok(_)) => {
+            return ApiError::new(ProblemCode::ValidationFailed, format!("Pilih paling banyak {MAKS_ID} pengguna, atau ekspor semua hasil filter.")).into_response();
+        }
+        Some(Err(_)) => return ApiError::new(ProblemCode::ValidationFailed, "Daftar id pengguna tidak valid.").into_response(),
+    };
+    let (items, total) = match repo
+        .list_users_query(postgres_primary::UserListQuery {
+            search: q.q.as_deref(),
+            peran: q.peran.as_deref(),
+            status: q.status.as_deref(),
+            lapis: q.lapis.as_deref(),
+            mfa: q.mfa.as_deref(),
+            terkunci: q.terkunci.as_deref(),
+            sort: None,
+            arah: None,
+            ids: ids.as_deref(),
+            limit: postgres_primary::EKSPOR_PENGGUNA_MAKS_BARIS,
+            offset: 0,
+        })
+        .await
+    {
+        Ok(v) => v,
+        Err(e) => return map_iam_err(e),
+    };
+    let terpotong = total > postgres_primary::EKSPOR_PENGGUNA_MAKS_BARIS;
+    let saringan = json!({
+        "baris": items.len(), "terpotong": terpotong, "search": q.q, "peran": q.peran, "status": q.status,
+        "lapis": q.lapis, "mfa": q.mfa, "terkunci": q.terkunci, "jumlah_id": ids.as_ref().map_or(0, Vec::len),
+    });
+    let p_ref = principal.as_ref().map(|Extension(p)| p);
+    match ops.export_users_csv(&items, saringan, p_ref).await {
         Ok(csv) => {
-            let mut resp = Response::new(axum::body::Body::from(csv));
-            *resp.status_mut() = StatusCode::OK;
-            resp.headers_mut().insert(
-                http::header::CONTENT_TYPE,
-                http::HeaderValue::from_static("text/csv; charset=utf-8"),
-            );
-            resp.headers_mut().insert(
-                http::header::CONTENT_DISPOSITION,
-                http::HeaderValue::from_static("attachment; filename=\"users.csv\""),
-            );
+            let tanggal = (Utc::now() + chrono::TimeDelta::hours(7)).format("%Y-%m-%d");
+            let mut resp = (
+                [
+                    ("content-type", "text/csv; charset=utf-8".to_string()),
+                    ("content-disposition", format!("attachment; filename=\"pengguna-{tanggal}.csv\"")),
+                    ("cache-control", "no-store".to_string()),
+                    ("x-export-rows", items.len().to_string()),
+                ],
+                csv,
+            )
+                .into_response();
+            if terpotong {
+                resp.headers_mut().insert("x-export-truncated", http::HeaderValue::from_static("true"));
+            }
             resp
         }
         Err(e) => map_iam_err(e),
@@ -363,11 +422,14 @@ async fn get_user(
     State(cfg): State<AdminAccessConfig>,
     deps: Option<Extension<AdminLiveDeps>>,
     headers: HeaderMap,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
 ) -> Response {
     if let Err(e) = check_client_key(&cfg, &headers) { return e.into_response(); }
     let Some(ops) = deps.and_then(|Extension(d)| d.ops) else {
         return ApiError::new(ProblemCode::ServiceUnavailable, "adapter IAM belum di-wire").into_response();
+    };
+    let Ok(id) = Uuid::parse_str(&id) else {
+        return ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response();
     };
     match ops.get_user_by_id(id).await {
         Ok(Some(data)) => Json(json!({ "code": "OK", "data": data })).into_response(),
@@ -1060,8 +1122,20 @@ async fn import_users_csv(
         return ApiError::new(ProblemCode::PayloadTooLarge, "ukuran CSV melebihi batas 1 MB").into_response();
     }
     let p_ref = principal.as_ref().map(|Extension(p)| p);
-    match ops.import_users_csv_with_options_tx(&csv_owned, dry_run, email_aktif, p_ref).await {
-        Ok(report) => Json(json!({ "code": "OK", "data": report })).into_response(),
+    match ops.import_users_csv_with_options_tx(&csv_owned, dry_run, email_aktif, new_opaque_token, p_ref).await {
+        Ok((report, undangan)) => {
+            // Ratusan email lewat SMTP bisa makan waktu bermenit-menit; kirim di latar supaya jawaban tidak menunggu.
+            if let Some(email) = live.email.filter(|_| !undangan.is_empty()) {
+                tokio::spawn(async move {
+                    for u in undangan {
+                        if let Err(err) = email.send_invitation(&u.email, &u.nama, &u.token).await {
+                            tracing::error!(error = %err, user_id = %u.user_id, "gagal mengirim email undangan impor");
+                        }
+                    }
+                });
+            }
+            Json(json!({ "code": "OK", "data": report })).into_response()
+        }
         Err(e) => map_iam_err(e),
     }
 }

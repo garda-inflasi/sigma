@@ -66,16 +66,9 @@ impl GeoIpAdapter {
             });
         }
         let reader = self.reader.as_ref()?;
-        let city: geoip2::City<'_> = reader.lookup(ip).ok()?;
-        let country = city
-            .country
-            .and_then(|c| c.iso_code)
-            .map(ToOwned::to_owned);
-        let city_name = city
-            .city
-            .and_then(|c| c.names)
-            .and_then(|m| m.get("en").copied())
-            .map(ToOwned::to_owned);
+        let city: geoip2::City<'_> = reader.lookup(ip).ok()?.decode().ok()??;
+        let country = city.country.iso_code.map(ToOwned::to_owned);
+        let city_name = city.city.names.english.map(ToOwned::to_owned);
         Some(GeoLocation {
             country,
             city: city_name,

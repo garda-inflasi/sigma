@@ -5,7 +5,9 @@ import {
   JetBrains_Mono,
   Plus_Jakarta_Sans,
 } from "next/font/google";
+import { headers } from "next/headers";
 import { getSession } from "@/lib/auth/session";
+import { HEADER_NONCE } from "@/lib/keamanan/csp";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -40,7 +42,7 @@ export const metadata: Metadata = {
   applicationName: "Garda Inflasi",
   appleWebApp: {
     capable: true,
-    title: "Garda Lapangan",
+    title: "Garda Inflasi",
     statusBarStyle: "default",
   },
   // Tanpa ini browser jatuh ke /favicon.ico yang tidak ada → 404 di konsol.
@@ -71,6 +73,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const user = await getSession();
+  const nonce = (await headers()).get(HEADER_NONCE) ?? undefined;
   return (
     <html
       lang="id"
@@ -85,7 +88,7 @@ export default async function RootLayout({
         >
           Lewati ke konten
         </a>
-        <Providers user={user}>{children}</Providers>
+        <Providers user={user} nonce={nonce}>{children}</Providers>
       </body>
     </html>
   );

@@ -1,0 +1,15 @@
+-w /etc/passwd -p wa -k akun
+-w /etc/shadow -p wa -k akun
+-w /etc/sudoers -p wa -k sudo
+-w /etc/sudoers.d/ -p wa -k sudo
+-w /etc/ssh/ -p wa -k ssh
+-w /root/.ssh/ -p wa -k ssh
+-w /home/ubuntu/.ssh/ -p wa -k ssh
+-w /etc/crontab -p wa -k cron
+-w /etc/cron.d/ -p wa -k cron
+-w /var/spool/cron/ -p wa -k cron
+-w /etc/systemd/system/ -p wa -k layanan
+-w /etc/docker/ -p wa -k docker
+-w /home/ubuntu/caddy-gardainflasi/ -p wa -k proxy
+-w /home/ubuntu/garda-inflasi/compose/ -p wa -k deploy
+-w /home/ubuntu/garda-inflasi/.env -p wa -k rahasia

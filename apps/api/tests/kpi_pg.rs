@@ -12,14 +12,21 @@ async fn every_indicator_with_a_query_is_computed_and_only_changes_are_stored() 
     };
     let pool = connect_pool(&PgConfig::new(url)).await.unwrap();
     let worker = PgWorkerOps::new(pool.clone());
-    // Values of official data start with their history, so the count below holds from the second run on.
+    // Values of official data start with their history; an official indicator still without any value looks for it again.
     worker.run_kpi_hitung(98_765_001, 3).await.unwrap().expect("lock is free");
     let hitung = async || worker.run_kpi_hitung(98_765_001, 3).await.unwrap().expect("lock is free");
     let pertama = hitung().await;
     let punya_kueri: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM kpi_definisi WHERE sumber_query IS NOT NULL").fetch_one(&pool).await.unwrap();
     let jumlah = |h: &Value| ["baru", "direvisi", "tetap", "tanpa_dasar"].iter().map(|k| h[k].as_i64().unwrap()).sum::<i64>();
-    assert_eq!(jumlah(&pertama), punya_kueri * 3, "{pertama}");
+    let tanpa_riwayat: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM kpi_definisi d WHERE sumber_query LIKE 'resmi\\_%'
+            AND NOT EXISTS (SELECT 1 FROM kpi_nilai n WHERE n.kpi_kode = d.kode)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(jumlah(&pertama), punya_kueri * 3 + tanpa_riwayat * (36 - 3), "{pertama}");
     let kedua = hitung().await;
     assert_eq!((&kedua["baru"], &kedua["direvisi"]), (&json!(0), &json!(0)), "{kedua}");
 

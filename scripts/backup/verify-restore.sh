@@ -10,7 +10,7 @@
 #       yang dicatat backup.sh (rentang sebelum..sesudah dump, karena database
 #       hidup bisa menerima tulisan selama dump berjalan);
 #    5. menghapus database sementara (juga saat gagal; VERIFY_KEEP_DB=1 untuk
-#       menyimpannya buat diselidiki).
+#       menyimpannya buat diselidiki; VERIFY_DB_NAME menentukan namanya).
 #
 #  Pakai:   scripts/backup/verify-restore.sh [--file <dump>]
 #           make db/backup/verify
@@ -33,7 +33,8 @@ while [ $# -gt 0 ]; do
 done
 
 assert_safe_dbname "${PGDATABASE}"
-TMPDB="garda_verify_$(date -u +%Y%m%d%H%M%S)_$$"
+TMPDB="${VERIFY_DB_NAME:-garda_verify_$(date -u +%Y%m%d%H%M%S)_$$}"
+case "${TMPDB}" in garda_verify_*) ;; *) die "VERIFY_DB_NAME harus berawalan garda_verify_." ;; esac
 assert_safe_dbname "${TMPDB}"
 WORK="$(mktemp -d)"
 

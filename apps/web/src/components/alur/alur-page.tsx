@@ -42,7 +42,7 @@ const ARSITEKTUR: NodeAlur[] = [
     deskripsi:
       "Menghimpun telemetri produsen, statistik, logistik, dan fiskal.",
     butir: [
-      "Aplikasi lapangan",
+      "Aplikasi lapangan (mobile, disiapkan)",
       "BPS · BI · DJPb",
       "BMKG · OpenWeather",
       "Scraper harga",

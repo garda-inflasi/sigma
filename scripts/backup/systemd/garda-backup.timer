@@ -1,0 +1,11 @@
+[Unit]
+Description=Backup Garda Inflasi pukul 08.00 dan 20.00 WIB
+
+[Timer]
+OnCalendar=*-*-* 08,20:00:00 Asia/Jakarta
+AccuracySec=1s
+# Jadwal yang terlewat karena VM mati dijalankan begitu VM menyala.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

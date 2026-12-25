@@ -233,7 +233,7 @@ test("superadmin mengundang pengguna → email Mailpit → atur kata sandi di /a
   await test.step("undang dari /pengguna: akun muncul sebagai Menunggu aktivasi", async () => {
     await bukaPengguna(page);
     await page.getByRole("button", { name: "Undang pengguna" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: "Undang pengguna" });
     await expect(
       dialog.getByRole("heading", { name: "Undang pengguna" }),
     ).toBeVisible();
@@ -263,7 +263,7 @@ test("superadmin mengundang pengguna → email Mailpit → atur kata sandi di /a
 
   await test.step("email undangan berisi tautan aktivasi", async () => {
     const email = await tungguEmail(emailUndang);
-    expect(email.subjek).toContain("Undangan Akun");
+    expect(email.subjek).toMatch(/^Undangan .*Akun/);
     expect(email.isi).toContain(namaUndang);
     ({ path, token } = tautanAktivasi(email.isi));
     expect(token.length).toBeGreaterThanOrEqual(43);
@@ -412,7 +412,7 @@ test("Kirim ulang undangan mengirim email baru dan tautan lama berhenti berlaku"
         data: { token: tokenLama, password: sandi },
       });
       expect(res.status()).toBe(401);
-      expect(((await res.json()) as { message: string }).message).toMatch(
+      expect(((await res.json()) as { detail: string }).detail).toMatch(
         /tidak valid atau sudah dipakai/,
       );
     } finally {
@@ -504,11 +504,11 @@ test("Impor CSV: pratinjau menampilkan galat per baris, konfirmasi membuat akun 
     await expect(sah.getByText("Valid", { exact: true })).toBeVisible();
     const salah = tabel.getByRole("row").filter({ hasText: "bukan-email" });
     await expect(salah.getByText("Ditolak")).toBeVisible();
-    await expect(salah.getByText("Email tidak valid.")).toBeVisible();
+    await expect(salah.getByText(/email tidak valid/i)).toBeVisible();
     const terdaftar = tabel
       .getByRole("row")
       .filter({ hasText: "superadmin@gardainflasi.id" });
-    await expect(terdaftar.getByText("Email sudah terdaftar.")).toBeVisible();
+    await expect(terdaftar.getByText(/email .*sudah terdaftar/i)).toBeVisible();
     // Nomor baris mengikuti nomor di spreadsheet (header = 1).
     await expect(sah.getByRole("cell").first()).toHaveText("2");
     await expect(salah.getByRole("cell").first()).toHaveText("3");

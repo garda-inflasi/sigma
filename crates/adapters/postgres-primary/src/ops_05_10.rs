@@ -5,7 +5,6 @@
 //! - `08` Dashboard Operasional (all 9 endpoints incl. `mv_kpi_operasional`, `mv_heatmap_harga`, `gold_harga_harian`, `cuaca_harian`, `logistik` `REPEATABLE READ RO`)
 //! - `10` EWS lives in `ews_ops`.
 
-use chrono::{DateTime, Utc};
 use kernel::{KernelError, Principal};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -56,47 +55,6 @@ impl PgOps0510 {
     }
 
     // ── 07: Lapangan PWA ────────────────────────────────────────────────────
-
-    pub async fn get_tugas_detail(
-        &self,
-        id: i64,
-        caller_id: Uuid,
-        can_manage_all: bool,
-    ) -> Result<Option<Value>, KernelError> {
-        let row = sqlx::query(
-            "SELECT id, kode, judul, pasar_id, petugas_id, komoditas, tipe::text AS tipe,
-                    tenggat, status::text AS status, target, jumlah_selesai, dibuat_pada, selesai_pada
-               FROM tugas_lapangan WHERE id = $1 LIMIT 1",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db("get_tugas_detail", e))?;
-
-        let Some(r) = row else { return Ok(None) };
-        let owner: Option<Uuid> = r.get("petugas_id");
-        if !can_manage_all && owner != Some(caller_id) {
-            return Err(KernelError::Forbidden(
-                "tidak berhak mengakses tugas petugas lain".into(),
-            ));
-        }
-
-        Ok(Some(json!({
-            "id": r.get::<i64, _>("id"),
-            "kode": r.get::<Option<String>, _>("kode"),
-            "judul": r.get::<String, _>("judul"),
-            "pasar_id": r.get::<String, _>("pasar_id"),
-            "petugas_id": owner.map(|u| u.to_string()),
-            "komoditas": r.get::<Vec<String>, _>("komoditas"),
-            "tipe": r.get::<String, _>("tipe"),
-            "tenggat": r.get::<DateTime<Utc>, _>("tenggat"),
-            "status": r.get::<String, _>("status"),
-            "target": r.get::<i32, _>("target"),
-            "jumlah_selesai": r.get::<i32, _>("jumlah_selesai"),
-            "dibuat_pada": r.get::<DateTime<Utc>, _>("dibuat_pada"),
-            "selesai_pada": r.get::<Option<DateTime<Utc>>, _>("selesai_pada"),
-        })))
-    }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn save_lampiran_foto(

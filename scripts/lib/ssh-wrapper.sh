@@ -101,10 +101,16 @@ load_env_deploy() {
   : "${SSH_PASSWORD:=}"
   : "${SSH_KEY_PATH:=}"
 
-  if [[ -n "$SSH_PASSWORD" ]]; then
-    VM_SSH_AUTH_MODE="password"
-  elif [[ -n "$SSH_KEY_PATH" ]]; then
+  # Kunci didahulukan: VM staging menolak login kata sandi. Path relatif dihitung dari akar repo.
+  if [[ -n "$SSH_KEY_PATH" ]]; then
     VM_SSH_AUTH_MODE="key"
+    # shellcheck disable=SC2088
+    case "$SSH_KEY_PATH" in
+      /*|'~/'*) ;;
+      *) SSH_KEY_PATH="${GARDA_ROOT}/${SSH_KEY_PATH}" ;;
+    esac
+  elif [[ -n "$SSH_PASSWORD" ]]; then
+    VM_SSH_AUTH_MODE="password"
   else
     die "Kredensial SSH tidak lengkap di $ENV_DEPLOY_FILE." \
         "Isi SSH_PASSWORD atau SSH_KEY_PATH."
@@ -219,6 +225,7 @@ __garda_ssh_opts() {
   else
     opts+=(
       -i "$SSH_KEY_PATH"
+      -o IdentitiesOnly=yes
       -o BatchMode=yes
     )
   fi
@@ -330,7 +337,7 @@ vm_rsync() {
   if [[ "${VM_SSH_AUTH_MODE:-key}" == "password" ]]; then
     ssh_cmd+=" -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
   else
-    ssh_cmd+=" -i ${SSH_KEY_PATH} -o BatchMode=yes"
+    ssh_cmd+=" -i '${SSH_KEY_PATH}' -o IdentitiesOnly=yes -o BatchMode=yes"
   fi
 
   log_debug "vm_rsync → $src → ${VM_USER}@${VM_HOST}:$dst"

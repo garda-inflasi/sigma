@@ -22,28 +22,28 @@ pub fn mfa_attempts_key(user_id: Uuid) -> String {
     security::sha256_hex(format!("mfa:{user_id}").as_bytes())
 }
 
+/// Seconds until `sampai`, rounded up.
+pub fn sisa_detik(sampai: DateTime<Utc>) -> u64 {
+    let ms = (sampai - Utc::now()).num_milliseconds().max(1) as u64;
+    ms.div_ceil(1000)
+}
+
 impl PgAuthOps {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 
-    pub async fn check_lockout_remaining_secs(&self, email_hash: &str) -> Result<Option<u64>, KernelError> {
-        let until: Option<DateTime<Utc>> = sqlx::query_scalar(
-            "SELECT terkunci_sampai FROM kunci_login WHERE email_hash = $1 LIMIT 1",
-        )
-        .bind(email_hash)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("cek lockout: {e}")))?
-        .flatten();
+    /// End of the running lock on `email_hash`, if there is one.
+    pub async fn lockout_until(&self, email_hash: &str) -> Result<Option<DateTime<Utc>>, KernelError> {
+        sqlx::query_scalar("SELECT terkunci_sampai FROM kunci_login WHERE email_hash = $1 AND terkunci_sampai > now()")
+            .bind(email_hash)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| KernelError::Internal(format!("cek lockout: {e}")))
+    }
 
-        if let Some(u) = until {
-            let now = Utc::now();
-            if u > now {
-                return Ok(Some((u - now).num_seconds().max(1) as u64));
-            }
-        }
-        Ok(None)
+    pub async fn check_lockout_remaining_secs(&self, email_hash: &str) -> Result<Option<u64>, KernelError> {
+        Ok(self.lockout_until(email_hash).await?.map(sisa_detik))
     }
 
     pub async fn record_failed_login(&self, email_hash: &str) -> Result<(), KernelError> {

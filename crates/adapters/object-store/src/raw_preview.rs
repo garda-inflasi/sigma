@@ -669,7 +669,7 @@ mod tests {
 
     use arrow_array::{BooleanArray, Float64Array, StringArray};
     use arrow_schema::Field;
-    use object_store::ObjectStore;
+    use object_store::{ObjectStore, ObjectStoreExt};
     use object_store::memory::InMemory;
     use object_store::path::Path as ObjPath;
     use parquet::arrow::ArrowWriter;
@@ -725,7 +725,7 @@ mod tests {
         .unwrap();
         let props = WriterProperties::builder()
             .set_compression(Compression::ZSTD(ZstdLevel::try_new(3).unwrap()))
-            .set_max_row_group_size(4)
+            .set_max_row_group_row_count(Some(4))
             .build();
         let mut out = Vec::new();
         let mut w = ArrowWriter::try_new(&mut out, schema, Some(props)).unwrap();

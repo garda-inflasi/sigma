@@ -81,3 +81,9 @@ apps/web/playwright-report/
 
 # Rust build artifacts
 /target
+
+# === Rahasia lokal: kunci SSH deploy dan catatan akun. Jangan pernah di-commit. ===
+/secrets/
+/docs/accounts.md
+*.pem
+id_ed25519*

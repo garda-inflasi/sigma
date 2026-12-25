@@ -150,6 +150,26 @@ export function jalankanSql(sql: string): string {
   ).trim();
 }
 
+/**
+ * Memilih sumber data seperti pemilih ruang kerja, sebelum halaman pertama dibuka. `staging` menampilkan baris DEMO;
+ * `prod` menyembunyikannya dan memakai hasil ML. Spec yang bergantung pada salah satunya harus memanggil ini: bawaannya
+ * mengikuti `NEXT_PUBLIC_DEFAULT_DATA_ENV` saat build, jadi berbeda antara stack demo dan build biasa.
+ */
+export async function pakaiData(
+  page: Page,
+  lingkunganData: "staging" | "prod",
+): Promise<void> {
+  await page.addInitScript((env) => {
+    localStorage.setItem(
+      "garda-ui",
+      JSON.stringify({
+        state: { sidebarCollapsed: false, lingkunganData: env },
+        version: 1,
+      }),
+    );
+  }, lingkunganData);
+}
+
 /** Membuka halaman dan memastikan tidak dialihkan ke /masuk atau /akses-ditolak. */
 export async function buka(page: Page, path: string): Promise<void> {
   await page.goto(path, { waitUntil: "domcontentloaded" });
@@ -230,6 +250,15 @@ export const test = base.extend<{ galat: PantauGalat }>({
   galat: [
     async ({ page }, use) => {
       const pantau = new PantauGalat(page);
+      // Toast alert KRITIS (ada di seed demo) bertahan sampai ditindaklanjuti; biarkan klik tes menembusnya.
+      await page.addInitScript(() => {
+        document.addEventListener("DOMContentLoaded", () => {
+          const gaya = document.createElement("style");
+          gaya.textContent =
+            'li:has([data-testid="toast-kritis"]), li:has([data-testid="toast-kritis"]) * { pointer-events: none !important; }';
+          document.head.append(gaya);
+        });
+      });
       await use(pantau);
       expect(pantau.daftar(), "galat API/JS selama tes").toEqual([]);
     },

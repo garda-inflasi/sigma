@@ -14,7 +14,16 @@ import { SmoothScrollProvider } from "@/components/motion/smooth-scroll";
 import { SessionProvider } from "@/lib/auth/session-context";
 import type { SessionUser } from "@/lib/auth/resolve";
 
-export function Providers({ user, children }: { user: SessionUser | null; children: ReactNode }) {
+export function Providers({
+  user,
+  nonce,
+  children,
+}: {
+  user: SessionUser | null;
+  /** Nonce CSP untuk skrip tema yang disisipkan sebelum halaman tampil. */
+  nonce?: string;
+  children: ReactNode;
+}) {
   const [qc] = useState(
     () =>
       new QueryClient({
@@ -26,7 +35,7 @@ export function Providers({ user, children }: { user: SessionUser | null; childr
   );
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
+    <ThemeProvider nonce={nonce} attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={qc}>
         <SessionProvider user={user}>
           <MotionConfig reducedMotion="user">

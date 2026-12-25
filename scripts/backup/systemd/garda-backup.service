@@ -1,0 +1,25 @@
+[Unit]
+Description=Backup Garda Inflasi ke S3 (zip, uji restore, retensi)
+Documentation=file:@REMOTE_DIR@/scripts/backup/garda_backup.py
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+# Root diperlukan untuk membaca konfigurasi Caddy dan memakai Docker.
+ExecStart=/usr/bin/python3 -B @REMOTE_DIR@/scripts/backup/garda_backup.py jalankan
+TimeoutStartSec=1h
+# Gagal: coba lagi 10 menit kemudian, paling banyak 3 kali. Kode 75 = backup lain sedang berjalan.
+Restart=on-failure
+RestartSec=10min
+RestartPreventExitStatus=75
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=400M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full

@@ -285,6 +285,8 @@ services:
       ADMIN_CLIENT_KEY: "${ADMIN_CLIENT_KEY:-}"
       APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:-http://localhost,https://localhost}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      # "aktif" membuka lagi /lapangan versi web; bawaannya ditutup karena digantikan aplikasi mobile.
+      LAPANGAN_WEB: "${LAPANGAN_WEB:-}"
       GARDA_JWT_SECRET: "${JWT_SECRET:-garda-inflasi-dev-secret-key-change-in-production}"
     depends_on:
       - api

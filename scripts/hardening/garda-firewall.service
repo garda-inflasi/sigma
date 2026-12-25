@@ -1,0 +1,12 @@
+[Unit]
+Description=Garda Inflasi: saring port container (hanya Cloudflare)
+After=docker.service ufw.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/garda-firewall pasang
+
+[Install]
+WantedBy=docker.service

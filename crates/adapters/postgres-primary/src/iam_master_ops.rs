@@ -42,6 +42,20 @@ pub async fn check_audit_log_privileges(pool: &PgPool) -> (bool, bool) {
         .unwrap_or((false, false))
 }
 
+/// Akun hasil impor yang menunggu email undangan. `token` hanya ada di memori; basis data menyimpan hash-nya.
+pub struct UndanganImpor {
+    pub user_id: Uuid,
+    pub nama: String,
+    pub email: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for UndanganImpor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UndanganImpor").field("user_id", &self.user_id).finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PgAdminMasterOps {
     pool: PgPool,
@@ -1281,22 +1295,16 @@ impl PgAdminMasterOps {
         Ok(new_versi)
     }
 
-    pub async fn import_users_csv_tx(
-        &self,
-        csv_text: &str,
-        principal: Option<&Principal>,
-    ) -> Result<Value, KernelError> {
-        self.import_users_csv_with_options_tx(csv_text, false, false, principal)
-            .await
-    }
-
+    /// Impor pengguna dari CSV: akun dan undangannya ditulis dalam satu transaksi, semuanya atau tidak sama sekali.
+    /// Mengembalikan laporan per baris dan undangan yang emailnya harus dikirim pemanggil sesudah komit.
     pub async fn import_users_csv_with_options_tx(
         &self,
         csv_text: &str,
         dry_run: bool,
         email_aktif: bool,
+        buat_token: fn() -> String,
         principal: Option<&Principal>,
-    ) -> Result<Value, KernelError> {
+    ) -> Result<(Value, Vec<UndanganImpor>), KernelError> {
         let trimmed = csv_text.trim_start_matches('\u{feff}');
         let mut lines = trimmed.lines().filter(|l| !l.trim().is_empty());
         let Some(header_line) = lines.next() else {
@@ -1334,6 +1342,8 @@ impl PgAdminMasterOps {
         let mut galat_count = 0usize;
         let mut dibuat_count = 0usize;
         let mut baris = Vec::<Value>::new();
+        let mut undangan = Vec::<UndanganImpor>::new();
+        let pengundang = principal.and_then(|p| Uuid::parse_str(&p.user_id).ok());
 
         for (row_num, raw_line) in lines.enumerate() {
             if row_num >= 500 {
@@ -1451,36 +1461,62 @@ impl PgAdminMasterOps {
             .fetch_one(&mut *tx)
             .await;
 
-            match res {
-                Ok(uid) => {
-                    dibuat_count += 1;
-                    baris.push(json!({
-                        "baris": line_no,
-                        "nama": nama,
-                        "email": email,
-                        "peran": role,
-                        "lembaga": lembaga,
-                        "kabupaten_kode": kab,
-                        "status": "dibuat",
-                        "galat": [],
-                        "id": uid.to_string(),
-                    }));
+            // Galat di sini membatalkan seluruh transaksi PostgreSQL, jadi impor dihentikan, bukan dilanjutkan.
+            let uid = res.map_err(|e| {
+                tracing::error!(error = %e, line = line_no, "import_csv_row_insert failed");
+                match &e {
+                    sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => KernelError::Conflict(
+                        format!("baris {line_no}: email '{email}' baru saja didaftarkan. Tidak ada akun yang dibuat"),
+                    ),
+                    _ => KernelError::Validation(format!(
+                        "baris {line_no}: data pengguna tidak dapat disimpan. Tidak ada akun yang dibuat"
+                    )),
                 }
-                Err(e) => {
-                    tracing::error!(error = %e, line = line_no, "import_csv_row_insert failed");
-                    galat_count += 1;
-                    baris.push(json!({
-                        "baris": line_no,
-                        "nama": nama,
-                        "email": email,
-                        "peran": role,
-                        "lembaga": lembaga,
-                        "kabupaten_kode": kab,
-                        "status": "galat",
-                        "galat": ["gagal menyimpan baris pengguna"],
-                    }));
-                }
+            })?;
+            let token = buat_token();
+            sqlx::query(
+                "INSERT INTO undangan_pengguna (user_id, token_hash, email, diundang_oleh, expires_at)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(uid)
+            .bind(security::sha256_hex(token.as_bytes()))
+            .bind(&email)
+            .bind(pengundang)
+            .bind(Utc::now() + Duration::hours(72))
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| KernelError::Internal(format!("simpan undangan impor: {e}")))?;
+            let event = AuditWriteEvent {
+                aktor_id: pengundang,
+                aktor_nama: None,
+                aktor_email: None,
+                aktor_peran: None,
+                aksi: "UNDANG_PENGGUNA".into(),
+                entitas: "pengguna".into(),
+                entitas_id: uid.to_string(),
+                hasil: "BERHASIL".into(),
+                ip: None,
+                user_agent: None,
+                correlation_id: None,
+                sebelum: None,
+                sesudah: Some(json!({ "email": email, "peran": role, "status": "MENUNGGU" })),
+                metadata: Some(json!({ "sumber": "impor", "baris": line_no })),
             }
+            .with_principal(principal);
+            record_audit_tx(&mut tx, &event).await?;
+            dibuat_count += 1;
+            baris.push(json!({
+                "baris": line_no,
+                "nama": nama,
+                "email": email,
+                "peran": role,
+                "lembaga": lembaga,
+                "kabupaten_kode": kab,
+                "status": "dibuat",
+                "galat": [],
+                "id": uid.to_string(),
+            }));
+            undangan.push(UndanganImpor { user_id: uid, nama: nama.to_string(), email, token });
         }
 
         if !dry_run {
@@ -1489,7 +1525,7 @@ impl PgAdminMasterOps {
                 aktor_nama: None,
                 aktor_email: None,
                 aktor_peran: None,
-                aksi: "IMPOR_PENGGUNA_CSV".into(),
+                aksi: "IMPOR_PENGGUNA".into(),
                 entitas: "pengguna".into(),
                 entitas_id: "csv-import".into(),
                 hasil: "BERHASIL".into(),
@@ -1510,7 +1546,7 @@ impl PgAdminMasterOps {
             let _ = tx.rollback().await;
         }
 
-        Ok(json!({
+        let laporan = json!({
             "dry_run": dry_run,
             "total": total,
             "valid": valid_count,
@@ -1518,32 +1554,53 @@ impl PgAdminMasterOps {
             "dibuat": dibuat_count,
             "email_aktif": email_aktif,
             "baris": baris,
-        }))
+        });
+        Ok((laporan, undangan))
     }
 
-    pub async fn export_users_csv(&self) -> Result<String, KernelError> {
-        let rows = sqlx::query(
-            "SELECT id::text AS id, nama, email, peran::text AS role, status::text AS status, telepon
-               FROM pengguna ORDER BY dibuat_pada DESC LIMIT 5000",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("ekspor users: {e}")))?;
-
-        let mut csv = String::from("id,nama,email,role,status,telepon_tersamar\n");
-        for r in rows {
-            let tel: Option<String> = r.get("telepon");
-            let masked = tel.as_deref().map(mask_phone).unwrap_or_default();
-            csv.push_str(&format!(
-                "{},{},{},{},{},{}\n",
-                csv_field(&r.get::<String, _>("id")),
-                csv_field(&r.get::<String, _>("nama")),
-                csv_field(&r.get::<String, _>("email")),
-                csv_field(&r.get::<String, _>("role")),
-                csv_field(&r.get::<String, _>("status")),
-                csv_field(&masked),
-            ));
+    /// Menyusun CSV pengguna dan mencatat `EKSPOR_DATA`. Data pribadi keluar dari sistem, jadi berkas hanya
+    /// diserahkan bila auditnya tersimpan. Kolomnya daftar tetap, tanpa rahasia.
+    pub async fn export_users_csv(
+        &self,
+        pengguna: &[Value],
+        saringan: Value,
+        principal: Option<&Principal>,
+    ) -> Result<String, KernelError> {
+        const KOLOM: [&str; 11] = [
+            "id", "nama", "email", "peran", "lapis", "lembaga", "kabupaten_kode", "status", "mfa_aktif",
+            "terakhir_masuk", "dibuat_pada",
+        ];
+        let mut csv = format!("\u{feff}{}\n", KOLOM.join(";"));
+        for p in pengguna {
+            let sel = KOLOM.map(|k| match &p[k] {
+                Value::Null => String::new(),
+                Value::String(s) => csv_field(s),
+                lain => lain.to_string(),
+            });
+            csv.push_str(&sel.join(";"));
+            csv.push('\n');
         }
+
+        let mut tx = self.pool.begin().await.map_err(|e| KernelError::Internal(e.to_string()))?;
+        let event = AuditWriteEvent {
+            aktor_id: None,
+            aktor_nama: None,
+            aktor_email: None,
+            aktor_peran: None,
+            aksi: "EKSPOR_DATA".into(),
+            entitas: "pengguna".into(),
+            entitas_id: "ekspor".into(),
+            hasil: "BERHASIL".into(),
+            ip: None,
+            user_agent: None,
+            correlation_id: None,
+            sebelum: None,
+            sesudah: None,
+            metadata: Some(saringan),
+        }
+        .with_principal(principal);
+        record_audit_tx(&mut tx, &event).await?;
+        tx.commit().await.map_err(|e| KernelError::Internal(e.to_string()))?;
         Ok(csv)
     }
 

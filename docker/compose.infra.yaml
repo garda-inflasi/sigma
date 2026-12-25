@@ -36,10 +36,11 @@ services:
     networks:
       - garda_inflasi_net
 
-  # Backup terjadwal (opsional): docker compose --project-directory . -f docker/compose.infra.yaml --profile backup up -d backup
+  # Backup lokal untuk mesin pengembangan. VM memakai timer systemd yang mengunggah ke S3: docs/BACKUP.md.
+  # Nyalakan: docker compose --project-directory . -f docker/compose.infra.yaml --profile backup up -d backup
   # Menjalankan scripts/backup/backup.sh tiap BACKUP_INTERVAL_SECONDS (bawaan 24 jam),
   # dump + checksum + manifest ke ./backups dengan retensi. Uji pemulihannya berkala
-  # dengan scripts/backup/verify-restore.sh (make db/backup/verify). Lihat docs/DEPLOYMENT.md.
+  # dengan scripts/backup/verify-restore.sh (make db/backup/verify).
   backup:
     image: postgres:16-alpine
     container_name: garda-backup

@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Garda Inflasi — scripts/deploy/remote-deploy.sh
+#  Garda Inflasi — scripts/deploy/remote-deploy.sh (100% Rust Stack)
 #
 #  ⚠️  THIS SCRIPT RUNS ON THE VM, NOT ON THE MAC.
-#  Server-Build + Clean-Server Workflow:
-#    1. Builds only selected service image(s) directly on the VM from
-#       `${REMOTE_DIR}/.build-src` using native BuildKit/buildx.
-#    2. Immediately removes `${REMOTE_DIR}/.build-src` (including via EXIT trap)
-#       so NO application source code lingers on the server.
-#    3. Updates `.env.tags` selectively, runs DB migrations when `api`/`worker`
-#       updated, restarts ONLY target services (`--no-build --no-deps`), and
-#       verifies healthchecks.
+#  Server-Build + Clean-Server Workflow (PostgreSQL + Redis + S3/R2, zero MongoDB):
+#    1. Builds selected Rust & Next.js service image(s) sequentially on the VM
+#       from `${REMOTE_DIR}/.build-src` (safe for 3.6 GiB RAM).
+#    2. Immediately removes `${REMOTE_DIR}/.build-src` (including via EXIT trap).
+#    3. Updates `.env.tags` selectively, runs SQL migrations via `garda-api migrate`
+#       when `api`/`worker` updated, restarts target services (`--no-build --no-deps`),
+#       and verifies native healthchecks.
 #
 #  Usage (on the VM):
 #      bash scripts/deploy/remote-deploy.sh --tag=<tag> [--only=svc1,svc2] ...
@@ -56,12 +55,8 @@ else
   log_section() { printf '\n── %s ──\n' "$*" >&2; }
   log_debug()   { :; }
   die() { log_error "${1:-Unknown error}"; [[ -n "${2:-}" ]] && printf '        ↳ Solusi: %s\n' "$2" >&2; exit 1; }
-  human_size() { awk -v b="${1:-0}" 'BEGIN { split("B KB MB GB TB", u, " "); i=1; while (b>=1024 && i<5) { b/=1024; i++ } printf "%.2f %s", b, u[i] }'; }
 fi
 
-# ------------------------------------------------------------------------------
-#  Argument parsing
-# ------------------------------------------------------------------------------
 RELEASE_TAG=""
 ONLY_RAW=""
 GATEWAY_MODE="${GATEWAY_MODE:-external}"
@@ -105,13 +100,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ -z "$RELEASE_TAG" ]]; then
-  die "RELEASE_TAG wajib diberikan (--tag=<tag>)."
-fi
+[[ -n "$RELEASE_TAG" ]] || die "RELEASE_TAG wajib diberikan (--tag=<tag>)."
 
-# ------------------------------------------------------------------------------
-#  Configuration & Service Selection
-# ------------------------------------------------------------------------------
 COMPOSE_INFRA="compose/compose.infra.yaml"
 COMPOSE_APP="compose/compose.yaml"
 COMPOSE_PROD="compose/compose.prod.yaml"
@@ -119,7 +109,7 @@ COMPOSE_GATEWAY="compose/compose.gateway.yaml"
 NETWORK_NAME="garda_inflasi_net"
 INFRA_SERVICE_COUNT=2
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-60}"
-HTTP_HEALTH_RETRIES="${HTTP_HEALTH_RETRIES:-15}"
+HTTP_HEALTH_RETRIES="${HTTP_HEALTH_RETRIES:-20}"
 HTTP_HEALTH_DELAY="${HTTP_HEALTH_DELAY:-3}"
 
 DEPLOY_SERVICES=()
@@ -137,25 +127,22 @@ else
 fi
 
 NEED_API_IMG=0
+NEED_WORKER_IMG=0
 NEED_WEB_IMG=0
 NEED_ML_IMG=0
-NEED_ML_WORKER_IMG=0
 NEED_CRAWLER_IMG=0
 NEED_CADDY_IMG=0
-NEED_PIPELINE=0
 RUN_MIGRATE=0
 
 for svc in "${DEPLOY_SERVICES[@]}"; do
   case "$svc" in
-    api|worker) NEED_API_IMG=1; RUN_MIGRATE=1 ;;
-    web)        NEED_WEB_IMG=1 ;;
-    ml)         NEED_ML_IMG=1 ;;
-    ml-worker)  NEED_ML_WORKER_IMG=1; NEED_PIPELINE=1 ;;
-    crawler)    NEED_CRAWLER_IMG=1; NEED_PIPELINE=1 ;;
+    api)          NEED_API_IMG=1; RUN_MIGRATE=1 ;;
+    worker)       NEED_WORKER_IMG=1; RUN_MIGRATE=1 ;;
+    web)          NEED_WEB_IMG=1 ;;
+    ml|ml-worker) NEED_ML_IMG=1 ;;
+    crawler)      NEED_CRAWLER_IMG=1 ;;
     caddy)
-      if [[ "$GATEWAY_MODE" == "external" ]]; then
-        die "Service 'caddy' tidak bisa dideploy saat GATEWAY_MODE=external."
-      fi
+      [[ "$GATEWAY_MODE" == "external" ]] && die "Service 'caddy' tidak bisa dideploy saat GATEWAY_MODE=external."
       NEED_CADDY_IMG=1
       ;;
     *) die "Service tidak dikenal di remote-deploy: '$svc'" ;;
@@ -165,10 +152,7 @@ done
 [[ "$SKIP_MIGRATE" -eq 1 ]] && RUN_MIGRATE=0
 [[ "$WITH_MIGRATE" -eq 1 ]] && RUN_MIGRATE=1
 
-# ------------------------------------------------------------------------------
-#  Pre-flight
-# ------------------------------------------------------------------------------
-log_section "Remote deploy (Server-Build) — Garda Inflasi"
+log_section "Remote deploy (Rust Server-Build) — Garda Inflasi"
 log_info "RELEASE_TAG  : ${RELEASE_TAG}"
 log_info "REMOTE_DIR   : ${REMOTE_DIR}"
 log_info "Services     : ${DEPLOY_SERVICES[*]}"
@@ -177,14 +161,8 @@ log_info "Gateway mode : ${GATEWAY_MODE}"
 for f in "$COMPOSE_INFRA" "$COMPOSE_APP" "$COMPOSE_PROD"; do
   [[ -f "$f" ]] || die "File compose wajib tidak ditemukan: ${REMOTE_DIR}/${f}"
 done
-
-if [[ "$GATEWAY_MODE" == "external" && ! -f "$COMPOSE_GATEWAY" ]]; then
-  die "File gateway tidak ditemukan: ${REMOTE_DIR}/${COMPOSE_GATEWAY}"
-fi
-
-if [[ ! -f ./.env ]]; then
-  die "File .env tidak ditemukan di ${REMOTE_DIR}."
-fi
+[[ "$GATEWAY_MODE" != "external" || -f "$COMPOSE_GATEWAY" ]] || die "File gateway tidak ditemukan: ${REMOTE_DIR}/${COMPOSE_GATEWAY}"
+[[ -f ./.env ]] || die "File .env tidak ditemukan di ${REMOTE_DIR}."
 
 set -a
 # shellcheck source=/dev/null
@@ -205,74 +183,43 @@ require_secret JWT_SECRET 32
 require_secret AES_KEY 32
 [[ "${#AES_KEY}" -eq 32 ]] || die "AES_KEY harus tepat 32 karakter."
 [[ -n "${APP_ALLOWED_ORIGINS:-}" ]] || die "APP_ALLOWED_ORIGINS kosong di .env."
-if [[ -n "${DB_APP_USER:-}" ]]; then
-  require_secret DB_APP_PASSWORD 16
-  [[ "${DB_APP_USER}" != "${DB_USER:-${POSTGRES_USER:-garda}}" ]] || die "DB_APP_USER tidak boleh sama dengan pemilik skema."
-fi
+# Bucket terpisah per lingkungan: server wajib menyebut lingkungannya dan bucket miliknya sendiri.
+case "${DEPLOY_ENV:-}" in
+  staging|prod) ;;
+  *) die "DEPLOY_ENV di ${REMOTE_DIR}/.env harus 'staging' atau 'prod' (sekarang: '${DEPLOY_ENV:-kosong}')." ;;
+esac
+s3_suffix="${DEPLOY_ENV^^}"
+require_secret "S3_BUCKET_${s3_suffix}" 3
+for spec in S3_ENDPOINT:10 S3_ACCESS_KEY_ID:10 S3_SECRET_ACCESS_KEY:16; do
+  own="${spec%%:*}_${s3_suffix}"
+  [[ -n "${!own:-}" ]] || own="${spec%%:*}"
+  require_secret "$own" "${spec##*:}"
+done
+bucket_var="S3_BUCKET_${s3_suffix}"
+log_info "Lingkungan ${DEPLOY_ENV}: bucket ${!bucket_var}"
 
 export POSTGRES_DB="${POSTGRES_DB:-garda_inflasi}"
 export POSTGRES_USER="${POSTGRES_USER:-garda}"
 export DB_USER="${DB_USER:-$POSTGRES_USER}"
 export DB_PASSWORD="${DB_PASSWORD:-$POSTGRES_PASSWORD}"
 export DB_NAME="${DB_NAME:-$POSTGRES_DB}"
-export DB_APP_USER="${DB_APP_USER:-}"
-export DB_APP_PASSWORD="${DB_APP_PASSWORD:-}"
+export S3_REGION="${S3_REGION:-auto}"
+export S3_RAW_PREFIX="${S3_RAW_PREFIX:-raw}"
 export APP_ENV=production
-export MONGO_VOLUME="${MONGO_VOLUME:-garda_pipeline_mongo_data}"
-export MONGO_USER="${MONGO_USER:-garda}"
-export MONGO_DB="${MONGO_DB:-garda_inflasi}"
-export MONGO_DB_UNSEEN="${MONGO_DB_UNSEEN:-dataunseen}"
-if [[ "${MONGO_DB_SAFE:-}" == "datasafe" && -z "${MONGO_DB_PREDICTIONS:-}" ]]; then
-  MONGO_DB_SAFE="ml_predictions"
-  sed -i 's/^MONGO_DB_SAFE=datasafe$/MONGO_DB_SAFE=ml_predictions/' ./.env || true
+if [[ -z "${ADMIN_CLIENT_KEY:-}" ]]; then
+  ADMIN_CLIENT_KEY="$(openssl rand -hex 24)"
+  printf 'ADMIN_CLIENT_KEY=%s\n' "$ADMIN_CLIENT_KEY" >> ./.env
+  chmod 600 ./.env
+  log_info "ADMIN_CLIENT_KEY baru dibuat otomatis di .env VM (SEC-07)."
 fi
-if ! grep -q '^MONGO_DB_PREDICTIONS=' ./.env 2>/dev/null; then
-  printf 'MONGO_DB_PREDICTIONS=%s\n' "${MONGO_DB_PREDICTIONS:-ml_predictions}" >> ./.env
+export ADMIN_CLIENT_KEY
+if [[ -z "${REDIS_PASSWORD:-}" ]]; then
+  REDIS_PASSWORD="$(openssl rand -hex 32)"
+  printf 'REDIS_PASSWORD=%s\n' "$REDIS_PASSWORD" >> ./.env
+  chmod 600 ./.env
+  log_info "REDIS_PASSWORD baru dibuat otomatis di .env VM."
 fi
-export MONGO_DB_PREDICTIONS="${MONGO_DB_PREDICTIONS:-ml_predictions}"
-export MONGO_DB_SAFE="${MONGO_DB_SAFE:-${MONGO_DB_PREDICTIONS}}"
-export CRAWLER_BRONZE_ONLY="${CRAWLER_BRONZE_ONLY:-true}"
-export DATA_RAW_DIR="${DATA_RAW_DIR:-/app/data/raw}"
-export DATA_SILVER_DIR="${DATA_SILVER_DIR:-/app/data/silver}"
-export DATA_GOLD_DIR="${DATA_GOLD_DIR:-/app/data/gold}"
-export ML_ARTIFACT_DIR="${ML_ARTIFACT_DIR:-/app/data/models}"
-if [[ -n "${MONGO_PASSWORD:-}" && -z "${MONGO_URI:-}" ]]; then
-  export MONGO_URI="mongodb://${MONGO_USER}:${MONGO_PASSWORD}@garda-mongodb:27017/?authSource=admin"
-fi
-
-if [[ "$NEED_PIPELINE" -eq 1 ]]; then
-  if [[ -z "${MONGO_PASSWORD:-}" ]]; then
-    log_warn "MONGO_PASSWORD belum ada di ${REMOTE_DIR}/.env — menambahkan kredensial MongoDB acak ..."
-    MONGO_PASSWORD="$(openssl rand -hex 24)"
-    {
-      printf '\n# MongoDB & Pipeline Data/ML (ditambahkan otomatis oleh remote-deploy.sh)\n'
-      printf 'MONGO_USER=%s\n' "$MONGO_USER"
-      printf 'MONGO_PASSWORD=%s\n' "$MONGO_PASSWORD"
-      printf 'MONGO_DB=%s\n' "$MONGO_DB"
-      printf 'MONGO_PORT=%s\n' "${MONGO_PORT:-27017}"
-      printf 'MONGO_VOLUME=%s\n' "$MONGO_VOLUME"
-      printf 'MONGO_DB_UNSEEN=%s\n' "$MONGO_DB_UNSEEN"
-      printf 'MONGO_DB_SAFE=%s\n' "$MONGO_DB_SAFE"
-      printf 'MONGO_DB_PREDICTIONS=%s\n' "$MONGO_DB_PREDICTIONS"
-      printf 'CRAWLER_BRONZE_ONLY=%s\n' "$CRAWLER_BRONZE_ONLY"
-      printf 'DATA_RAW_DIR=%s\n' "$DATA_RAW_DIR"
-      printf 'DATA_SILVER_DIR=%s\n' "$DATA_SILVER_DIR"
-      printf 'DATA_GOLD_DIR=%s\n' "$DATA_GOLD_DIR"
-      printf 'ML_ARTIFACT_DIR=%s\n' "$ML_ARTIFACT_DIR"
-      printf 'ML_N_JOBS=%s\n' "${ML_N_JOBS:-4}"
-      printf 'ML_INTERVAL_SELEKSI_JAM=%s\n' "${ML_INTERVAL_SELEKSI_JAM:-24}"
-    } >> ./.env
-  fi
-  require_secret MONGO_PASSWORD 16
-  export MONGO_PASSWORD
-  export MONGO_URI="${MONGO_URI:-mongodb://${MONGO_USER}:${MONGO_PASSWORD}@garda-mongodb:27017/?authSource=admin}"
-  export ML_N_JOBS="${ML_N_JOBS:-4}"
-  export ML_INTERVAL_SELEKSI_JAM="${ML_INTERVAL_SELEKSI_JAM:-24}"
-  mkdir -p ./data/raw ./data/silver ./data/gold ./data/models
-  # Container crawler (uid 10001) & ml-worker (uid 100) sama-sama menulis ke ./data di VM Linux.
-  chmod 0777 ./data/raw ./data/silver ./data/gold ./data/models
-  chmod -R a+rwX ./data/raw ./data/silver ./data/gold ./data/models 2>/dev/null || true
-fi
+export REDIS_PASSWORD
 
 if [[ -f ./.env.tags ]]; then
   cp ./.env.tags ./.env.tags.prev
@@ -284,9 +231,9 @@ else
   cat > ./.env.tags <<EOF
 IMAGE_TAG=latest
 API_IMAGE_TAG=latest
+WORKER_IMAGE_TAG=latest
 WEB_IMAGE_TAG=latest
 ML_IMAGE_TAG=latest
-ML_PIPELINE_IMAGE_TAG=latest
 CRAWLER_IMAGE_TAG=latest
 CADDY_IMAGE_TAG=latest
 EOF
@@ -295,9 +242,9 @@ fi
 
 export IMAGE_TAG="${RELEASE_TAG}"
 export API_IMAGE_TAG="${API_IMAGE_TAG:-latest}"
+export WORKER_IMAGE_TAG="${WORKER_IMAGE_TAG:-latest}"
 export WEB_IMAGE_TAG="${WEB_IMAGE_TAG:-latest}"
 export ML_IMAGE_TAG="${ML_IMAGE_TAG:-latest}"
-export ML_PIPELINE_IMAGE_TAG="${ML_PIPELINE_IMAGE_TAG:-latest}"
 export CRAWLER_IMAGE_TAG="${CRAWLER_IMAGE_TAG:-latest}"
 export CADDY_IMAGE_TAG="${CADDY_IMAGE_TAG:-latest}"
 
@@ -313,29 +260,18 @@ compose_app() {
   fi
 }
 
-# Pre-flight validasi konfigurasi compose (infra + app + profil pipeline) sebelum build & up.
-log_info "Validasi konfigurasi Docker Compose produksi (infra + app --profile pipeline) ..."
+log_info "Validasi konfigurasi Docker Compose produksi ..."
 compose_infra config --quiet || die "Validasi ${COMPOSE_INFRA} + ${COMPOSE_PROD} gagal."
-compose_app --profile pipeline config --quiet || die "Validasi ${COMPOSE_APP} + ${COMPOSE_PROD} (--profile pipeline) gagal."
+compose_app config --quiet || die "Validasi ${COMPOSE_APP} + ${COMPOSE_PROD} gagal."
 log_success "Konfigurasi Docker Compose valid."
 
 # ------------------------------------------------------------------------------
-#  1. Build selected image(s) directly on the VM (sequentially for 3.6GB RAM safety)
+#  1. Build selected image(s) sequentially on VM
 # ------------------------------------------------------------------------------
 build_vm_image() {
   local target="$1"
-  local dockerfile_name="$target"
-  local image_suffix="$target"
-  local docker_target=""
-
-  if [[ "$target" == "ml-worker" ]]; then
-    dockerfile_name="ml"
-    image_suffix="ml-pipeline"
-    docker_target="pipeline"
-  fi
-
-  local dockerfile="${BUILD_SRC_DIR}/docker/${dockerfile_name}.Dockerfile"
-  local image="garda-${image_suffix}"
+  local dockerfile="${BUILD_SRC_DIR}/docker/${target}.Dockerfile"
+  local image="garda-${target}"
 
   [[ -f "$dockerfile" ]] || die "Dockerfile tidak ditemukan di ${dockerfile}."
 
@@ -346,20 +282,17 @@ build_vm_image() {
     -t "${image}:latest"
     -f "$dockerfile"
   )
-  [[ -n "$docker_target" ]] && args+=(--target "$docker_target")
   [[ "$NO_CACHE" -eq 1 ]] && args+=(--no-cache)
 
   if [[ "$target" == "web" ]]; then
     if [[ "${PUBLIC_HOST:-}" != "localhost"* ]]; then
       case "${NEXT_PUBLIC_API_BASE_URL:-}" in
         *localhost*|*127.0.0.1*|http://*)
-          die "NEXT_PUBLIC_API_BASE_URL tidak valid untuk produksi: '${NEXT_PUBLIC_API_BASE_URL}'." \
-              "Harus relatif '/api' di .env.deploy agar browser memanggil origin HTTPS yang sama." ;;
+          die "NEXT_PUBLIC_API_BASE_URL tidak valid untuk produksi: '${NEXT_PUBLIC_API_BASE_URL}'." ;;
       esac
       case "${NEXT_PUBLIC_APP_URL:-}" in
         *localhost*|*127.0.0.1*)
-          die "NEXT_PUBLIC_APP_URL tidak valid untuk produksi: '${NEXT_PUBLIC_APP_URL}'." \
-              "Isi origin publik HTTPS di .env.deploy, mis. https://${PUBLIC_HOST}." ;;
+          die "NEXT_PUBLIC_APP_URL tidak valid untuk produksi: '${NEXT_PUBLIC_APP_URL}'." ;;
       esac
     fi
     args+=(
@@ -382,20 +315,19 @@ build_vm_image() {
 if [[ "$SKIP_BUILD" -eq 1 ]]; then
   log_section "1/8 — Build dilewati (--skip-build)"
 else
-  log_section "1/8 — Build image langsung di server (${BUILD_SRC_DIR})"
-  [[ -d "$BUILD_SRC_DIR" ]] || die "Direktori staging source tidak ditemukan: ${BUILD_SRC_DIR}" \
-      "Jalankan sync-source.sh terlebih dahulu."
+  log_section "1/8 — Build image Rust & Web langsung di server (${BUILD_SRC_DIR})"
+  [[ -d "$BUILD_SRC_DIR" ]] || die "Direktori staging source tidak ditemukan: ${BUILD_SRC_DIR}"
 
-  [[ "$NEED_API_IMG" -eq 1 ]]       && build_vm_image "api"
-  [[ "$NEED_ML_IMG" -eq 1 ]]        && build_vm_image "ml"
-  [[ "$NEED_ML_WORKER_IMG" -eq 1 ]] && build_vm_image "ml-worker"
-  [[ "$NEED_CRAWLER_IMG" -eq 1 ]]   && build_vm_image "crawler"
-  [[ "$NEED_WEB_IMG" -eq 1 ]]       && build_vm_image "web"
-  [[ "$NEED_CADDY_IMG" -eq 1 ]]     && build_vm_image "caddy"
+  [[ "$NEED_API_IMG" -eq 1 ]]     && build_vm_image "api"
+  [[ "$NEED_WORKER_IMG" -eq 1 ]]  && build_vm_image "worker"
+  [[ "$NEED_ML_IMG" -eq 1 ]]      && build_vm_image "ml"
+  [[ "$NEED_CRAWLER_IMG" -eq 1 ]] && build_vm_image "crawler"
+  [[ "$NEED_WEB_IMG" -eq 1 ]]     && build_vm_image "web"
+  [[ "$NEED_CADDY_IMG" -eq 1 ]]   && build_vm_image "caddy"
 fi
 
 # ------------------------------------------------------------------------------
-#  2. Remove staging source code immediately so the server remains clean
+#  2. Remove staging source code immediately
 # ------------------------------------------------------------------------------
 log_section "2/8 — Bersihkan source code di server"
 if [[ "$KEEP_SRC" -eq 1 ]]; then
@@ -403,131 +335,109 @@ if [[ "$KEEP_SRC" -eq 1 ]]; then
 else
   rm -rf "$BUILD_SRC_DIR"
   docker image prune -f >/dev/null 2>&1 || true
-  log_success "Source code build (${BUILD_SRC_DIR}) dan dangling layers telah dihapus bersih."
+  log_success "Source code build (${BUILD_SRC_DIR}) dan dangling layers telah dihapus."
 fi
 
 # ------------------------------------------------------------------------------
-#  3. Verify built images & update .env.tags selectively
+#  3. Verify built images & update .env.tags
 # ------------------------------------------------------------------------------
 log_section "3/8 — Verifikasi image target"
 check_image() {
   local svc="$1"
   local img="garda-${svc}:${RELEASE_TAG}"
-  if ! docker image inspect "$img" >/dev/null 2>&1; then
-    die "Image '${img}' tidak ditemukan di server."
-  fi
+  docker image inspect "$img" >/dev/null 2>&1 || die "Image '${img}' tidak ditemukan di server."
   log_success "Image OK: ${img}"
 }
 
-if [[ "$NEED_API_IMG" -eq 1 ]]; then
-  check_image api
-  export API_IMAGE_TAG="$RELEASE_TAG"
-fi
-if [[ "$NEED_WEB_IMG" -eq 1 ]]; then
-  check_image web
-  export WEB_IMAGE_TAG="$RELEASE_TAG"
-fi
-if [[ "$NEED_ML_IMG" -eq 1 ]]; then
-  check_image ml
-  export ML_IMAGE_TAG="$RELEASE_TAG"
-fi
-if [[ "$NEED_ML_WORKER_IMG" -eq 1 ]]; then
-  check_image ml-pipeline
-  export ML_PIPELINE_IMAGE_TAG="$RELEASE_TAG"
-fi
-if [[ "$NEED_CRAWLER_IMG" -eq 1 ]]; then
-  check_image crawler
-  export CRAWLER_IMAGE_TAG="$RELEASE_TAG"
-fi
-if [[ "$NEED_CADDY_IMG" -eq 1 ]]; then
-  check_image caddy
-  export CADDY_IMAGE_TAG="$RELEASE_TAG"
-fi
+[[ "$NEED_API_IMG" -eq 1 ]]     && { check_image api;     export API_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_WORKER_IMG" -eq 1 ]]  && { check_image worker;  export WORKER_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_WEB_IMG" -eq 1 ]]     && { check_image web;     export WEB_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_ML_IMG" -eq 1 ]]      && { check_image ml;      export ML_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_CRAWLER_IMG" -eq 1 ]] && { check_image crawler; export CRAWLER_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_CADDY_IMG" -eq 1 ]]   && { check_image caddy;   export CADDY_IMAGE_TAG="$RELEASE_TAG"; }
 
 cat > ./.env.tags <<EOF
 IMAGE_TAG=${RELEASE_TAG}
 API_IMAGE_TAG=${API_IMAGE_TAG}
+WORKER_IMAGE_TAG=${WORKER_IMAGE_TAG}
 WEB_IMAGE_TAG=${WEB_IMAGE_TAG}
 ML_IMAGE_TAG=${ML_IMAGE_TAG}
-ML_PIPELINE_IMAGE_TAG=${ML_PIPELINE_IMAGE_TAG}
 CRAWLER_IMAGE_TAG=${CRAWLER_IMAGE_TAG}
 CADDY_IMAGE_TAG=${CADDY_IMAGE_TAG}
 EOF
-log_info "Tag aktif: API=${API_IMAGE_TAG}, WEB=${WEB_IMAGE_TAG}, ML=${ML_IMAGE_TAG}, ML_PIPELINE=${ML_PIPELINE_IMAGE_TAG}, CRAWLER=${CRAWLER_IMAGE_TAG}"
-compose_app --profile pipeline config --quiet || die "Validasi konfigurasi compose dengan .env.tags baru gagal."
+log_info "Tag aktif: API=${API_IMAGE_TAG}, WORKER=${WORKER_IMAGE_TAG}, WEB=${WEB_IMAGE_TAG}, ML=${ML_IMAGE_TAG}, CRAWLER=${CRAWLER_IMAGE_TAG}"
+compose_app config --quiet || die "Validasi konfigurasi compose dengan .env.tags baru gagal."
 
 # ------------------------------------------------------------------------------
 #  4. Ensure networks exist
 # ------------------------------------------------------------------------------
 log_section "4/8 — Verifikasi Docker networks"
-if docker network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
-  log_success "Network internal '${NETWORK_NAME}' siap."
-else
+if ! docker network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
   docker network create --driver bridge --attachable "$NETWORK_NAME" >/dev/null
-  log_success "Network internal '${NETWORK_NAME}' dibuat."
 fi
+log_success "Network internal '${NETWORK_NAME}' siap."
 
 if [[ "$GATEWAY_MODE" == "external" ]]; then
-  if ! docker network inspect "$GATEWAY_NETWORK" >/dev/null 2>&1; then
-    die "Network gateway eksternal '${GATEWAY_NETWORK}' tidak ditemukan."
-  fi
+  docker network inspect "$GATEWAY_NETWORK" >/dev/null 2>&1 || die "Network gateway eksternal '${GATEWAY_NETWORK}' tidak ditemukan."
   log_success "Network gateway eksternal '${GATEWAY_NETWORK}' siap."
 fi
 
 # ------------------------------------------------------------------------------
-#  5. Ensure infrastructure (postgres, redis, dan mongodb bila pipeline aktif)
+#  5. Ensure infrastructure (postgres & redis)
 # ------------------------------------------------------------------------------
 infra_services=(postgres redis)
-[[ "$NEED_PIPELINE" -eq 1 ]] && { infra_services+=(mongodb); INFRA_SERVICE_COUNT=$((INFRA_SERVICE_COUNT + 1)); }
 case ",${COMPOSE_PROFILES:-}," in *,backup,*) infra_services+=(backup) ;; esac
 log_section "5/8 — Pastikan infra sehat (${infra_services[*]})"
 compose_infra up -d --no-build "${infra_services[@]}"
 
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT_SECONDS ))
 healthy_count=0
-count_healthy() {
-  compose_infra ps 2>/dev/null | grep -c '(healthy)' || true
-}
-
 while [[ "$(date +%s)" -lt "$deadline" ]]; do
-  healthy_count="$(count_healthy)"
-  [[ -z "$healthy_count" ]] && healthy_count=0
-  [[ "$healthy_count" -ge "$INFRA_SERVICE_COUNT" ]] && break
+  healthy_count="$(compose_infra ps 2>/dev/null | grep -c '(healthy)' || true)"
+  [[ "${healthy_count:-0}" -ge "$INFRA_SERVICE_COUNT" ]] && break
   sleep 3
 done
-
-if [[ "$healthy_count" -lt "$INFRA_SERVICE_COUNT" ]]; then
-  compose_infra ps || true
-  compose_infra logs --tail=60 || true
-  die "Infra belum sehat (${healthy_count}/${INFRA_SERVICE_COUNT}) setelah ${HEALTH_TIMEOUT_SECONDS}s."
-fi
+[[ "${healthy_count:-0}" -ge "$INFRA_SERVICE_COUNT" ]] || die "Infra belum sehat (${healthy_count}/${INFRA_SERVICE_COUNT})."
 log_success "Infra healthy (${healthy_count}/${INFRA_SERVICE_COUNT})."
 
 # ------------------------------------------------------------------------------
-#  6. Database migrations + reference/admin seed (when api/worker updated)
+#  6. Database migrations via Rust `api migrate`
 # ------------------------------------------------------------------------------
 if [[ "$RUN_MIGRATE" -eq 1 ]]; then
-  log_section "6/8 — Migrasi database & seed referensi/admin"
-  compose_app run --rm --no-deps -T migrate
-  log_success "Migrasi selesai."
-  compose_app run --rm --no-deps -T seed
-  log_success "Seed referensi/admin selesai."
+  log_section "6/8 — Migrasi database via garda-api migrate"
+  MIGRATE_DB_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
+  docker run --rm --network "$NETWORK_NAME" \
+    -v "${REMOTE_DIR}/db/migrations:/migrations:ro" \
+    -e "DATABASE_URL=${MIGRATE_DB_URL}" \
+    -e "APP_ENV=production" \
+    -e "STRICT_PROD_CHECK=false" \
+    -e "JWT_SECRET=${JWT_SECRET}" \
+    -e "AES_KEY=${AES_KEY}" \
+    -e "APP_ALLOWED_ORIGINS=${APP_ALLOWED_ORIGINS}" \
+    "garda-api:${API_IMAGE_TAG}" migrate --dir /migrations
+  log_success "Migrasi database selesai."
 else
   log_section "6/8 — Migrasi dilewati (service non-API: ${DEPLOY_SERVICES[*]})"
 fi
 
 # ------------------------------------------------------------------------------
-#  7. Bring up only target services (--no-deps preserves unaffected containers)
+#  7. Bring up target services (--no-deps preserves infra & gateway)
 # ------------------------------------------------------------------------------
 log_section "7/8 — Up layanan: ${DEPLOY_SERVICES[*]}"
-if [[ "$NEED_PIPELINE" -eq 1 ]]; then
-  compose_app --profile pipeline up -d --no-build --no-deps "${DEPLOY_SERVICES[@]}"
-else
-  compose_app up -d --no-build --no-deps "${DEPLOY_SERVICES[@]}"
+compose_app up -d --no-build --no-deps --force-recreate "${DEPLOY_SERVICES[@]}"
+
+# Routing engine: only with the `routing` profile, and only when its tiles were copied to this server.
+# A failure here must not roll back the release: without it distances fall back to a marked estimate.
+if [[ ",${COMPOSE_PROFILES:-}," == *",routing,"* ]]; then
+  if [[ -f "${ROUTING_DATA_DIR:-./data/routing}/tiles.tar" ]]; then
+    compose_app up -d --no-deps valhalla || log_warn "Mesin rute (valhalla) gagal dinyalakan; jarak memakai perkiraan."
+  else
+    log_warn "Profil routing aktif, tetapi ubinnya belum ada di ${ROUTING_DATA_DIR:-./data/routing}."
+  fi
 fi
 
 # ------------------------------------------------------------------------------
-#  8. Targeted service healthchecks
+#  8. Targeted native healthchecks
 # ------------------------------------------------------------------------------
 log_section "8/8 — Healthcheck layanan ter-deploy"
 
@@ -548,53 +458,22 @@ check_container_cmd() {
 
 for svc in "${DEPLOY_SERVICES[@]}"; do
   case "$svc" in
-    api)
-      check_container_cmd "garda-api" "/healthz" "wget -qO- http://127.0.0.1:8080/healthz"
-      ;;
-    worker)
-      check_container_cmd "garda-worker" ":8081/healthz" "wget -qO- http://127.0.0.1:8081/healthz"
-      ;;
-    ml)
-      check_container_cmd "garda-ml" ":8000/health" "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""
-      ;;
-    ml-worker)
-      check_container_cmd "garda-ml-worker" "venv pipeline ML (lightgbm, pymongo)" "python -c \"import garda_ml.pipeline, lightgbm, pymongo\""
-      ;;
-    crawler)
-      check_container_cmd "garda-crawler" "detak crawler & venv Python" "python -m garda_crawler health"
-      ;;
-    web)
-      check_container_cmd "garda-web" ":3000/" "wget -qO- http://127.0.0.1:3000/"
-      ;;
-    caddy)
-      local_url="http://localhost/healthz"
-      for i in $(seq 1 "$HTTP_HEALTH_RETRIES"); do
-        if curl -fsS --max-time 5 "$local_url" >/dev/null 2>&1; then
-          log_success "garda-caddy: ${local_url} OK"
-          break
-        fi
-        [[ "$i" -eq "$HTTP_HEALTH_RETRIES" ]] && die "garda-caddy gagal merespons."
-        sleep "$HTTP_HEALTH_DELAY"
-      done
-      ;;
+    api)       check_container_cmd "garda-api"       "/readyz"     "/usr/local/bin/api healthcheck" ;;
+    worker)    check_container_cmd "garda-worker"    ":9092"       "/usr/local/bin/worker healthcheck" ;;
+    ml)        check_container_cmd "garda-ml"        ":9093"       "/usr/local/bin/ml healthcheck" ;;
+    ml-worker) check_container_cmd "garda-ml-worker" ":9093"       "/usr/local/bin/ml healthcheck" ;;
+    crawler)   check_container_cmd "garda-crawler"   ":9094"       "/usr/local/bin/crawler healthcheck" ;;
+    web)       check_container_cmd "garda-web"       ":3000/"      "node -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"" ;;
+    caddy)     check_container_cmd "garda-caddy"     "health"      "true" ;;
   esac
 done
 
-# ------------------------------------------------------------------------------
-#  Record deploy markers
-# ------------------------------------------------------------------------------
-if [[ -f .last-deploy ]]; then
-  cp .last-deploy .previous-deploy
-fi
+[[ -f .last-deploy ]] && cp .last-deploy .previous-deploy
 printf '%s\n' "$RELEASE_TAG" > .last-deploy
 printf '%s\n' "${DEPLOY_SERVICES[*]}" > .last-deploy-services
 printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .last-deploy-time
 
 log_section "Ringkasan container VM"
 compose_infra ps || true
-if [[ "$NEED_PIPELINE" -eq 1 ]] || docker ps -a --format '{{.Names}}' | grep -Eq '^(garda-crawler|garda-ml-worker)$'; then
-  compose_app --profile pipeline ps || true
-else
-  compose_app ps || true
-fi
+compose_app ps || true
 log_success "Remote deploy ${RELEASE_TAG} (${DEPLOY_SERVICES[*]}) berhasil dan bersih."

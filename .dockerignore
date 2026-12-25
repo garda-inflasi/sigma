@@ -87,3 +87,7 @@ coverage.out
 
 # Rust build artifacts (built inside Linux container)
 **/target
+
+# Rahasia lokal (kunci SSH deploy, catatan akun)
+secrets
+docs/accounts.md

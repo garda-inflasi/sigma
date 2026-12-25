@@ -146,6 +146,10 @@ main() {
     DB_NAME="${DB_NAME:-garda_inflasi}" \
     JWT_SECRET="${JWT_SECRET:-preflight_dummy_jwt_secret_32chars_00}" \
     AES_KEY="${AES_KEY:-preflight_dummy_aes_key_32chars__}" \
+    S3_ENDPOINT="${S3_ENDPOINT:-https://preflight.example.com}" \
+    S3_BUCKET="${S3_BUCKET:-preflight-bucket}" \
+    S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:-preflight-ak}" \
+    S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:-preflight-sk-123456}" \
     APP_ALLOWED_ORIGINS="${APP_ALLOWED_ORIGINS:-https://${PUBLIC_HOST}}" \
       docker compose --project-directory . -f docker/compose.infra.yaml -f docker/compose.prod.yaml config --quiet \
       && POSTGRES_DB="${POSTGRES_DB:-garda_inflasi}" \
@@ -156,8 +160,12 @@ main() {
       DB_NAME="${DB_NAME:-garda_inflasi}" \
       JWT_SECRET="${JWT_SECRET:-preflight_dummy_jwt_secret_32chars_00}" \
       AES_KEY="${AES_KEY:-preflight_dummy_aes_key_32chars__}" \
+      S3_ENDPOINT="${S3_ENDPOINT:-https://preflight.example.com}" \
+      S3_BUCKET="${S3_BUCKET:-preflight-bucket}" \
+      S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:-preflight-ak}" \
+      S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:-preflight-sk-123456}" \
       APP_ALLOWED_ORIGINS="${APP_ALLOWED_ORIGINS:-https://${PUBLIC_HOST}}" \
-      docker compose --project-directory . "${compose_check_files[@]}" --profile pipeline config --quiet \
+      docker compose --project-directory . "${compose_check_files[@]}" config --quiet \
       || die "Konfigurasi Docker Compose produksi tidak valid."
     log_success "Konfigurasi Docker Compose produksi valid."
   fi

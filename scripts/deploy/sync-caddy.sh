@@ -61,43 +61,22 @@ print_kv "Apex"       "${APEX_HOST:-<none>}"
 APEX_BLOCK=""
 if [[ -n "${APEX_HOST:-}" && "${APEX_HOST}" != "${PUBLIC_HOST}" ]]; then
   APEX_BLOCK="
+http://${APEX_HOST} {
+    redir https://${PUBLIC_HOST}{uri} permanent
+}
+
 ${APEX_HOST} {
+    header Strict-Transport-Security \"max-age=63072000; includeSubDomains; preload\"
     redir https://${PUBLIC_HOST}{uri} permanent
 }
 "
 fi
 
-# Build optional pgAdmin /pgm Basic-Auth block from VM .env (if configured) or local env.
-PGADMIN_HTTP_USER="${PGADMIN_HTTP_USER:-}"
-PGADMIN_HTTP_HASH="${PGADMIN_HTTP_HASH:-}"
-if [[ -z "$PGADMIN_HTTP_USER" || -z "$PGADMIN_HTTP_HASH" ]]; then
-  PGM_ENV_OUT="$(vm_ssh "grep -E '^PGADMIN_HTTP_(USER|HASH)=' '${REMOTE_DIR}/.env' 2>/dev/null || true")"
-  while IFS='=' read -r k v; do
-    v="${v%\"}"; v="${v#\"}"
-    v="${v%\'}"; v="${v#\'}"
-    case "$k" in
-      PGADMIN_HTTP_USER) [[ -z "$PGADMIN_HTTP_USER" ]] && PGADMIN_HTTP_USER="$v" ;;
-      PGADMIN_HTTP_HASH) [[ -z "$PGADMIN_HTTP_HASH" ]] && PGADMIN_HTTP_HASH="$v" ;;
-    esac
-  done <<< "$PGM_ENV_OUT"
-fi
+# pgAdmin sengaja tidak dipublikasikan. Buka lewat tunnel SSH:
+#   ssh -i secrets/ssh/garda_staging -L 5050:127.0.0.1:5050 ubuntu@VM  lalu http://localhost:5050/pgm/
 
-PGADMIN_BLOCK=""
-if [[ -n "$PGADMIN_HTTP_USER" && -n "$PGADMIN_HTTP_HASH" ]]; then
-  PGADMIN_BLOCK="
-    handle /pgm* {
-        basic_auth {
-            ${PGADMIN_HTTP_USER} ${PGADMIN_HTTP_HASH}
-        }
-        @pgm_root path /pgm
-        redir @pgm_root /pgm/ permanent
-        header X-Frame-Options \"SAMEORIGIN\"
-        reverse_proxy garda-pgadmin:80 {
-            header_up X-Script-Name /pgm
-        }
-    }
-"
-fi
+# Rentang Cloudflare (sama dengan scripts/hardening/garda-firewall.sh, ditambah IPv6).
+CF_RANGES="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32"
 
 CADDYFILE_CONTENT=$(cat <<EOF
 {
@@ -107,11 +86,36 @@ CADDYFILE_CONTENT=$(cat <<EOF
     # Secara eksplisit mengaktifkan HTTP/1.1, HTTP/2, dan HTTP/3
     servers {
         protocols h1 h2 h3
+        # IP pengunjung asli datang dari Cloudflare; header yang sama dari pihak lain diabaikan.
+        trusted_proxies static ${CF_RANGES}
+        trusted_proxies_strict
+        client_ip_headers CF-Connecting-IP
+        strict_sni_host on
+        max_header_size 64KB
+        # Batas tulis sengaja tidak dipasang: aliran SSE berlangsung lama.
+        timeouts {
+            read_header 10s
+            read_body 60s
+            idle 2m
+        }
     }
+}
+
+# Host yang tidak dikenal dan akses lewat IP: putuskan tanpa jawaban.
+http:// {
+    abort
+}
+
+http://${PUBLIC_HOST} {
+    redir https://${PUBLIC_HOST}{uri} permanent
 }
 
 ${PUBLIC_HOST} {
     encode gzip zstd
+
+    request_body {
+        max_size 10MB
+    }
 
     log {
         output stdout
@@ -123,37 +127,61 @@ ${PUBLIC_HOST} {
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
         Cross-Origin-Opener-Policy "same-origin"
+        X-Frame-Options "DENY"
+        X-Robots-Tag "noindex, nofollow, noarchive"
         -Server
+        -X-Powered-By
+        -Via
+        defer
     }
-
-    @not_pgm not path /pgm*
-    header @not_pgm X-Frame-Options "DENY"
 
     @https protocol https
     header @https Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 
-    handle /healthz {
-        reverse_proxy garda-api:8080
-    }
+    # Jejak pemindai: berkas tersembunyi, cadangan, skrip yang tidak dipakai aplikasi ini, dan encoding ganda.
+    @berkas_terlarang path_regexp (?i)(^|/)\.([^w/]|w[^e]|we[^l])|\.(sql|bak|old|orig|swp|zip|tar|tgz|gz|rar|7z|log|ini|conf|pem|key|php[0-9]?|phtml|phar|asp|aspx|jsp|cgi|pl)(/|\$)|(^|/)(wp-|wordpress|phpmyadmin|cgi-bin|vendor/phpunit)|%(2e|2f|5c|00|25)|\.\.
+    # Parameter pengalihan yang menunjuk ke luar situs.
+    @alih_keluar expression \`{query}.matches("(?i)(^|&)(next|lanjut|redirect|redirect_uri|return|return_to|returnto|continue|dest)=([a-z][a-z0-9+.-]*(:|%3a)|(/|%2f|%5c|%09)(/|%2f|%5c|%09))")\`
 
-    handle /swagger/* {
-        reverse_proxy garda-api:8080
-    }
-
-    # flush_interval -1 wajib untuk SSE (/api/v1/ews/stream)
-    handle_path /api/v1/* {
-        reverse_proxy garda-api:8080 {
-            flush_interval -1
+    route {
+        handle @berkas_terlarang {
+            respond 404
         }
-    }
 
-    # Next.js BFF Route Handlers (/api/* mempertahankan prefix /api)
-    handle /api/* {
-        reverse_proxy garda-web:3000
-    }
-${PGADMIN_BLOCK}
-    handle {
-        reverse_proxy garda-web:3000
+        handle @alih_keluar {
+            respond 403
+        }
+
+        handle /healthz {
+            reverse_proxy garda-api:9090
+        }
+
+        handle /api/v2/healthz {
+            rewrite * /healthz
+            reverse_proxy garda-api:9090
+        }
+
+        # Swagger UI / OpenAPI dinonaktifkan di produksi secara bawaan (SEC-13).
+        handle /swagger/* {
+            respond 404
+        }
+
+        # flush_interval -1 wajib untuk SSE (/api/v1/ews/stream & /api/v1/ml/jobs/stream).
+        # X-Forwarded-For ditimpa: API membaca nilai pertama, jadi kiriman pengunjung tidak boleh ikut.
+        handle /api/v1/* {
+            uri strip_prefix /api
+            reverse_proxy garda-api:8080 {
+                flush_interval -1
+                header_up X-Forwarded-For {client_ip}
+            }
+        }
+
+        # Next.js: BFF Route Handlers (/api/* mempertahankan prefix /api) dan halaman.
+        handle {
+            reverse_proxy garda-web:3000 {
+                header_up X-Forwarded-For {client_ip}
+            }
+        }
     }
 }
 ${APEX_BLOCK}

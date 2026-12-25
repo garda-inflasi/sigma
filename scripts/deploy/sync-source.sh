@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Garda Inflasi — scripts/deploy/sync-source.sh
+#  Garda Inflasi — scripts/deploy/sync-source.sh (100% Rust Stack)
 #  Syncs compose/ops files + a clean temporary build context (`.build-src/`)
 #  from the Mac to the Ubuntu VM over SSH.
 #
 #  Zero-Git & Clean Server:
-#    * Excludes node_modules, .next, .venv/venv, .git, local .env files, tests/reports.
-#    * Python dependencies for crawler & ml-worker are installed inside their
-#      containers on the server during build from pyproject.toml + uv.lock.
+#    * Excludes target/, node_modules/, .next/, .venv/, .git/, local .env files,
+#      sold.zip, tests/reports.
 #    * `.build-src/` is deleted immediately after `remote-deploy.sh` builds.
 #
 #  Usage:
 #      bash scripts/deploy/sync-source.sh [options]
 #
 #  Options:
-#      --only=api,web,ml,ml-worker,crawler,worker   Sync only source needed for those services
+#      --only=api,worker,ml,ml-worker,crawler,web   Sync only source needed for those services
 #      --with-pipeline                              Include crawler & ml-worker in full sync (default)
 #      --without-pipeline                           Exclude crawler & ml-worker from full sync
 #      --dry-run                                    Print commands without touching the VM
@@ -36,17 +35,17 @@ WITH_PIPELINE=""
 DRY_RUN="${DRY_RUN:-0}"
 
 usage() {
-  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --only=*)        ONLY_RAW="${1#*=}" ;;
-    --only)          shift; ONLY_RAW="${1:-}" ;;
+    --only=*)           ONLY_RAW="${1#*=}" ;;
+    --only)             shift; ONLY_RAW="${1:-}" ;;
     --with-pipeline)    WITH_PIPELINE=1 ;;
     --without-pipeline) WITH_PIPELINE=0 ;;
-    --dry-run)       DRY_RUN=1 ;;
-    -h|--help)       usage; exit 0 ;;
+    --dry-run)          DRY_RUN=1 ;;
+    -h|--help)          usage; exit 0 ;;
     *) die "Opsi tidak dikenal: $1" "Jalankan 'bash scripts/deploy/sync-source.sh --help'." ;;
   esac
   shift
@@ -78,27 +77,27 @@ else
   fi
 fi
 
+NEED_RUST=0
 NEED_API=0
+NEED_WORKER=0
 NEED_WEB=0
 NEED_ML=0
-NEED_ML_WORKER=0
 NEED_CRAWLER=0
 NEED_CADDY=0
 for svc in "${TARGET_SERVICES[@]}"; do
   case "$svc" in
-    api|worker) NEED_API=1 ;;
-    web)        NEED_WEB=1 ;;
-    ml)         NEED_ML=1 ;;
-    ml-worker)  NEED_ML_WORKER=1 ;;
-    crawler)    NEED_CRAWLER=1 ;;
-    caddy)      NEED_CADDY=1 ;;
+    api)          NEED_RUST=1; NEED_API=1 ;;
+    worker)       NEED_RUST=1; NEED_WORKER=1 ;;
+    ml|ml-worker) NEED_RUST=1; NEED_ML=1 ;;
+    crawler)      NEED_RUST=1; NEED_CRAWLER=1 ;;
+    web)          NEED_WEB=1 ;;
+    caddy)        NEED_CADDY=1 ;;
     *) die "Service tidak dikenal: '$svc'" "Pilih dari: api, worker, web, ml, ml-worker, crawler, caddy." ;;
   esac
 done
 
 vm_preflight
 
-# Ensure remote layout exists
 REMOTE_DIRS=(
   "${REMOTE_DIR}"
   "${REMOTE_DIR}/compose"
@@ -117,7 +116,6 @@ REMOTE_DIRS=(
 log_section "Menyiapkan direktori sinkronisasi di VM"
 vm_ssh "mkdir -p $(printf "'%s' " "${REMOTE_DIRS[@]}")"
 
-# Guard: remote .env must exist
 if [[ "$DRY_RUN" == "1" ]]; then
   echo_cmd "vm_ssh \"test -f ${REMOTE_DIR}/.env\""
 else
@@ -143,7 +141,7 @@ if [[ -f "${GARDA_ROOT}/docker/postgres/init.sql" ]]; then
   vm_rsync "${GARDA_ROOT}/docker/postgres/init.sql" "${REMOTE_DIR}/docker/postgres/"
 fi
 if [[ -d "${GARDA_ROOT}/db/migrations" ]]; then
-  vm_rsync "${GARDA_ROOT}/db/migrations/" "${REMOTE_DIR}/db/migrations/"
+  vm_rsync "${GARDA_ROOT}/db/migrations/" "${REMOTE_DIR}/db/migrations/" --delete
 fi
 
 log_info "[3/3] Remote deploy scripts ..."
@@ -159,9 +157,8 @@ log_section "Sync source code ke ${REMOTE_DIR}/.build-src (${TARGET_SERVICES[*]}
 
 RSYNC_BUILD_ARGS=(
   --delete
-  --include=env.example
-  --include=env.local.example
   --exclude=.git/
+  --exclude=target/
   --exclude=node_modules/
   --exclude=.pnpm-store/
   --exclude=.next/
@@ -177,32 +174,38 @@ RSYNC_BUILD_ARGS=(
   --exclude=.pytest_cache/
   --exclude=.mypy_cache/
   --exclude=.ruff_cache/
-  --exclude=*.egg-info/
-  --exclude=/tests/
-  --exclude=/tests_pipeline/
   --exclude=.env
   --exclude=.env.*
   --exclude=.DS_Store
-  --exclude=*.test
-  --exclude=*.out
   --exclude=*.log
   --exclude=.turbo/
   --exclude=coverage/
+  --exclude=sold.zip
 )
 
 BUILD_SRC_REMOTE="${REMOTE_DIR}/.build-src"
 
-# Common files at build root
 vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/docker' '${BUILD_SRC_REMOTE}/apps' '${BUILD_SRC_REMOTE}/db'"
 vm_rsync "${GARDA_ROOT}/.dockerignore" "${BUILD_SRC_REMOTE}/"
 
-if [[ "$NEED_API" -eq 1 ]]; then
-  log_info "Sync context: api/worker (Go + migrations + seeds) ..."
-  vm_rsync "${GARDA_ROOT}/docker/api.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
-  vm_rsync "${GARDA_ROOT}/go.work" "${BUILD_SRC_REMOTE}/"
-  vm_rsync "${GARDA_ROOT}/go.work.sum" "${BUILD_SRC_REMOTE}/"
+if [[ "$NEED_RUST" -eq 1 ]]; then
+  log_info "Sync context: Rust workspace (api, worker, ml, crawler, crates, xtask) ..."
+  for f in Cargo.toml Cargo.lock rustfmt.toml rust-toolchain.toml deny.toml; do
+    [[ -f "${GARDA_ROOT}/${f}" ]] && vm_rsync "${GARDA_ROOT}/${f}" "${BUILD_SRC_REMOTE}/"
+  done
+  vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/.cargo' '${BUILD_SRC_REMOTE}/xtask' '${BUILD_SRC_REMOTE}/crates' '${BUILD_SRC_REMOTE}/apps/api' '${BUILD_SRC_REMOTE}/apps/worker' '${BUILD_SRC_REMOTE}/apps/ml' '${BUILD_SRC_REMOTE}/apps/crawler'"
+  [[ -d "${GARDA_ROOT}/.cargo" ]] && vm_rsync "${GARDA_ROOT}/.cargo/" "${BUILD_SRC_REMOTE}/.cargo/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/xtask/" "${BUILD_SRC_REMOTE}/xtask/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/crates/" "${BUILD_SRC_REMOTE}/crates/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/api/" "${BUILD_SRC_REMOTE}/apps/api/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/apps/worker/" "${BUILD_SRC_REMOTE}/apps/worker/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/apps/ml/" "${BUILD_SRC_REMOTE}/apps/ml/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/apps/crawler/" "${BUILD_SRC_REMOTE}/apps/crawler/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/db/" "${BUILD_SRC_REMOTE}/db/" "${RSYNC_BUILD_ARGS[@]}"
+  [[ "$NEED_API" -eq 1 ]]     && vm_rsync "${GARDA_ROOT}/docker/api.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
+  [[ "$NEED_WORKER" -eq 1 ]]  && vm_rsync "${GARDA_ROOT}/docker/worker.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
+  [[ "$NEED_ML" -eq 1 ]]      && vm_rsync "${GARDA_ROOT}/docker/ml.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
+  [[ "$NEED_CRAWLER" -eq 1 ]] && vm_rsync "${GARDA_ROOT}/docker/crawler.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
 fi
 
 if [[ "$NEED_WEB" -eq 1 ]]; then
@@ -214,20 +217,6 @@ if [[ "$NEED_WEB" -eq 1 ]]; then
   vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/packages' '${BUILD_SRC_REMOTE}/apps/web'"
   vm_rsync "${GARDA_ROOT}/packages/" "${BUILD_SRC_REMOTE}/packages/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/web/" "${BUILD_SRC_REMOTE}/apps/web/" "${RSYNC_BUILD_ARGS[@]}"
-fi
-
-if [[ "$NEED_ML" -eq 1 || "$NEED_ML_WORKER" -eq 1 ]]; then
-  log_info "Sync context: ml (Python — pyproject.toml + uv.lock + source, tanpa .venv) ..."
-  vm_rsync "${GARDA_ROOT}/docker/ml.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
-  vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/apps/ml'"
-  vm_rsync "${GARDA_ROOT}/apps/ml/" "${BUILD_SRC_REMOTE}/apps/ml/" "${RSYNC_BUILD_ARGS[@]}"
-fi
-
-if [[ "$NEED_CRAWLER" -eq 1 ]]; then
-  log_info "Sync context: crawler (Python — pyproject.toml + uv.lock + source, tanpa .venv) ..."
-  vm_rsync "${GARDA_ROOT}/docker/crawler.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
-  vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/apps/crawler'"
-  vm_rsync "${GARDA_ROOT}/apps/crawler/" "${BUILD_SRC_REMOTE}/apps/crawler/" "${RSYNC_BUILD_ARGS[@]}"
 fi
 
 if [[ "$NEED_CADDY" -eq 1 ]]; then

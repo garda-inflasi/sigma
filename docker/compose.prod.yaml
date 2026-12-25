@@ -14,6 +14,8 @@ services:
     cap_drop:
       - ALL
     mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 256
     environment:
       APP_ENV: production
       APP_ADDR: "0.0.0.0:8080"
@@ -21,8 +23,8 @@ services:
       APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:?APP_ALLOWED_ORIGINS wajib diisi (origin publik)}"
       TRUSTED_PROXIES: "${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8}"
       COOKIE_SECURE: "true"
-      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:?DB_USER wajib diisi}}:${DB_APP_PASSWORD:-${DB_PASSWORD:?DB_PASSWORD wajib diisi}}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://:${REDIS_PASSWORD:-}@redis:6379}"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi}"
       AES_KEY: "${AES_KEY:?AES_KEY wajib diisi}"
       ADMIN_CLIENT_KEY: "${ADMIN_CLIENT_KEY:-}"
@@ -42,10 +44,12 @@ services:
     cap_drop:
       - ALL
     mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 256
     environment:
       APP_ENV: production
-      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:?DB_USER wajib diisi}}:${DB_APP_PASSWORD:-${DB_PASSWORD:?DB_PASSWORD wajib diisi}}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://:${REDIS_PASSWORD:-}@redis:6379}"
     restart: unless-stopped
 
   ml:
@@ -58,6 +62,8 @@ services:
     cap_drop:
       - ALL
     mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 256
     restart: unless-stopped
 
   ml-worker:
@@ -72,10 +78,12 @@ services:
     # Riwayat harga 400 hari penuh (±110 ribu baris) pernah menyentuh 256m dan dihentikan kernel.
     # Evaluasi prediksi (dua kali sehari) menambah proses anak ±600 MB.
     mem_limit: 1200m
+    cpus: 1.0
+    pids_limit: 256
     environment:
       APP_ENV: production
       DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
-      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      REDIS_URL: "${REDIS_URL:-redis://:${REDIS_PASSWORD:-}@redis:6379}"
     restart: unless-stopped
 
   crawler:
@@ -87,17 +95,30 @@ services:
     cap_drop:
       - ALL
     mem_limit: 192m
+    cpus: 1.0
+    pids_limit: 256
     environment:
       APP_ENV: production
       CRAWLER_CONTROL_ADDR: "0.0.0.0:8091"
       CRAWLER_OPS_ADDR: "0.0.0.0:9094"
-      DATABASE_URL: "postgres://${DB_USER:?DB_USER wajib diisi}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:?DB_USER wajib diisi}}:${DB_APP_PASSWORD:-${DB_PASSWORD:?DB_PASSWORD wajib diisi}}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
       ML_PIPELINE_SERVICE_URL: "http://ml-worker:8092"
     restart: unless-stopped
 
   web:
     image: garda-web:${WEB_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     build: !reset null
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/apps/web/.next/cache:size=64m,uid=10001,mode=0750
+    mem_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
     environment:
       NODE_ENV: production
       COOKIE_SECURE: "true"
@@ -117,21 +138,66 @@ services:
     restart: unless-stopped
 
   # ── Infrastructure stack (compose.infra.yaml) ───────────────────────────
+  # Berjalan langsung sebagai pengguna postgres (70), jadi tidak butuh kapabilitas apa pun.
   postgres:
     image: postgres:16-alpine
     build: !reset null
+    user: "70:70"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /var/run/postgresql:size=1m,uid=70,gid=70,mode=2775
+    mem_limit: 1400m
+    pids_limit: 256
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}"
     ports: !override
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
+  # Kata sandi dikirim lewat stdin, bukan argumen, supaya tidak terlihat di daftar proses.
   redis:
     image: redis:7-alpine
     build: !reset null
+    user: "999:1000"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$REDISCLI_AUTH" ] || { echo "REDIS_PASSWORD kosong" >&2; exit 1; }
+        printf 'dir /data\nrequirepass %s\nmaxmemory 160mb\nmaxmemory-policy noeviction\n' "$$REDISCLI_AUTH" | exec redis-server -
+    environment:
+      REDISCLI_AUTH: "${REDIS_PASSWORD:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
     restart: unless-stopped
     ports: !override
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  # Hanya lewat tunnel SSH: ssh -L 5050:127.0.0.1:5050 … lalu http://localhost:5050/pgm/
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    ports: !override
+      - "127.0.0.1:5050:80"
 
 volumes:
   lapangan_uploads:

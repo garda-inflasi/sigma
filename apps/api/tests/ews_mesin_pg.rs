@@ -261,7 +261,9 @@ async fn weather_roads_and_forecasts(u: &Uji) {
         let ketemu = hasil.peristiwa.iter().map(|p| &p["alert"]).find(|a| a["jenis"] == jenis && a["kabupaten_kode"] == KAB);
         ketemu.unwrap_or_else(|| panic!("no {jenis} alert in {:?}", hasil.peristiwa)).clone()
     };
-    let cuaca = cari("ANOMALI_CUACA");
+    // Seeded weather rules of other commodities see the same rain, with thresholds of their own.
+    let cuaca = hasil.peristiwa.iter().map(|p| &p["alert"]).find(|a| a["jenis"] == "ANOMALI_CUACA" && a["komoditas_kode"] == json!(u.komoditas));
+    let cuaca = cuaca.expect("weather alert of the test commodity");
     assert_eq!((&cuaca["nilai"], &cuaca["severity"], &cuaca["sumber_data"]), (&json!(150), &json!("SIAGA"), &json!("OPEN_METEO")));
     let jalan = cari("GANGGUAN_LOGISTIK");
     assert_eq!((&jalan["nilai"], &jalan["severity"], &jalan["satuan_nilai"]), (&json!(2), &json!("SIAGA"), &json!("poin")));

@@ -13,12 +13,62 @@ const HARI_ACUAN: i32 = 7;
 const MIN_SAMPEL_ACUAN: i64 = 3;
 const TOLERANSI_ACUAN: f64 = 0.25;
 
+/// A task as the field application reads it. An open task past its deadline is late whatever its stored status says.
+const TUGAS: &str = "jsonb_build_object(
+        'id', t.id::text, 'kode', t.kode, 'judul', t.judul, 'pasar_id', t.pasar_id, 'pasar_nama', p.nama,
+        'komoditas', t.komoditas, 'tenggat', t.tenggat, 'target', t.target, 'terisi', t.jumlah_selesai, 'tipe', t.tipe,
+        'status', CASE WHEN t.status = 'SELESAI' THEN 'SELESAI' WHEN t.tenggat < NOW() THEN 'TERLAMBAT'
+                       WHEN t.jumlah_selesai > 0 THEN 'BERJALAN' ELSE t.status::text END)";
+
 fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
     tracing::error!(context = ctx, error = %e, "postgres query failed");
     KernelError::Internal(format!("kesalahan kueri basis data ({ctx})"))
 }
 
 impl PgOps0510 {
+    /// Tasks in the scope, the finished ones last.
+    pub async fn lapangan_tugas(&self, cakupan: &CakupanPeran) -> Result<Vec<Value>, KernelError> {
+        sqlx::query_scalar(&format!(
+            "SELECT {TUGAS} FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id
+              WHERE $1 OR p.kabupaten_kode = $2 OR t.petugas_id = $3
+              ORDER BY (t.status = 'SELESAI'), t.tenggat, t.id"
+        ))
+        .bind(cakupan.semua)
+        .bind(cakupan.kabupaten_kode.as_deref())
+        .bind(cakupan.pemilik_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_db("tugas_daftar", e))
+    }
+
+    /// One task by its id or by its older code (`TGS-…`), with the name and state of each commodity. `None` also when it
+    /// lies outside the scope, so that a caller cannot learn which tasks exist.
+    pub async fn lapangan_tugas_detail(
+        &self,
+        rujukan: &str,
+        cakupan: &CakupanPeran,
+    ) -> Result<Option<Value>, KernelError> {
+        let id = rujukan.parse::<i64>().ok().filter(|n| *n > 0 && n.to_string() == rujukan);
+        sqlx::query_scalar(&format!(
+            "SELECT {TUGAS} || jsonb_build_object('rincian_komoditas', COALESCE((
+                        SELECT jsonb_agg(jsonb_build_object('kode', k.kode, 'nama', k.nama, 'terisi', EXISTS (
+                                   SELECT 1 FROM tugas_entri te JOIN entri_harga e ON e.id = te.entri_id
+                                    WHERE te.tugas_id = t.id AND e.komoditas_kode = k.kode)) ORDER BY u.urutan)
+                          FROM unnest(t.komoditas) WITH ORDINALITY u(kode, urutan) JOIN komoditas k ON k.kode = u.kode), '[]'))
+               FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id
+              WHERE (t.id = $1 OR ($1 IS NULL AND t.kode = $2))
+                AND ($3 OR p.kabupaten_kode = $4 OR t.petugas_id = $5)"
+        ))
+        .bind(id)
+        .bind(rujukan)
+        .bind(cakupan.semua)
+        .bind(cakupan.kabupaten_kode.as_deref())
+        .bind(cakupan.pemilik_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_db("tugas_detail", e))
+    }
+
     /// Closes the tasks among `ids` that lie in the scope and have all their entries; returns how many.
     pub async fn lapangan_tandai_selesai(
         &self,

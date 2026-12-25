@@ -5,7 +5,7 @@ use cold_storage::Volume;
 use kernel::{KernelError, Principal};
 use policy_brief::{Konteks, PENYUSUN_TEMPLAT, render, susun_templat};
 use postgres_primary::{
-    AksiLot, AuditListQuery, AuditWriteEvent, CakupanPeran, DrafBrief, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas, PgConfig, PgDomainRepo, PgG1Repo, PgOps0510, PgOps1116, PgWorkerOps,
+    AksiLot, AuditListQuery, AuditWriteEvent, CakupanPeran, DrafBrief, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas, UserListQuery, EKSPOR_PENGGUNA_MAKS_BARIS, PgAdminMasterOps, PgConfig, PgDomainRepo, PgG1Repo, PgOps0510, PgOps1116, PgWorkerOps,
     connect_pool, record_audit_tx, verify_audit_chain_live,
 };
 use serde_json::{Value, json};
@@ -195,6 +195,25 @@ async fn field_tasks_close_only_when_filled_and_within_the_scope() {
     assert_eq!(ops.lapangan_tandai_selesai(&[penuh, jauh], &sabang, petugas, &principal).await.unwrap(), 1);
     assert_eq!(ops.lapangan_tandai_selesai(&[penuh, kurang, jauh], &milik, petugas, &principal).await.unwrap(), 1, "one is not filled");
 
+    sqlx::query("UPDATE tugas_lapangan SET komoditas = '{BWM,BRS-MED}', kode = 'UJI-' || id WHERE id = $1").bind(kurang).execute(&pool).await.unwrap();
+    let daftar = ops.lapangan_tugas(&milik).await.unwrap();
+    assert_eq!(daftar.len(), 3);
+    assert_eq!(daftar[0]["id"], json!(kurang.to_string()), "open tasks come first");
+    assert_eq!((&daftar[0]["komoditas"], &daftar[0]["terisi"]), (&json!(["BWM", "BRS-MED"]), &json!(1)));
+    assert_eq!(daftar[0]["status"], "TERLAMBAT", "its deadline has passed");
+    assert!(daftar[0]["pasar_nama"].is_string());
+    assert!(ops.lapangan_tugas(&CakupanPeran::closed()).await.unwrap().is_empty());
+    let detail = ops.lapangan_tugas_detail(&kurang.to_string(), &milik).await.unwrap().expect("own task");
+    let kode: Vec<&Value> = detail["rincian_komoditas"].as_array().unwrap().iter().map(|r| &r["kode"]).collect();
+    assert_eq!(kode, ["BWM", "BRS-MED"], "in the order of the task");
+    assert_eq!(detail["rincian_komoditas"][0]["terisi"], false);
+    let lewat_kode = ops.lapangan_tugas_detail(&format!("UJI-{kurang}"), &milik).await.unwrap().unwrap();
+    assert_eq!(lewat_kode["id"], detail["id"]);
+    assert_eq!(ops.lapangan_tugas_detail(&jauh.to_string(), &milik).await.unwrap().unwrap()["rincian_komoditas"], json!([]));
+    for (rujukan, c) in [(kurang.to_string(), &sabang), (format!("0{kurang}"), &milik), ("-1".into(), &milik)] {
+        assert_eq!(ops.lapangan_tugas_detail(&rujukan, c).await.unwrap(), None, "{rujukan}");
+    }
+
     let kinerja = ops.lapangan_kinerja(&milik).await.unwrap();
     assert_eq!(kinerja.len(), 1, "a field worker sees only themselves");
     assert_eq!((&kinerja[0]["petugas_id"], &kinerja[0]["total_tugas"], &kinerja[0]["tugas_selesai"]), (&json!(petugas), &json!(3), &json!(2)));
@@ -347,4 +366,59 @@ async fn a_region_without_a_balance_is_unknown_and_the_cycle_reason_follows_the_
     assert_eq!((uji["status"].as_str(), uji["komoditas"].as_str()), (Some("tanpa_data"), Some("")));
     let pemicu = &siklus.alasan.unwrap()["pemicu"][0];
     assert_eq!((pemicu["siklus"].as_str(), pemicu["rincian"].as_str()), (Some("tekanan"), Some("")));
+}
+
+#[tokio::test]
+async fn csv_import_creates_invitations_or_nothing() {
+    let Some(pool) = pool().await else { return };
+    let ops = PgAdminMasterOps::new(pool.clone());
+    let (_, principal) = orang(&pool, "ADMIN_SISTEM", None).await;
+    let token = || Uuid::new_v4().to_string();
+    let (a, b) = (format!("impor-{}@gardainflasi.local", token()), format!("impor-{}@gardainflasi.local", token()));
+
+    let csv = format!("nama,email,peran,lembaga\nUji Satu,{a},OPS_MAHASISWA,Uji\nUji Dua,bukan-email,OPS_MAHASISWA,Uji\n");
+    let (laporan, undangan) =
+        ops.import_users_csv_with_options_tx(&csv, false, true, token, Some(&principal)).await.unwrap();
+    assert_eq!((laporan["dibuat"].as_u64(), laporan["galat"].as_u64()), (Some(1), Some(1)));
+    assert_eq!(undangan.len(), 1);
+    let hash: String = sqlx::query_scalar("SELECT token_hash::text FROM undangan_pengguna WHERE user_id = $1")
+        .bind(undangan[0].user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(hash.trim(), security::sha256_hex(undangan[0].token.as_bytes()));
+
+    // Baris kedua ditolak basis data (kabupaten tidak ada): baris pertama tidak boleh dilaporkan dibuat.
+    let csv = format!("nama,email,peran,lembaga,kabupaten_kode\nUji Tiga,{b},OPS_MAHASISWA,Uji,\nUji Empat,x{b},OPS_MAHASISWA,Uji,9999\n");
+    let hasil = ops.import_users_csv_with_options_tx(&csv, false, true, token, Some(&principal)).await;
+    assert!(matches!(hasil, Err(KernelError::Validation(_))));
+    let ada: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pengguna WHERE email = $1)")
+        .bind(&b)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!ada);
+}
+
+#[tokio::test]
+async fn user_export_contains_only_the_selection_and_is_audited() {
+    let Some(pool) = pool().await else { return };
+    let ops = PgAdminMasterOps::new(pool.clone());
+    let (admin, principal) = orang(&pool, "ADMIN_SISTEM", None).await;
+    let (terpilih, _) = orang(&pool, "OPS_MAHASISWA", None).await;
+    let saring = UserListQuery { ids: Some(&[terpilih]), limit: EKSPOR_PENGGUNA_MAKS_BARIS, ..Default::default() };
+    let (items, total) = PgDomainRepo::new(pool.clone()).list_users_query(saring).await.unwrap();
+    assert_eq!((items.len(), total), (1, 1));
+
+    let csv = ops.export_users_csv(&items, json!({ "jumlah_id": 1 }), Some(&principal)).await.unwrap();
+    assert!(csv.starts_with("\u{feff}id;nama;email;peran;"));
+    assert!(csv.contains(&terpilih.to_string()) && !csv.contains(&admin.to_string()));
+    let tercatat: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE aksi = 'EKSPOR_DATA' AND entitas = 'pengguna' AND aktor_id = $1",
+    )
+    .bind(admin)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tercatat, 1);
 }

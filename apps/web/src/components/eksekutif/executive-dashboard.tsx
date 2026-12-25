@@ -361,6 +361,7 @@ export function ExecutiveDashboard() {
   const pesanProdKosong =
     lingkunganData === "prod" &&
     !isLoading &&
+    !lampiran.isPending &&
     kInflasi.jenis === "sembunyi" &&
     kMakro.jenis !== "tampil" &&
     kWilayah.jenis !== "tampil" &&

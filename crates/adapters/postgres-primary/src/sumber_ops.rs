@@ -9,7 +9,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
-use crate::ops_05_10::{PgOps0510, redact_config_json};
+use crate::ops_05_10::PgOps0510;
 
 /// The crawler runs every source once a day, so two missed runs make a source late.
 const TERLAMBAT_JAM: i64 = 48;
@@ -94,7 +94,7 @@ impl PgOps0510 {
     async fn baca_sumber(&self, rujukan: Option<&str>) -> Result<Vec<Value>, KernelError> {
         let sql = format!(
             "{AKHIR}
-             SELECT to_jsonb(k) AS katalog, s.konfigurasi, s.status::text AS status, s.keterangan,
+             SELECT to_jsonb(k) AS katalog, s.status::text AS status, s.keterangan,
                     c.total, c.segar, c.diteruskan, c.dilewati, c.gagal, c.terakhir, c.pesan_gagal, c.pesan_dilewati,
                     t.terakhir_telemetri
                FROM sumber_data s
@@ -165,7 +165,6 @@ impl PgOps0510 {
                 katalog["status"] = json!(status);
                 katalog["keterangan"] = json!(keterangan);
                 katalog["terakhir_jalan"] = json!(rekap.terakhir.or(telemetri));
-                katalog["konfigurasi"] = redact_config_json(r.get("konfigurasi"));
                 katalog
             })
             .collect())

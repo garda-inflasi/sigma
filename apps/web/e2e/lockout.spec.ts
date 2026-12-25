@@ -68,13 +68,14 @@ async function loginApi(email: string, sandi: string): Promise<JawabanLogin> {
   const body = (await res.json().catch(() => ({}))) as {
     code?: string;
     message?: string;
+    detail?: string;
     data?: { sisa_detik?: number; terkunci_sampai?: string };
   };
   const retry = Number(res.headers.get("Retry-After"));
   return {
     status: res.status,
     code: body.code ?? "",
-    message: body.message ?? "",
+    message: body.message ?? body.detail ?? "",
     sisaDetik: body.data?.sisa_detik,
     terkunciSampai: body.data?.terkunci_sampai,
     retryAfter: Number.isFinite(retry) && retry > 0 ? retry : undefined,

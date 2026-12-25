@@ -3,6 +3,8 @@
 //! The database part needs `TEST_DATABASE_URL` with migrations up to 000157; it replaces every BPS inflation figure and
 //! the SP2KP prices of the inflation cities, so give it a throwaway database.
 
+#![allow(deprecated)]
+
 use std::sync::Arc;
 
 use api::build_live_router;

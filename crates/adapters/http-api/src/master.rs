@@ -465,7 +465,11 @@ async fn bulk_komoditas(
     if let Some(e) = body.kode.iter().find_map(|k| validate_code("kode komoditas", k, 1, 64).err()) {
         return map_err(e);
     }
-    let izin = if body.action == "setujui" { "master.setujui" } else { "master.ajukan" };
+    let izin = match body.action.as_str() {
+        "setujui" => "master.setujui",
+        "ajukan_perubahan" | "arsipkan" => "master.ajukan",
+        _ => return galat(ProblemCode::ValidationFailed, "aksi harus ajukan_perubahan, setujui, atau arsipkan"),
+    };
     if !p.has_permission(izin) {
         return galat(ProblemCode::Forbidden, format!("Anda tidak memiliki izin {izin}"));
     }

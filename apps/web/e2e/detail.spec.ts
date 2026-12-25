@@ -304,7 +304,8 @@ test.describe("langganan push", () => {
       });
       await expect(push).toBeChecked();
 
-      await push.click();
+      // Lewat papan ketik: toast alert kritis bertahan sampai ditutup dan bisa menutupi kotak centang dari klik.
+      await push.press("Space");
       await expect(
         page.getByText("Preferensi notifikasi disimpan"),
       ).toBeVisible();
@@ -494,7 +495,7 @@ test.describe("detail tugas lapangan", () => {
     await api.dispose();
   });
 
-  test("API: tugas petugas lain 404 untuk mahasiswa, terbuka untuk tugas.kelola", async () => {
+  test("API: tugas petugas lain 404 untuk mahasiswa, terbuka untuk tugas.kelola di kabupatennya", async () => {
     const lain = await apiSebagai("mahasiswa.2@gardainflasi.id");
     const tugasLain = (
       (await (await lain.get("lapangan/tugas/saya")).json()).data as Tugas[]
@@ -512,7 +513,14 @@ test.describe("detail tugas lapangan", () => {
     await mahasiswa.dispose();
 
     const koordinator = await apiSebagai("koordinator");
-    const res = await koordinator.get(`lapangan/tugas/${tugasLain.id}`);
+    // Cakupan baris tetap berlaku: tugas mahasiswa.2 di kabupaten lain, tugas mahasiswa.1 di kabupaten koordinator.
+    expect((await koordinator.get(`lapangan/tugas/${tugasLain.id}`)).status()).toBe(404);
+    const satuKabupaten = await apiSebagai("mahasiswa");
+    const tugasSatuKabupaten = (
+      (await (await satuKabupaten.get("lapangan/tugas/saya")).json()).data as Tugas[]
+    )[0];
+    await satuKabupaten.dispose();
+    const res = await koordinator.get(`lapangan/tugas/${tugasSatuKabupaten.id}`);
     expect(res.status()).toBe(200);
     expect(
       ((await res.json()).data as Tugas).rincian_komoditas?.length,

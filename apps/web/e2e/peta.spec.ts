@@ -2,7 +2,7 @@
  * /peta: neraca pasokan, pencarian lokasi (geolokasi dan klik peta), riwayat optimasi rute,
  * serta pemeriksaan API spasial (neraca, lokasi, riwayat) menurut izin.
  *
- * Neraca berasal dari seeder `spasial.demo`, atau dari perkiraan bila neraca tersimpan kosong. Perlu poligon
+ * Neraca berasal dari seeder `spasial.demo`, yang hanya tampil pada sumber data Staging (`pakaiData`). Perlu poligon
  * wilayah dan akun demo: manajer.data (spasial.lihat), manajer.program
  * (spasial.lihat + logistik.kelola), agregator (OPS_AGREGATOR, tanpa spasial.lihat).
  *
@@ -15,11 +15,15 @@ import {
   expect,
   jalankanSql,
   masukSebagai,
+  pakaiData,
   test,
   tungguTenang,
 } from "./fixtures";
 
 test.describe.configure({ mode: "serial" });
+
+// Neraca seeder hanya tampil pada sumber data Staging, dan optimasi rute menghitung dari neraca yang sama.
+test.beforeEach(({ page }) => pakaiData(page, "staging"));
 
 type Amplop<T> = { data: T };
 type Neraca = {
@@ -167,7 +171,9 @@ test.describe("riwayat optimasi", () => {
     const api = await apiSebagai("manajerProgram");
     const idRiwayat = async () =>
       (
-        (await (await api.get("spasial/optimasi-rute")).json()) as Amplop<
+        (await (await api.get("spasial/optimasi-rute", {
+          headers: { "X-Garda-Data-Env": "staging" },
+        })).json()) as Amplop<
           Rencana[]
         >
       ).data.map((r) => r.id);
@@ -217,7 +223,9 @@ test.describe("riwayat optimasi", () => {
 test.describe("API spasial", () => {
   test("neraca 200 dengan kolom yang diharapkan dan filter komoditas", async () => {
     const api = await apiSebagai("manajerData");
-    const res = await api.get("spasial/neraca?komoditas=BRS-MED");
+    const res = await api.get("spasial/neraca?komoditas=BRS-MED", {
+      headers: { "X-Garda-Data-Env": "staging" },
+    });
     expect(res.status()).toBe(200);
     const rows = ((await res.json()) as Amplop<Neraca[]>).data;
     expect(rows.length).toBeGreaterThan(0);

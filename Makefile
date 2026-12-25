@@ -65,6 +65,9 @@ INTEGRATION_PACKAGES = ./internal/auth/integration/... ./internal/cold-storage/i
 test/api/integration: ## Run Go integration tests (requires Docker)
 	cd apps/api && go test $(INTEGRATION_PACKAGES) -v -count=1
 
+test/rust: ## Tes Rust; tiap berkas tes memakai salinan DB uji sendiri (sekali di awal: scripts/uji/rust.sh siapkan)
+	scripts/uji/rust.sh
+
 test/ml: ## Jalankan tes unit layanan ML (Python, tanpa dependensi)
 	cd apps/ml && PYTHONPATH=src python3 -m unittest discover -s tests/unit/inference -t .
 

@@ -7,11 +7,12 @@ use axum::extract::Extension;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::Utc;
-use http::{HeaderMap, Method, header};
-use http_core::{ApiError, AuthMode, ClientIp, LimitedJson, ProblemCode, RateScope, RoutePolicy, RouteTable};
+use chrono::{DateTime, Utc};
+use http::{HeaderMap, HeaderValue, Method, header};
+use http_core::{ApiError, AuthMode, ClientIp, LimitedJson, ProblemCode, RateScope, RoutePolicy, RouteTable, coded_error};
 use identity::validate_password_policy;
 use kernel::TokenClaims;
+use postgres_primary::sisa_detik;
 use rand::RngCore;
 use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER, DEFAULT_MFA_CHALLENGE_TTL_SECS};
 use security::password::{dummy_verify, hash_password, verify_password};
@@ -84,8 +85,8 @@ async fn login_handler(
     let email_norm = body.email.trim().to_ascii_lowercase();
     let email_hash = sha256_hex(email_norm.as_bytes());
 
-    match auth_ops.check_lockout_remaining_secs(&email_hash).await {
-        Ok(Some(wait)) => return ApiError::rate_limited(wait).into_response(),
+    match auth_ops.lockout_until(&email_hash).await {
+        Ok(Some(sampai)) => return akun_terkunci(sampai),
         Ok(None) => {}
         Err(err) => {
             tracing::warn!(error = %err, "gagal memeriksa lockout login");
@@ -98,14 +99,14 @@ async fn login_handler(
             // Constant-time dummy bcrypt check to prevent email enumeration timing leaks.
             dummy_verify(&body.password);
             let _ = auth_ops.record_failed_login(&email_hash).await;
-            return ApiError::new(ProblemCode::Unauthorized, "email atau kata sandi salah").into_response();
+            return ApiError::new(ProblemCode::InvalidCredentials, "email atau kata sandi salah").into_response();
         }
         Err(e) => return http_core::internal_error("auth", e),
     };
 
     if !verify_password(&body.password, &user.password_hash) {
         let _ = auth_ops.record_failed_login(&email_hash).await;
-        return ApiError::new(ProblemCode::Unauthorized, "email atau kata sandi salah").into_response();
+        return ApiError::new(ProblemCode::InvalidCredentials, "email atau kata sandi salah").into_response();
     }
 
     let _ = auth_ops.clear_lockout(&email_hash).await;
@@ -194,6 +195,19 @@ async fn login_handler(
         }
     }))
     .into_response()
+}
+
+/// `423` with the end of the lock, the same for an address without an account.
+fn akun_terkunci(sampai: DateTime<Utc>) -> Response {
+    let sisa = sisa_detik(sampai);
+    let mut resp = coded_error(
+        ProblemCode::AccountLocked,
+        ProblemCode::AccountLocked.as_str(),
+        "Akun terkunci karena terlalu banyak percobaan gagal. Coba lagi nanti.",
+        Some(json!({ "terkunci_sampai": sampai, "sisa_detik": sisa })),
+    );
+    resp.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(sisa));
+    resp
 }
 
 async fn jwks_handler() -> Json<Value> {

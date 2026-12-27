@@ -1,0 +1,25 @@
+[package]
+name = "garda-sdk"
+description = "Domain, use cases and ports of the SDK. No HTTP, database or Dart bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+json-serde.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tracing-subscriber = "0.3"

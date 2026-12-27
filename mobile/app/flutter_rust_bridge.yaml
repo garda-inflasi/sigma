@@ -1,0 +1,4 @@
+rust_input: crate::api
+rust_root: ../sdk/crates/garda-sdk-ffi
+dart_output: lib/data/services/sdk/generated
+web: false

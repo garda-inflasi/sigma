@@ -1,4 +1,4 @@
-//! Batas antara server dan SDK aplikasi (`mobile/rust`), dan arah dependensi di dalam SDK.
+//! Batas antara server dan SDK aplikasi (`mobile/sdk`), dan arah dependensi di dalam SDK.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,11 +90,11 @@ fn langgar(server: &Metadata, sdk: &Metadata, mobile: &Path) -> Vec<String> {
 pub fn periksa(akar: &Path) -> Result<Vec<String>, String> {
     let akar = akar.canonicalize().map_err(|e| e.to_string())?;
     let mobile = akar.join("mobile");
-    let sdk = metadata(&mobile.join("rust"))?;
+    let sdk = metadata(&mobile.join("sdk"))?;
     for (nama, _) in IZIN.iter().chain(TERLARANG) {
         if !sdk.packages.iter().any(|p| p.name == *nama) {
             return Err(format!(
-                "crate {nama} tidak ada di mobile/rust; perbarui xtask/src/mobile.rs"
+                "crate {nama} tidak ada di mobile/sdk; perbarui xtask/src/mobile.rs"
             ));
         }
     }
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn paths_do_not_cross_the_border() {
-        let dalam = r#"{"name":"garda-sdk","kind":null,"path":"/r/mobile/rust/crates/garda-sdk"}"#;
+        let dalam = r#"{"name":"garda-sdk","kind":null,"path":"/r/mobile/sdk/crates/garda-sdk"}"#;
         let luar = r#"{"name":"domain","kind":"dev","path":"/r/crates/domain"}"#;
         assert_eq!(coba(luar, "x", dalam), 0);
         assert_eq!(coba("", "x", luar), 1);

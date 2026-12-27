@@ -1,8 +1,0 @@
-#include "Generated.xcconfig"
-
-// SDK Rust ditautkan statis; simbolnya dicari dari proses, jadi tidak boleh dibuang.
-GARDA_RUST[sdk=iphoneos*] = $(SRCROOT)/../../rust/target/aarch64-apple-ios/release/libgarda_bukti.a
-GARDA_RUST[sdk=iphonesimulator*] = $(SRCROOT)/../../rust/target/aarch64-apple-ios-sim/release/libgarda_bukti.a
-OTHER_LDFLAGS = $(inherited) -force_load $(GARDA_RUST) -framework Security -Wl,-export_dynamic
-STRIP_STYLE = non-global
-EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

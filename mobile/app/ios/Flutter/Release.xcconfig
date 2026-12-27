@@ -1,0 +1,8 @@
+#include "Generated.xcconfig"
+
+// The SDK is linked statically; its symbols are looked up in the process, so they must not be stripped.
+GARDA_SDK[sdk=iphoneos*] = $(SRCROOT)/../../sdk/target/aarch64-apple-ios/release/libgarda_sdk_ffi.a
+GARDA_SDK[sdk=iphonesimulator*] = $(SRCROOT)/../../sdk/target/aarch64-apple-ios-sim/release/libgarda_sdk_ffi.a
+OTHER_LDFLAGS = $(inherited) -force_load $(GARDA_SDK) -framework Security -Wl,-export_dynamic
+STRIP_STYLE = non-global
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

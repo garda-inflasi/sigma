@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export SQLX_OFFLINE=true
+# make meneruskan isi .env ke sini: kunci sumber asli, dan JSON yang rusak karena tanda kutipnya ikut. Tes crawler
+# mengatur sendiri yang dibutuhkannya.
+unset BPS_API_KEY BAPANAS_API_KEY BPS_VARIABEL_JSON
 # Crate yang sudah mengikuti rustfmt; sisanya menyusul saat contextnya dipindah.
 RAPI=(api-mobile fcm gambar harga http-mobile identity lapangan notifikasi pg-app xtask)
 MIN_DISK_GB=${MIN_DISK_GB:-8}

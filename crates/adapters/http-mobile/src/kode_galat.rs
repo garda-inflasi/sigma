@@ -68,7 +68,9 @@ pub const KODE: &[KodeGalat] = &[
     k("METODE_TIDAK_DIDUKUNG", &[405], Aksi::Tampilkan, "Aplikasi bermasalah. Perbarui aplikasi."),
     k("KONFLIK", &[409], Aksi::Tampilkan, "Data sudah berubah. Muat ulang lalu coba lagi."),
     buka("HARGA_KONFLIK", &[409], "selesaikan-konflik", "Harga Anda tersimpan, tetapi berbeda dari petugas lain. Periksa lagi."),
-    k("KUNCI_DIPAKAI_ULANG", &[409], Aksi::Tampilkan, "Kiriman ini bentrok dengan kiriman lain. Catat ulang harganya."),
+    k("VERSI_BERUBAH", &[409], Aksi::Tampilkan, "Harga ini sudah berubah. Lihat versi terbaru."),
+    k("BUKAN_KONFLIK", &[409], Aksi::Tampilkan, "Konflik ini sudah selesai."),
+    k("KUNCI_DIPAKAI_ULANG", &[422], Aksi::Tampilkan, "Kiriman ini bentrok dengan kiriman lain. Catat ulang harganya."),
     k("ENTRI_TERKUNCI", &[409], Aksi::Tampilkan, "Harga sudah divalidasi, jadi tidak bisa diubah."),
     k("MFA_SUDAH_AKTIF", &[409], Aksi::Tampilkan, "Verifikasi 2 langkah sudah aktif."),
     k("SESI_SEDANG_DIPAKAI", &[409], Aksi::Tampilkan, "Ini HP yang sedang dipakai. Gunakan tombol Keluar."),
@@ -107,53 +109,162 @@ pub const KODE: &[KodeGalat] = &[
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
+
+    use http_core::ProblemCode;
 
     use super::*;
 
-    fn sumber(dir: &Path, isi: &mut String) {
+    type Terkirim = BTreeMap<String, BTreeSet<u16>>;
+
+    const JENIS: &[ProblemCode] = &[
+        ProblemCode::ValidationFailed,
+        ProblemCode::Unauthorized,
+        ProblemCode::PermissionsChanged,
+        ProblemCode::Forbidden,
+        ProblemCode::PasswordChangeRequired,
+        ProblemCode::MfaSetupRequired,
+        ProblemCode::ImpersonationRestricted,
+        ProblemCode::MfaCodeInvalid,
+        ProblemCode::MfaChallengeExpired,
+        ProblemCode::InvalidCredentials,
+        ProblemCode::AccountLocked,
+        ProblemCode::NotFound,
+        ProblemCode::MethodNotAllowed,
+        ProblemCode::Conflict,
+        ProblemCode::BusinessRule,
+        ProblemCode::UpgradeRequired,
+        ProblemCode::PayloadTooLarge,
+        ProblemCode::UnsupportedMediaType,
+        ProblemCode::RateLimited,
+        ProblemCode::Timeout,
+        ProblemCode::ServiceUnavailable,
+        ProblemCode::InternalError,
+    ];
+
+    fn sumber(dir: &Path, isi: &mut Vec<String>) {
         for f in std::fs::read_dir(dir).unwrap() {
             let p = f.unwrap().path();
             if p.is_dir() {
                 sumber(&p, isi);
             } else if !p.ends_with("kode_galat.rs") {
-                isi.push_str(&std::fs::read_to_string(&p).unwrap());
+                isi.push(std::fs::read_to_string(&p).unwrap());
             }
         }
     }
 
-    /// Codes in the source: given to an error, or chosen for a kind of problem in `galat::kode`.
+    fn nama(teks: &str) -> &str {
+        let akhir = teks.find(|c: char| !c.is_alphanumeric() && c != '_');
+        &teks[..akhir.unwrap_or(teks.len())]
+    }
+
+    /// Status of the last kind of problem named in `teks`.
+    fn status_terakhir(teks: &str) -> u16 {
+        let jenis = nama(
+            teks.rsplit_once("ProblemCode::")
+                .expect("a code without a kind")
+                .1,
+        );
+        let cocok = JENIS.iter().find(|j| format!("{j:?}") == jenis);
+        cocok
+            .unwrap_or_else(|| panic!("{jenis} is missing from JENIS"))
+            .status()
+            .as_u16()
+    }
+
+    fn teks_pertama(argumen: &str) -> Option<&str> {
+        argumen.trim_start().strip_prefix('"')?.split('"').next()
+    }
+
+    /// Name of the function or closure that `teks` ends in.
+    fn pembungkus(teks: &str) -> &str {
+        let awal = ["let ", "fn "]
+            .iter()
+            .filter_map(|k| teks.rfind(k).map(|i| i + k.len()))
+            .max();
+        nama(&teks[awal.expect("dengan_kode(kode) outside a function")..])
+    }
+
+    /// Codes one file gives to an error, with the status each is sent with.
+    fn dari_berkas(isi: &str, hasil: &mut Terkirim) {
+        let mut catat = |kode: &str, status| {
+            hasil.entry(kode.into()).or_default().insert(status);
+        };
+        for (i, awal) in isi.match_indices(".dengan_kode(") {
+            let argumen = &isi[i + awal.len()..];
+            let status = status_terakhir(&isi[..i]);
+            if let Some(kode) = teks_pertama(argumen) {
+                catat(kode, status);
+                continue;
+            }
+            assert!(
+                argumen.starts_with("kode)"),
+                "unreadable code: {}",
+                &isi[i..i + 40]
+            );
+            let panggil = format!("{}(", pembungkus(&isi[..i]));
+            isi.split(&panggil)
+                .skip(1)
+                .filter_map(teks_pertama)
+                .for_each(|kode| catat(kode, status));
+        }
+    }
+
+    fn terkirim() -> Terkirim {
+        let mut isi = Vec::new();
+        sumber(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut isi);
+        let mut hasil = Terkirim::new();
+        for berkas in &isi {
+            dari_berkas(berkas, &mut hasil);
+        }
+        for j in JENIS {
+            hasil
+                .entry(crate::galat::kode(*j).into())
+                .or_default()
+                .insert(j.status().as_u16());
+        }
+        hasil
+    }
+
     #[test]
     fn the_list_has_exactly_the_codes_that_can_be_sent() {
-        let mut isi = String::new();
-        sumber(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut isi);
-        let mut dipakai = BTreeSet::new();
-        for awal in ["dengan_kode(", "aturan(", "=> "] {
-            for potong in isi.split(awal).skip(1) {
-                let teks = potong.trim_start();
-                let Some(kode) = teks.strip_prefix('"').and_then(|t| t.split('"').next()) else {
-                    continue;
-                };
-                let is_kode = kode.len() > 3 && kode.bytes().all(|b| b.is_ascii_uppercase() || b == b'_');
-                if is_kode && (awal != "=> " || isi.contains(&format!("ProblemCode::{}", jenis(&isi, kode))))
-                {
-                    dipakai.insert(kode);
+        let tercatat: Terkirim = KODE
+            .iter()
+            .map(|k| (k.code.into(), k.status.iter().copied().collect()))
+            .collect();
+        assert_eq!(tercatat.len(), KODE.len(), "a code is listed twice");
+        let terkirim = terkirim();
+        let semua: BTreeSet<_> = tercatat.keys().chain(terkirim.keys()).collect();
+        let beda: Vec<_> = semua
+            .into_iter()
+            .filter(|k| tercatat.get(*k) != terkirim.get(*k))
+            .map(|k| format!("{k}: listed {:?}, sent {:?}", tercatat.get(k), terkirim.get(k)))
+            .collect();
+        assert!(beda.is_empty(), "{beda:#?}");
+    }
+
+    /// A code named in the description of an answer is listed with the status of that answer.
+    #[test]
+    fn codes_in_the_contract_are_listed_with_their_status() {
+        let teks = include_str!("../../../../openapi/mobile.json");
+        let doc: serde_json::Value = serde_json::from_str(teks).unwrap();
+        let mut disebut = 0;
+        for (path, item) in doc["paths"].as_object().unwrap() {
+            for operasi in item.as_object().unwrap().values() {
+                for (status, balasan) in operasi["responses"].as_object().into_iter().flatten() {
+                    let uraian = balasan["description"].as_str().unwrap_or_default();
+                    let is_kode =
+                        |k: &&str| k.len() > 3 && k.bytes().all(|b| b.is_ascii_uppercase() || b == b'_');
+                    for kode in uraian.split('`').skip(1).step_by(2).filter(is_kode) {
+                        disebut += 1;
+                        let status: u16 = status.parse().unwrap();
+                        let ada = KODE.iter().any(|k| k.code == kode && k.status.contains(&status));
+                        assert!(ada, "{path}: {kode} with {status}");
+                    }
                 }
             }
         }
-        let tercatat: BTreeSet<_> = KODE.iter().map(|k| k.code).collect();
-        assert_eq!(tercatat.len(), KODE.len(), "a code is listed twice");
-        assert_eq!(tercatat, dipakai);
-    }
-
-    /// Kind of problem on the line that maps to `kode`.
-    fn jenis<'a>(isi: &'a str, kode: &str) -> &'a str {
-        let akhir = isi.find(&format!("=> \"{kode}\"")).unwrap_or_default();
-        let baris = isi[..akhir].rsplit('\n').next().unwrap_or_default();
-        baris
-            .trim()
-            .strip_prefix("ProblemCode::")
-            .map_or("-", |j| j.split(' ').next().unwrap_or("-"))
+        assert!(disebut > 0, "no code found in the contract");
     }
 }

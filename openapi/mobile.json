@@ -3795,9 +3795,25 @@
       },
       {
         "aksi": "TAMPILKAN",
-        "code": "KUNCI_DIPAKAI_ULANG",
+        "code": "VERSI_BERUBAH",
         "status": [
           409
+        ],
+        "teks": "Harga ini sudah berubah. Lihat versi terbaru."
+      },
+      {
+        "aksi": "TAMPILKAN",
+        "code": "BUKAN_KONFLIK",
+        "status": [
+          409
+        ],
+        "teks": "Konflik ini sudah selesai."
+      },
+      {
+        "aksi": "TAMPILKAN",
+        "code": "KUNCI_DIPAKAI_ULANG",
+        "status": [
+          422
         ],
         "teks": "Kiriman ini bentrok dengan kiriman lain. Catat ulang harganya."
       },

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mfa_kode_cadangan (user_id, kode_hash) SELECT $1, h FROM UNNEST($2::text[]) AS h",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "918a4a4c0ad0b0c068f3495e45c5e3df2eefd156711371e904a33a65e0d80eec"
+}

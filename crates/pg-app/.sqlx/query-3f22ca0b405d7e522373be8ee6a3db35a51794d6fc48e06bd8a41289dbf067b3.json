@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tugas_lapangan (judul, pasar_id, petugas_id, komoditas, tipe, tenggat, target, dibuat_oleh_id)\n             SELECT $1::text, $2::text, u.id, $3::text[], $4::text::tipe_harga, $5::timestamptz, $6, $7 FROM unnest($8::uuid[]) u(id)\n              WHERE NOT EXISTS (SELECT 1 FROM tugas_lapangan t\n                     WHERE t.petugas_id = u.id AND t.pasar_id = $2::text AND t.judul = $1::text AND t.komoditas = $3::text[]\n                       AND t.tipe = $4::text::tipe_harga AND t.tenggat = $5::timestamptz AND t.status <> 'SELESAI')\n             RETURNING id, petugas_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "petugas_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "Text",
+        "Timestamptz",
+        "Int4",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3f22ca0b405d7e522373be8ee6a3db35a51794d6fc48e06bd8a41289dbf067b3"
+}

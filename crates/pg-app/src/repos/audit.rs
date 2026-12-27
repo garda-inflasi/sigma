@@ -1,12 +1,18 @@
-//! Append-only audit repository helper (live read/verify moved here from `postgres-primary`).
+//! Reads of the append-only audit log. Writing goes through [`crate::PgAppTx::audit`].
 
-use kernel::KernelError;
+use kernel::RepoError;
 use sqlx::PgPool;
 
-/// Verify the `audit_log` hash-chain exists and return total row count via `pg-app`.
-pub async fn count_audit_rows(pool: &PgPool) -> Result<i64, KernelError> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM public.audit_log")
-        .fetch_one(pool)
-        .await
-        .map_err(|e| KernelError::Internal(format!("count audit_log gagal: {e}")))
+use crate::galat::di;
+
+/// Rows of one action on one entity.
+pub async fn hitung_audit(pool: &PgPool, aksi: &str, entitas_id: &str) -> Result<i64, RepoError> {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "jumlah!" FROM audit_log WHERE aksi = $1 AND entitas_id = $2"#,
+        aksi,
+        entitas_id
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(di("audit_hitung"))
 }

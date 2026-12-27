@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sso_login_state (state_hash, binding_hash, provider, nonce, code_verifier, expires_at)\n             VALUES ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), 'google', $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text",
+        "Varchar",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e45b16e6058191aa4558309645ef35f209b6ca2a3b66f2ed7543d6946753105c"
+}

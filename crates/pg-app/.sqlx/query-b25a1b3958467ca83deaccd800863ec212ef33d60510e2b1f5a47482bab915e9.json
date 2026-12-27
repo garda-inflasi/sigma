@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET mfa_aktif = $2, mfa_secret = CASE WHEN $2 THEN mfa_secret END,\n                                 diupdate_pada = NOW()\n              WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b25a1b3958467ca83deaccd800863ec212ef33d60510e2b1f5a47482bab915e9"
+}

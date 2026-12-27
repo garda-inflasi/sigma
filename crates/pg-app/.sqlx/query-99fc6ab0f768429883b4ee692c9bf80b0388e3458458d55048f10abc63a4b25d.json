@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET nama = $2, telepon = $3, diupdate_pada = NOW() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99fc6ab0f768429883b4ee692c9bf80b0388e3458458d55048f10abc63a4b25d"
+}

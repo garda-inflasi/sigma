@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT peran::text AS \"peran!\", kabupaten_kode FROM pengguna WHERE id = $1 AND status = 'AKTIF'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "peran!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "kabupaten_kode",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "947a3ef3b378b46b984dbfdd687266bcc19ddb5518212ce15c0aa24f5ec8dc34"
+}

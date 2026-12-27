@@ -1,0 +1,49 @@
+[package]
+name = "http-wiring"
+description = "Adapters, security stack and servers shared by the API binaries."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+chrono.workspace = true
+email-adapter = { path = "../email" }
+gambar = { path = "../gambar" }
+geoip = { path = "../geoip" }
+harga = { path = "../../contexts/harga" }
+http.workspace = true
+http-api = { path = "../http-api" }
+http-core = { path = "../http-core" }
+identity = { path = "../../contexts/identity" }
+kernel = { path = "../../kernel" }
+lapangan = { path = "../../contexts/lapangan" }
+llm-claude = { path = "../llm-claude" }
+notifikasi = { path = "../../contexts/notifikasi" }
+object-store-adapter = { path = "../object-store" }
+pg-app = { path = "../../pg-app" }
+postgres-primary = { path = "../postgres-primary" }
+rand.workspace = true
+redis-adapter = { path = "../redis" }
+routing-valhalla = { path = "../routing-valhalla" }
+runtime = { path = "../../runtime" }
+security = { path = "../security" }
+# The version of the reference data is a hash of its content: floats must come back from Redis unchanged.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sqlx.workspace = true
+sso-oidc = { path = "../sso-oidc" }
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+uuid.workspace = true
+webpush = { path = "../webpush" }
+
+[dev-dependencies]
+lapangan = { path = "../../contexts/lapangan", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

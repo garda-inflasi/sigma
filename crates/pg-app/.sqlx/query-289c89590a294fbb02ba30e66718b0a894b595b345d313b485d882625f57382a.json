@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload)\n             SELECT x.event_id, 'KODE_ETIK_BARU', 'kode_etik', x.versi,\n                    jsonb_build_object('rujukan', jsonb_build_array(x.versi))\n               FROM (SELECT md5('push:KODE_ETIK_BARU:' || k.versi)::uuid AS event_id, k.versi\n                       FROM kode_etik k WHERE k.aktif ORDER BY k.dibuat_pada DESC LIMIT 1) x\n              WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.event_id = x.event_id)\n             ON CONFLICT (event_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "289c89590a294fbb02ba30e66718b0a894b595b345d313b485d882625f57382a"
+}

@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.telepon, p.lapis::text AS \"lapis!\", p.status::text AS \"status!\", p.terakhir_masuk, p.dibuat_pada,\n                      r.label AS \"peran_label?\", k.nama AS \"kabupaten_nama?\",\n                      (SELECT COUNT(*) FROM mfa_kode_cadangan c\n                        WHERE c.user_id = p.id AND c.dipakai_pada IS NULL) AS \"kode_cadangan!\",\n                      (SELECT e.versi FROM persetujuan_kode_etik e WHERE e.user_id = p.id\n                        ORDER BY e.disetujui_pada DESC, e.id DESC LIMIT 1) AS kode_etik_versi\n                 FROM pengguna p\n                 LEFT JOIN roles r ON r.kunci::text = p.peran::text\n                 LEFT JOIN kabupaten k ON k.kode = p.kabupaten_kode\n                WHERE p.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "telepon",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "lapis!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "terakhir_masuk",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "dibuat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "peran_label?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "kabupaten_nama?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "kode_cadangan!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "kode_etik_versi",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "2f37b4e762ae2a0ba2ca096883467b8dc330c1e19a5c3f5d71b61c9dbaac8056"
+}

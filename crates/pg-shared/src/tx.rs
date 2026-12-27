@@ -1,5 +1,5 @@
 //! Transaction helpers: `REPEATABLE READ READ ONLY` and canonical Go<->Rust advisory locks.
-//! Audit rows are hash-chained and written only by `postgres_primary::audit_tx`.
+//! Audit rows are hash-chained and written only by [`crate::audit_tx`].
 
 use kernel::{KernelError, LockKey, canonical_job_lock_string};
 use sqlx::{PgPool, Postgres, Transaction};

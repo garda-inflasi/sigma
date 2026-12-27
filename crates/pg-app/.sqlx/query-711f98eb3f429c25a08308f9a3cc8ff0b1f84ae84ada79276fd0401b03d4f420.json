@@ -1,0 +1,142 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.idempotency_key, e.komoditas_kode, k.nama AS komoditas_nama, e.pasar_id, p.nama AS pasar_nama,\n                      e.tipe::text AS \"tipe!\", e.harga, e.status::text AS \"status!\", e.dicatat_pada, e.lat, e.lng,\n                      e.dalam_geofence, e.alasan_penolakan, e.petugas_id, e.satuan, e.akurasi_m, e.sumber_lokasi,\n                      e.catatan, (e.flag_validasi->>'jarak_meter')::float8::bigint AS jarak_m,\n                      (SELECT MAX(v.versi) FROM entri_harga_versi v WHERE v.entri_id = e.id) AS versi,\n                      EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id) AS \"ada_foto!\"\n                 FROM entri_harga e\n                 JOIN komoditas k ON k.kode = e.komoditas_kode\n                 JOIN pasar p ON p.kode = e.pasar_id\n                WHERE e.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "komoditas_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "komoditas_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "pasar_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "pasar_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "harga",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "dicatat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "lat",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 10,
+        "name": "lng",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 11,
+        "name": "dalam_geofence",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "alasan_penolakan",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "petugas_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "satuan",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 15,
+        "name": "akurasi_m",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 16,
+        "name": "sumber_lokasi",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 17,
+        "name": "catatan",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "jarak_m",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 19,
+        "name": "versi",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 20,
+        "name": "ada_foto!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "711f98eb3f429c25a08308f9a3cc8ff0b1f84ae84ada79276fd0401b03d4f420"
+}

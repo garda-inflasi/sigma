@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.petugas_id, t.judul, t.pasar_id, t.komoditas, t.tipe::text AS \"tipe!\", t.tenggat,\n                      t.status = 'SELESAI' AS \"is_selesai!\",\n                      t.jumlah_selesai > 0 OR EXISTS (SELECT 1 FROM tugas_entri e WHERE e.tugas_id = t.id)\n                        AS \"is_terisi!\"\n                 FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id\n                WHERE t.id = $1 AND ($2 OR p.kabupaten_kode = $3::text)\n                  FOR UPDATE OF t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "petugas_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "judul",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "pasar_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "komoditas",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 4,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "tenggat",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_selesai!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "is_terisi!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "f76d383b9c7c233f11e8cffd08d4b16aeef426baf90cfbea92d0ca2dbae4010b"
+}

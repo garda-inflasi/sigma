@@ -3,12 +3,16 @@
 //! Every read takes the caller's [`CakupanPeran`], so the summary counts exactly the rows the table shows.
 //! Rows are built as JSON in SQL because their shape is the HTTP contract of `/v1/harga*`.
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use std::collections::BTreeMap;
+
+use notifikasi::domain::push::JenisPush;
+use pg_shared::outbox::{self, Peristiwa};
+use sqlx::PgConnection;
+use chrono::{Duration, NaiveDate, Utc};
 use harga::transisi::{AksiHarga, SEBAB_PEMISAHAN_TUGAS, SEBAB_TIDAK_DITEMUKAN};
-use harga::validasi::{HARI_HISTORI, JENDELA_BENTROK_JAM, KonteksValidasi, acuan_tipe, validasi};
 use kernel::{KernelError, Principal};
 use serde_json::{Value, json};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
@@ -34,33 +38,6 @@ pub struct HargaFilter {
     pub sampai: Option<NaiveDate>,
     /// Highest anomaly score first, instead of newest first.
     pub urut_skor: bool,
-}
-
-/// One price typed by a field officer.
-#[derive(Debug, Clone, Default)]
-pub struct CreateHargaInput {
-    pub komoditas_kode: String,
-    pub pasar_id: String,
-    pub tipe: String,
-    pub harga: i32,
-    pub kualitas: Option<String>,
-    pub kode_pedagang: Option<String>,
-    pub catatan: Option<String>,
-    pub idempotency_key: Option<String>,
-    pub dicatat_pada: Option<DateTime<Utc>>,
-    pub lat: Option<f64>,
-    pub lng: Option<f64>,
-    /// Keep this price although another officer reported a different one within three hours.
-    pub pertahankan: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum HasilKirimHarga {
-    Tersimpan { id: i64, status: String },
-    /// Same idempotency key: nothing new was written.
-    Diulang { id: i64, status: String },
-    /// Another officer's price for the same market: `{id, harga, dicatat_pada, petugas}`.
-    Bentrok(Value),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -103,7 +80,10 @@ const ENTRI_KOLOM: &str = "e.id::text AS id, e.kode, e.komoditas_kode,
        e.deviasi_pct, e.skor_anomali, e.dalam_geofence, e.alasan_penolakan,
        (e.foto_url IS NOT NULL OR EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id)) AS ada_foto";
 
-const DETAIL_KOLOM: &str = "e.lat, e.lng, e.foto_url, e.catatan, e.kode_pedagang,
+/// `foto_url` follows the attachments; the column itself is only read for entries from before that.
+const DETAIL_KOLOM: &str = "e.lat, e.lng,
+       CASE WHEN EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id)
+            THEN '/v1/lapangan/harga/' || e.id || '/foto' ELSE e.foto_url END AS foto_url, e.catatan, e.kode_pedagang,
        e.divalidasi_oleh::text AS divalidasi_oleh, e.divalidasi_pada,
        (SELECT nama FROM pengguna WHERE id = e.divalidasi_oleh) AS divalidasi_nama,
        e.dipublikasi_oleh::text AS dipublikasi_oleh, e.dipublikasi_pada,
@@ -137,6 +117,23 @@ fn tahap(entri: &Value, nama: &str) -> Value {
         out["alasan"] = entri["alasan_penolakan"].clone();
     }
     out
+}
+
+/// One event per officer, however many of their entries were rejected at once.
+async fn umumkan_penolakan(conn: &mut PgConnection, pemilik: &BTreeMap<Uuid, Vec<i64>>) -> Result<(), KernelError> {
+    for (petugas, ids) in pemilik {
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let peristiwa = Peristiwa {
+            event_id: Uuid::new_v4(),
+            event_type: JenisPush::HargaDitolak.nama(),
+            aggregate_type: "entri_harga",
+            aggregate_id: ids.first().map_or("", String::as_str),
+            payload: json!({ "pengguna_id": petugas, "rujukan": ids }),
+            max_attempts: 5,
+        };
+        outbox::tulis(conn, &peristiwa).await.map_err(|e| map_db("bulk_harga_outbox", e))?;
+    }
+    Ok(())
 }
 
 impl PgOps0510 {
@@ -209,6 +206,7 @@ impl PgOps0510 {
                        COUNT(*) FILTER (WHERE e.status = 'DIVALIDASI') AS divalidasi,
                        COUNT(*) FILTER (WHERE e.status = 'DIPUBLIKASI') AS dipublikasi,
                        COUNT(*) FILTER (WHERE e.status = 'DITOLAK') AS ditolak,
+                       COUNT(*) FILTER (WHERE e.status = 'KONFLIK') AS konflik,
                        COUNT(*) FILTER (WHERE ABS(e.deviasi_pct) > 25.0) AS anomali
                   FROM entri_harga e LEFT JOIN pasar p ON p.kode = e.pasar_id
                  WHERE {CAKUPAN_SQL} AND ($4::timestamptz IS NULL OR e.dicatat_pada >= $4)) t"
@@ -367,200 +365,6 @@ impl PgOps0510 {
         }))
     }
 
-    /// Unit of the commodity and the data the automatic checks compare with.
-    async fn konteks_harga(
-        &self,
-        input: &CreateHargaInput,
-        dicatat: DateTime<Utc>,
-    ) -> Result<(String, KonteksValidasi), KernelError> {
-        let acuan = sqlx::query(
-            "SELECT p.lat, p.lng, p.radius_meter, p.kabupaten_kode, k.harga_acuan, k.satuan
-               FROM pasar p, komoditas k
-              WHERE p.kode = $1 AND k.kode = $2 AND p.aktif AND k.status::text = 'AKTIF'",
-        )
-        .bind(&input.pasar_id)
-        .bind(&input.komoditas_kode)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db("harga_acuan", e))?
-        .ok_or_else(|| KernelError::Validation("komoditas atau pasar tidak dikenal atau tidak aktif".into()))?;
-        let kabupaten: String = acuan.get("kabupaten_kode");
-
-        let batas: Option<(i32, i32)> = sqlx::query_as(
-            "SELECT batas_min, batas_maks FROM batas_harga
-              WHERE komoditas_kode = $1 AND (kabupaten_kode = $2 OR kabupaten_kode IS NULL)
-                AND berlaku_dari <= ($3 AT TIME ZONE 'Asia/Jakarta')::date
-              ORDER BY (kabupaten_kode IS NULL), berlaku_dari DESC LIMIT 1",
-        )
-        .bind(&input.komoditas_kode)
-        .bind(&kabupaten)
-        .bind(dicatat)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_db("harga_batas", e))?;
-        let histori: Vec<i32> = sqlx::query_scalar(
-            "SELECT e.harga FROM entri_harga e JOIN pasar p ON p.kode = e.pasar_id
-              WHERE e.komoditas_kode = $1 AND e.tipe::text = $2 AND p.kabupaten_kode = $3
-                AND e.status IN ('DIVALIDASI', 'DIPUBLIKASI') AND e.dicatat_pada BETWEEN $4 AND $5
-              ORDER BY e.dicatat_pada DESC LIMIT 500",
-        )
-        .bind(&input.komoditas_kode)
-        .bind(&input.tipe)
-        .bind(&kabupaten)
-        .bind(dicatat - Duration::days(HARI_HISTORI))
-        .bind(dicatat)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_db("harga_histori", e))?;
-        let duplikat: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM entri_harga e
-              WHERE e.pasar_id = $1 AND e.komoditas_kode = $2 AND e.tipe::text = $3
-                AND e.kode_pedagang IS NOT DISTINCT FROM $4 AND e.status NOT IN ('DRAF', 'DITOLAK')
-                AND e.dicatat_pada BETWEEN $5 AND $6)",
-        )
-        .bind(&input.pasar_id)
-        .bind(&input.komoditas_kode)
-        .bind(&input.tipe)
-        .bind(input.kode_pedagang.as_deref())
-        .bind(dicatat - Duration::hours(JENDELA_BENTROK_JAM))
-        .bind(dicatat + Duration::hours(JENDELA_BENTROK_JAM))
-        .fetch_one(&self.pool)
-        .await
-        .map_err(|e| map_db("harga_duplikat", e))?;
-
-        let konteks = KonteksValidasi {
-            batas,
-            pasar_lat: acuan.get("lat"),
-            pasar_lng: acuan.get("lng"),
-            radius_meter: acuan.get("radius_meter"),
-            harga_acuan: acuan_tipe(acuan.get("harga_acuan"), &input.tipe),
-            histori,
-            duplikat,
-        };
-        Ok((acuan.get("satuan"), konteks))
-    }
-
-    pub async fn create_harga_tx(
-        &self,
-        petugas_id: Uuid,
-        actor_role: &str,
-        input: &CreateHargaInput,
-        principal: Option<&Principal>,
-    ) -> Result<HasilKirimHarga, KernelError> {
-        if input.harga <= 0 || input.harga > 100_000_000 {
-            return Err(KernelError::Validation("nilai harga harus antara 1 dan 100.000.000 rupiah".into()));
-        }
-        if !matches!(input.tipe.as_str(), "PRODUSEN" | "KONSUMEN") {
-            return Err(KernelError::Validation("tipe harga harus PRODUSEN atau KONSUMEN".into()));
-        }
-        let kualitas = input.kualitas.as_deref().unwrap_or("MEDIUM");
-        if !matches!(kualitas, "PREMIUM" | "MEDIUM" | "ASALAN") {
-            return Err(KernelError::Validation("kualitas harus PREMIUM, MEDIUM, atau ASALAN".into()));
-        }
-        let lokasi = match (input.lat, input.lng) {
-            (Some(lat), Some(lng)) => Some((lat, lng)),
-            (None, None) => None,
-            _ => return Err(KernelError::Validation("lat dan lng harus diisi bersamaan".into())),
-        };
-        let dicatat = input.dicatat_pada.unwrap_or_else(Utc::now);
-        if dicatat > Utc::now() + Duration::minutes(5) {
-            return Err(KernelError::Validation("waktu pencatatan di masa depan".into()));
-        }
-
-        let mut tx = self.pool.begin().await.map_err(|e| map_db("create_harga_begin", e))?;
-        if let Some(ada) = entri_berkunci(&mut tx, petugas_id, input.idempotency_key.as_deref()).await? {
-            return Ok(ada);
-        }
-        let (satuan, konteks) = self.konteks_harga(input, dicatat).await?;
-        let mut cek = validasi(input.harga, lokasi, &konteks);
-
-        let bentrok: Option<Value> = sqlx::query_scalar(
-            "SELECT jsonb_build_object('id', e.id::text, 'harga', e.harga, 'dicatat_pada', e.dicatat_pada,
-                                       'petugas', COALESCE(u.nama, ''))
-               FROM entri_harga e LEFT JOIN pengguna u ON u.id = e.petugas_id
-              WHERE e.pasar_id = $1 AND e.komoditas_kode = $2 AND e.tipe::text = $3
-                AND e.petugas_id IS DISTINCT FROM $4 AND e.status NOT IN ('DRAF', 'DITOLAK') AND e.harga <> $5
-                AND e.dicatat_pada BETWEEN $6 AND $7
-              ORDER BY ABS(EXTRACT(epoch FROM e.dicatat_pada - $8)), e.id LIMIT 1",
-        )
-        .bind(&input.pasar_id)
-        .bind(&input.komoditas_kode)
-        .bind(&input.tipe)
-        .bind(petugas_id)
-        .bind(input.harga)
-        .bind(dicatat - Duration::hours(JENDELA_BENTROK_JAM))
-        .bind(dicatat + Duration::hours(JENDELA_BENTROK_JAM))
-        .bind(dicatat)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| map_db("harga_bentrok", e))?;
-        if let Some(versi_server) = bentrok {
-            if !input.pertahankan {
-                return Ok(HasilKirimHarga::Bentrok(versi_server));
-            }
-            cek.flag.bentrok = true;
-        }
-
-        let flag = serde_json::to_value(&cek.flag).unwrap_or_else(|_| json!({}));
-        let id: Option<i64> = sqlx::query_scalar(
-            "INSERT INTO entri_harga
-               (komoditas_kode, pasar_id, tipe, harga, satuan, kualitas, sumber, status, lat, lng, catatan,
-                idempotency_key, petugas_id, dicatat_pada, kode_pedagang, deviasi_pct, skor_anomali,
-                dalam_geofence, flag_validasi)
-             VALUES ($1, $2, $3::tipe_harga, $4, $5, $6::kualitas, 'LAPANGAN'::sumber_harga,
-                     'DIAJUKAN'::status_entri, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-             ON CONFLICT (petugas_id, idempotency_key) DO NOTHING
-             RETURNING id",
-        )
-        .bind(&input.komoditas_kode)
-        .bind(&input.pasar_id)
-        .bind(&input.tipe)
-        .bind(input.harga)
-        .bind(&satuan)
-        .bind(kualitas)
-        .bind(input.lat)
-        .bind(input.lng)
-        .bind(input.catatan.as_deref())
-        .bind(input.idempotency_key.as_deref())
-        .bind(petugas_id)
-        .bind(dicatat)
-        .bind(input.kode_pedagang.as_deref())
-        .bind(cek.deviasi_pct)
-        .bind(cek.skor_anomali)
-        .bind(cek.dalam_geofence)
-        .bind(flag)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| map_db("create_harga_insert", e))?;
-        let Some(id) = id else {
-            // The same key arrived twice at the same time: answer with the row that won.
-            return entri_berkunci(&mut tx, petugas_id, input.idempotency_key.as_deref())
-                .await?
-                .ok_or_else(|| KernelError::Internal("entri harga berkunci tidak ditemukan".into()));
-        };
-
-        // `entri_harga_versi` (versi 1) is recorded automatically by DB trigger `trg_entri_harga_versi`.
-        sqlx::query(
-            "INSERT INTO riwayat_status_entri (entri_id, dari, ke, oleh, alasan)
-             VALUES ($1, NULL, 'DIAJUKAN'::status_entri, $2, 'input harga lapangan')",
-        )
-        .bind(id)
-        .bind(petugas_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| map_db("create_harga_riwayat", e))?;
-        tautkan_tugas(&mut tx, id, petugas_id, input, dicatat).await?;
-
-        let event = AuditWriteEvent {
-            aktor_peran: Some(actor_role.into()),
-            sesudah: Some(json!({ "komoditas_kode": input.komoditas_kode, "pasar_id": input.pasar_id, "harga": input.harga })),
-            ..AuditWriteEvent::baru(Some(petugas_id), "HARGA_INPUT", "entri_harga", id.to_string())
-        };
-        record_audit_tx(&mut tx, &event.with_principal(principal)).await?;
-        tx.commit().await.map_err(|e| map_db("create_harga_commit", e))?;
-        Ok(HasilKirimHarga::Tersimpan { id, status: "DIAJUKAN".into() })
-    }
-
     /// Apply one status change to many entries. Entries that may not change are skipped with a reason; the
     /// others go through. Attempts that break the separation of duties are audited as `DITOLAK`.
     pub async fn bulk_harga_tx(
@@ -600,6 +404,7 @@ impl PgOps0510 {
 
         let mut hasil = HasilBulkHarga::default();
         let mut dari: Vec<String> = Vec::new();
+        let mut pemilik: BTreeMap<Uuid, Vec<i64>> = BTreeMap::new();
         for id in unik {
             let Some(row) = rows.iter().find(|r| r.get::<i64, _>("id") == id) else {
                 hasil.dilewati.push((id, SEBAB_TIDAK_DITEMUKAN));
@@ -613,6 +418,9 @@ impl PgOps0510 {
                 None => {
                     hasil.berhasil.push(id);
                     dari.push(status);
+                    if let Some(petugas) = row.get::<Option<Uuid>, _>("petugas_id") {
+                        pemilik.entry(petugas).or_default().push(id);
+                    }
                 }
             }
         }
@@ -654,6 +462,9 @@ impl PgOps0510 {
             .execute(&mut *tx)
             .await
             .map_err(|e| map_db("bulk_harga_riwayat", e))?;
+            if aksi == AksiHarga::Tolak {
+                umumkan_penolakan(&mut tx, &pemilik).await?;
+            }
             let ids: Vec<String> = hasil.berhasil.iter().map(i64::to_string).collect();
             let event = AuditWriteEvent {
                 metadata: Some(json!({ "ids": ids, "gagal": hasil.dilewati.len(), "alasan": alasan })),
@@ -689,67 +500,4 @@ impl PgOps0510 {
         tx.commit().await.map_err(|e| map_db("bulk_harga_commit", e))?;
         Ok(hasil)
     }
-}
-
-/// Entry this officer already sent with the same idempotency key.
-async fn entri_berkunci(
-    tx: &mut Transaction<'_, Postgres>,
-    petugas_id: Uuid,
-    kunci: Option<&str>,
-) -> Result<Option<HasilKirimHarga>, KernelError> {
-    let Some(kunci) = kunci else { return Ok(None) };
-    let ada: Option<(i64, String)> = sqlx::query_as(
-        "SELECT id, status::text FROM entri_harga WHERE petugas_id = $1 AND idempotency_key = $2 LIMIT 1",
-    )
-    .bind(petugas_id)
-    .bind(kunci)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|e| map_db("harga_idemp_check", e))?;
-    Ok(ada.map(|(id, status)| HasilKirimHarga::Diulang { id, status }))
-}
-
-/// Count the entry towards the officer's open task for this market, type and commodity.
-async fn tautkan_tugas(
-    tx: &mut Transaction<'_, Postgres>,
-    entri_id: i64,
-    petugas_id: Uuid,
-    input: &CreateHargaInput,
-    dicatat: DateTime<Utc>,
-) -> Result<(), KernelError> {
-    let tugas: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM tugas_lapangan
-          WHERE petugas_id = $1 AND pasar_id = $2 AND tipe::text = $3 AND status <> 'SELESAI'
-            AND $4 = ANY(komoditas) AND dibuat_pada <= $5
-          ORDER BY tenggat, id LIMIT 1 FOR UPDATE",
-    )
-    .bind(petugas_id)
-    .bind(&input.pasar_id)
-    .bind(&input.tipe)
-    .bind(&input.komoditas_kode)
-    .bind(dicatat)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|e| map_db("harga_tugas", e))?;
-    let Some(tugas) = tugas else { return Ok(()) };
-    sqlx::query("INSERT INTO tugas_entri (tugas_id, entri_id) VALUES ($1, $2)")
-        .bind(tugas)
-        .bind(entri_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|e| map_db("harga_tugas_tautan", e))?;
-    // Progress counts commodities, so a second price of the same commodity adds nothing.
-    sqlx::query(
-        "UPDATE tugas_lapangan t SET jumlah_selesai = LEAST(t.target, t.jumlah_selesai + 1)
-          WHERE t.id = $1 AND NOT EXISTS (
-                SELECT 1 FROM tugas_entri te JOIN entri_harga e ON e.id = te.entri_id
-                 WHERE te.tugas_id = t.id AND e.komoditas_kode = $2 AND te.entri_id <> $3)",
-    )
-    .bind(tugas)
-    .bind(&input.komoditas_kode)
-    .bind(entri_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(|e| map_db("harga_tugas_progres", e))?;
-    Ok(())
 }

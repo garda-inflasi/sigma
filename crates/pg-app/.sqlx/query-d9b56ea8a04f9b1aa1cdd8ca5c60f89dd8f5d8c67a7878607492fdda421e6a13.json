@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id, l.lokasi_objek AS kunci, l.mime, l.checksum\n               FROM lampiran_entri l\n               JOIN entri_harga e ON e.id = l.entri_id\n               LEFT JOIN pasar p ON p.kode = e.pasar_id\n              WHERE l.entri_id = $1 AND ($2 OR e.petugas_id = $3 OR p.kabupaten_kode = $4)\n              ORDER BY l.dibuat_pada DESC, l.id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "kunci",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "mime",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "checksum",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d9b56ea8a04f9b1aa1cdd8ca5c60f89dd8f5d8c67a7878607492fdda421e6a13"
+}

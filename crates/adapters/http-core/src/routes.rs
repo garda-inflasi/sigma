@@ -96,6 +96,8 @@ impl RoutePolicy {
 #[derive(Debug, Default)]
 pub struct RouteTable {
     by_method: HashMap<Method, MatchRouter<RoutePolicy>>,
+    semua: Vec<(Method, RoutePolicy)>,
+    cadangan: Option<Box<RouteTable>>,
 }
 
 impl RouteTable {
@@ -104,15 +106,68 @@ impl RouteTable {
     }
 
     pub fn insert(&mut self, method: Method, policy: RoutePolicy) -> Result<(), String> {
-        let router = self.by_method.entry(method).or_default();
+        let router = self.by_method.entry(method.clone()).or_default();
         let path = policy.path_template.clone();
         router
-            .insert(path.clone(), policy)
-            .map_err(|e| format!("duplikat/invalid route policy '{path}': {e}"))
+            .insert(path.clone(), policy.clone())
+            .map_err(|e| format!("duplikat/invalid route policy '{path}': {e}"))?;
+        self.semua.push((method, policy));
+        Ok(())
     }
 
+    /// Everything that was inserted, in that order; not what [`Self::dengan_cadangan`] adds.
+    pub fn semua(&self) -> &[(Method, RoutePolicy)] {
+        &self.semua
+    }
+
+    /// `HEAD` follows the policy of `GET`: axum answers it with the `GET` handler, so without this it would run
+    /// with no sign-in, permission or rate limit.
     pub fn lookup(&self, method: &Method, path: &str) -> Option<&RoutePolicy> {
-        let router = self.by_method.get(method)?;
-        router.at(path).ok().map(|m| m.value)
+        let method = if method == Method::HEAD { &Method::GET } else { method };
+        let sendiri = self.by_method.get(method).and_then(|r| r.at(path).ok()).map(|m| m.value);
+        sendiri.or_else(|| self.cadangan.as_ref()?.lookup(method, path))
+    }
+
+    /// Ask `lain` for every path this table does not have itself, like a router with a fallback service.
+    pub fn dengan_cadangan(mut self, lain: Self) -> Self {
+        self.cadangan = Some(Box::new(lain));
+        self
+    }
+
+    /// Methods with a policy for `path`, sorted by name.
+    pub fn metode(&self, path: &str) -> Vec<&Method> {
+        let mut ada: Vec<_> = self.by_method.iter().filter(|(_, r)| r.at(path).is_ok()).map(|(m, _)| m).collect();
+        ada.extend(self.cadangan.iter().flat_map(|c| c.metode(path)));
+        ada.sort_unstable_by_key(|m| m.as_str());
+        ada.dedup();
+        ada
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_own_policy_wins_over_the_fallback() {
+        let (mut sendiri, mut lain) = (RouteTable::new(), RouteTable::new());
+        sendiri.insert(Method::GET, RoutePolicy::bearer("/v1/a")).unwrap();
+        lain.insert(Method::GET, RoutePolicy::default_public("/v1/a")).unwrap();
+        lain.insert(Method::POST, RoutePolicy::default_public("/v1/a")).unwrap();
+        let table = sendiri.dengan_cadangan(lain);
+        assert_eq!(table.lookup(&Method::GET, "/v1/a").map(|p| p.auth_mode), Some(AuthMode::Bearer));
+        assert_eq!(table.lookup(&Method::POST, "/v1/a").map(|p| p.auth_mode), Some(AuthMode::Public));
+        assert_eq!(table.metode("/v1/a"), [&Method::GET, &Method::POST]);
+        assert!(table.lookup(&Method::GET, "/v1/b").is_none());
+    }
+
+    #[test]
+    fn head_follows_the_policy_of_get() {
+        let mut table = RouteTable::new();
+        table.insert(Method::GET, RoutePolicy::default_public("/v1/a/{id}")).unwrap();
+        table.insert(Method::POST, RoutePolicy::default_public("/v1/b")).unwrap();
+        assert_eq!(table.lookup(&Method::HEAD, "/v1/a/1"), table.lookup(&Method::GET, "/v1/a/1"));
+        assert!(table.lookup(&Method::HEAD, "/v1/a/1").is_some());
+        assert!(table.lookup(&Method::HEAD, "/v1/b").is_none());
     }
 }

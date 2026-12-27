@@ -1,0 +1,23 @@
+# R7: berkas dan jumlah kueri memakai `*` sebelum aturan ini ada. Angka hanya boleh turun.
+1 apps/ml/tests/indikator_makro_pg.rs
+2 crates/adapters/postgres-primary/src/cold_storage_ops.rs
+2 crates/adapters/postgres-primary/src/dashboard_ops.rs
+2 crates/adapters/postgres-primary/src/ews_ops.rs
+1 crates/adapters/postgres-primary/src/hnt_ops.rs
+1 crates/adapters/postgres-primary/src/impersonasi_ops.rs
+2 crates/adapters/postgres-primary/src/kalender_ops.rs
+2 crates/adapters/postgres-primary/src/ml_evaluasi_ops.rs
+2 crates/adapters/postgres-primary/src/ml_terbit_ops.rs
+2 crates/adapters/postgres-primary/src/riwayat_ops.rs
+1 crates/adapters/postgres-primary/src/sesi_ops.rs
+2 crates/adapters/postgres-primary/src/sumber_ops.rs
+1 crates/ml/ml-data/src/raw_discovery.rs
+6 db/migrations/000110_pk_pengguna_uuid.sql
+8 db/migrations/000111_pk_harga_lapangan_master.sql
+4 db/migrations/000112_pk_ews_intervensi.sql
+5 db/migrations/000115_pk_sumber_ingestion_eksekutif_audit.sql
+1 db/migrations/000116_03c_audit_hash_berantai.sql
+1 db/migrations/000117_03c_audit_partisi_bulanan.sql
+1 db/migrations/000137_blk01_seed_shadow_and_views.sql
+1 db/seeds/demo/06_ews_alerts.sql
+1 db/seeds/demo/11_cold_storage_ops.sql

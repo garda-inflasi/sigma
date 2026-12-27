@@ -16,20 +16,6 @@ fn map_db(ctx: &str, e: sqlx::Error) -> KernelError {
 
 // ── Fail-Closed Row Scope (`CakupanPeran`, verbatim Go `harga/domain/cakupan.go`) ──
 
-const PROVINCE_WIDE_ROLES: &[&str] = &[
-    "STRATEGIS_FMIPA",
-    "STRATEGIS_BI",
-    "STRATEGIS_BPS",
-    "STRATEGIS_DJPB",
-    "MANAJER_PROGRAM",
-    "MANAJER_DATA",
-    "MANAJER_KEBIJAKAN",
-    "MANAJER_PEMBIAYAAN",
-    "MANAJER_RISIKO",
-    "MANAJER_MUTU",
-    "ADMIN_SISTEM",
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CakupanPeran {
     pub semua: bool,
@@ -41,29 +27,12 @@ impl CakupanPeran {
     /// Derive least-privilege row scope purely from role & DB-assigned `kabupaten_kode`.
     /// Unknown roles or coordinators without `kabupaten_kode` ALWAYS fail closed to own rows only.
     pub fn from_role(role: &str, kabupaten_kode: Option<String>, user_id: Uuid) -> Self {
-        let kab = kabupaten_kode.filter(|s| !s.trim().is_empty());
-        match role {
-            "OPS_KOORDINATOR" | "OPS_AGREGATOR" => Self {
-                semua: false,
-                kabupaten_kode: kab,
-                pemilik_id: Some(user_id),
-            },
-            "OPS_MAHASISWA" => Self {
-                semua: false,
-                kabupaten_kode: None,
-                pemilik_id: Some(user_id),
-            },
-            r if PROVINCE_WIDE_ROLES.contains(&r) => Self {
-                semua: true,
-                kabupaten_kode: None,
-                pemilik_id: Some(user_id),
-            },
-            _ => Self {
-                semua: false,
-                kabupaten_kode: None,
-                pemilik_id: Some(user_id),
-            },
-        }
+        let (semua, kabupaten_kode) = match kernel::CakupanPeran::dari_peran(role, kabupaten_kode, user_id) {
+            kernel::CakupanPeran::All => (true, None),
+            kernel::CakupanPeran::Kabupaten(kode) => (false, Some(kode)),
+            kernel::CakupanPeran::OwnOnly(_) => (false, None),
+        };
+        Self { semua, kabupaten_kode, pemilik_id: Some(user_id) }
     }
 
     pub fn closed() -> Self {

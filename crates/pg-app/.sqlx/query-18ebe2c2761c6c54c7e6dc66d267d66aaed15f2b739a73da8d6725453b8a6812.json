@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.ke::text AS \"ke!\", h.waktu, h.alasan, u.nama AS \"nama?\",\n                      COALESCE(h.oleh = e.petugas_id, false) AS \"pemilik!\"\n                 FROM riwayat_status_entri h\n                 JOIN entri_harga e ON e.id = h.entri_id\n                 LEFT JOIN pengguna u ON u.id = h.oleh\n                WHERE h.entri_id = $1 ORDER BY h.waktu, h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ke!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "waktu",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "alasan",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "nama?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "pemilik!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "18ebe2c2761c6c54c7e6dc66d267d66aaed15f2b739a73da8d6725453b8a6812"
+}

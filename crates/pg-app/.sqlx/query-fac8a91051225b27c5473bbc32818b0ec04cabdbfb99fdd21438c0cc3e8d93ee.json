@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE refresh_tokens SET revoked_at = NOW()\n              WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL\n              RETURNING perangkat_nama AS nama, platform, versi_app, user_agent, kota",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "platform",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "versi_app",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_agent",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "kota",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fac8a91051225b27c5473bbc32818b0ec04cabdbfb99fdd21438c0cc3e8d93ee"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET password_hash = $2, wajib_ganti_password = FALSE, password_diubah_pada = NOW(),\n                                 diupdate_pada = NOW()\n              WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30e269e53453889f0ed2aa1434eda97bddf4478a42626a521799ffbd24640a66"
+}

@@ -615,7 +615,6 @@ impl PgAuthOps {
         caller: Pemanggil,
         wanted: &Permintaan,
         new_hash: &str,
-        ttl_hours: i64,
         asal: &Asal,
     ) -> Result<(SesiImpersonasi, Option<Uuid>), GalatImpersonasi> {
         let (actor, running) = self.actor(caller).await?.ok_or(GalatImpersonasi::Ditolak)?;
@@ -701,8 +700,7 @@ impl PgAuthOps {
             family_id: rec.family_id,
             hash: new_hash,
             mulai: now,
-            ttl_hours,
-            impersonasi: Some((rec.id, rec.kedaluwarsa)),
+            impersonasi: Some(identity::domain::sesi::SesiImpersonasi { id: rec.id, sampai: rec.kedaluwarsa }),
         };
         simpan_token(&mut tx, token, asal).await?;
         let action = if running.is_some() { "IMPERSONASI_GANTI" } else { "IMPERSONASI_MULAI" };
@@ -727,7 +725,6 @@ impl PgAuthOps {
         &self,
         caller: Pemanggil,
         new_hash: &str,
-        ttl_hours: i64,
         asal: &Asal,
     ) -> Result<(SesiImpersonasi, Uuid), GalatImpersonasi> {
         let rec = self.impersonation_of(caller).await?.ok_or(GalatImpersonasi::TidakBerjalan)?;
@@ -743,7 +740,6 @@ impl PgAuthOps {
             family_id,
             hash: new_hash,
             mulai: rec.sesi_asal_mulai,
-            ttl_hours,
             impersonasi: None,
         };
         simpan_token(&mut tx, token, asal).await?;

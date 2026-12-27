@@ -64,11 +64,29 @@ async fn readyz(State(state): State<OpsState>) -> impl IntoResponse {
     )
 }
 
+fn metrik_redis(redis: Option<&RedisAdapter>) -> String {
+    let Some(k) = redis.map(RedisAdapter::keadaan) else { return String::new() };
+    format!(
+        "# HELP redis_up Whether Redis can be reached; without it fallbacks answer\n\
+         # TYPE redis_up gauge\n\
+         redis_up {}\n\
+         # HELP redis_putus_total Times Redis was lost\n\
+         # TYPE redis_putus_total counter\n\
+         redis_putus_total {}\n\
+         # HELP redis_cadangan_total Commands answered by a fallback\n\
+         # TYPE redis_cadangan_total counter\n\
+         redis_cadangan_total {}\n",
+        u8::from(k.is_terjangkau),
+        k.putus_total,
+        k.tanpa_redis_total
+    )
+}
+
 async fn metrics(State(state): State<OpsState>) -> impl IntoResponse {
     (
         StatusCode::OK,
         [("content-type", "text/plain; version=0.0.4; charset=utf-8")],
-        state.metrics.render_prometheus(),
+        state.metrics.render_prometheus() + &metrik_redis(state.redis.as_deref()),
     )
 }
 

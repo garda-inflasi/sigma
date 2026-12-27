@@ -5,10 +5,8 @@ use sqlx::PgPool;
 
 /// Count active EWS alerts for the executive summary strip.
 pub async fn count_active_ews_alerts(pool: &PgPool) -> Result<i64, KernelError> {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM public.ews_alert WHERE status IN ('BARU', 'DIPROSES')",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| KernelError::Internal(format!("count active ews_alert gagal: {e}")))
+    sqlx::query_scalar("SELECT COUNT(*) FROM public.ews_alert WHERE status IN ('BARU', 'DIPROSES')")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| KernelError::Internal(format!("count active ews_alert gagal: {e}")))
 }

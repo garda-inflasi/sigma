@@ -10,8 +10,10 @@ publish.workspace = true
 chrono.workspace = true
 jsonwebtoken.workspace = true
 kernel = { path = "../kernel" }
+pg-shared = { path = "../pg-shared" }
 postgres-primary = { path = "../adapters/postgres-primary" }
 security = { path = "../adapters/security" }
+sqlx.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 

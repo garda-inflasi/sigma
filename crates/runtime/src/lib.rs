@@ -33,6 +33,13 @@ impl AppConfig {
     }
 
     pub fn from_env() -> Result<Self, KernelError> {
+        let cfg = Self::from_env_without_admin()?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// For a binary that serves no admin routes, so it needs no `ADMIN_CLIENT_KEY`.
+    pub fn from_env_without_admin() -> Result<Self, KernelError> {
         let app_env = env::var("APP_ENV").unwrap_or_else(|_| "development".into());
         let app_addr = env::var("APP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into());
         let ops_addr = env::var("OPS_ADDR").unwrap_or_else(|_| "0.0.0.0:9090".into());
@@ -71,11 +78,28 @@ impl AppConfig {
             auth_rate_limit_per_min,
             strict_prod_check,
         };
-        cfg.validate()?;
+        cfg.validate_secrets()?;
         Ok(cfg)
     }
 
     pub fn validate(&self) -> Result<(), KernelError> {
+        self.validate_secrets()?;
+        if self.is_production() && self.strict_prod_check {
+            let key_len = self
+                .admin_client_key
+                .as_ref()
+                .map(|s| s.expose().len())
+                .unwrap_or(0);
+            if key_len < 32 {
+                return Err(KernelError::Validation(
+                    "prodcheck: ADMIN_CLIENT_KEY wajib >= 32 byte saat STRICT_PROD_CHECK aktif di produksi".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_secrets(&self) -> Result<(), KernelError> {
         if self.is_production() {
             if self.jwt_secret.expose().len() < 32 || self.jwt_secret.expose() == DEV_JWT_SECRET {
                 return Err(KernelError::Validation(
@@ -86,18 +110,6 @@ impl AppConfig {
                 return Err(KernelError::Validation(
                     "prodcheck: AES_KEY wajib 32 byte dan bukan DEV_KEY di produksi".into(),
                 ));
-            }
-            if self.strict_prod_check {
-                let key_len = self
-                    .admin_client_key
-                    .as_ref()
-                    .map(|s| s.expose().len())
-                    .unwrap_or(0);
-                if key_len < 32 {
-                    return Err(KernelError::Validation(
-                        "prodcheck: ADMIN_CLIENT_KEY wajib >= 32 byte saat STRICT_PROD_CHECK aktif di produksi".into(),
-                    ));
-                }
             }
         }
         Ok(())

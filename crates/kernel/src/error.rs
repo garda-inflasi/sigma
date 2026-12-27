@@ -25,3 +25,19 @@ pub enum KernelError {
     #[error("kegagalan internal: {0}")]
     Internal(String),
 }
+
+/// One field of a command that breaks a rule of its value object.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[error("{field}: {violation}")]
+pub struct ValidationError {
+    /// Name of the field as the client sent it.
+    pub field: &'static str,
+    /// What is wrong, in words the client may show.
+    pub violation: String,
+}
+
+impl ValidationError {
+    pub fn new(field: &'static str, violation: impl Into<String>) -> Self {
+        Self { field, violation: violation.into() }
+    }
+}

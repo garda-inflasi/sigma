@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.harga, e.dicatat_pada, COALESCE(u.nama, '') AS \"petugas_nama!\"\n             FROM entri_harga e LEFT JOIN pengguna u ON u.id = e.petugas_id\n            WHERE e.pasar_id = $1 AND e.komoditas_kode = $2 AND e.tipe = $3::text::tipe_harga\n              AND e.petugas_id IS DISTINCT FROM $4\n              AND e.status IN ('DIAJUKAN', 'DIVALIDASI', 'DIPUBLIKASI') AND e.dicatat_pada BETWEEN $5 AND $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "harga",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "dicatat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "petugas_nama!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "18a6d620b251b9275b6864b038ddcc64ec035c9ecaee2348f5af74bdbc53e566"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id IS NOT NULL AS \"setuju!\"\n                 FROM kode_etik k LEFT JOIN persetujuan_kode_etik p ON p.versi = k.versi AND p.user_id = $1\n                WHERE k.aktif ORDER BY k.dibuat_pada DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "setuju!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "db75efaad49ab1cbe44c8307aab41c66de24c8fccee5ec8c0484eb45d382c998"
+}

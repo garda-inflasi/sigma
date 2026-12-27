@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload)\n             SELECT x.event_id, 'TUGAS_TENGGAT', 'tugas_lapangan', x.id,\n                    jsonb_build_object('pengguna_id', x.petugas_id, 'rujukan', jsonb_build_array(x.id))\n               FROM (SELECT md5('push:TUGAS_TENGGAT:' || t.id || ':' || t.petugas_id || ':' || extract(epoch FROM t.tenggat))::uuid AS event_id, t.id::text AS id, t.petugas_id\n                       FROM tugas_lapangan t\n                      WHERE t.status <> 'SELESAI' AND t.tenggat > $1 AND t.tenggat <= $2) x\n              WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.event_id = x.event_id)\n             ON CONFLICT (event_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d88850eeb8e49abfb26de0dca8d36285896e17066870090059b0fe4acb619a6"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sso_login_state WHERE state_hash = $1 AND expires_at > NOW()\n             RETURNING nonce, code_verifier",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nonce",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "code_verifier",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "adb9b843a279ca27b2c41faa4c63433f786ceb01114474339a20aa6a6d2e048c"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO login_attempts (user_id, ip, success, failure_reason)\n             SELECT $1, $2, FALSE, $3 WHERE $1::uuid IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8db1d15fde16d001cd0c65a405ef1502d6e09190036c4bb598c30526ee13b2f4"
+}

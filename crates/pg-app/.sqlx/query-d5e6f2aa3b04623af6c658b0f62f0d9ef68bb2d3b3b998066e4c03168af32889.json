@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.entri AS \"entri!\", e.lolos AS \"lolos!\", e.ditolak AS \"ditolak!\", t.tugas AS \"tugas!\",\n                      t.tugas_selesai AS \"tugas_selesai!\", t.tugas_tepat_waktu AS \"tugas_tepat_waktu!\"\n                 FROM (SELECT COUNT(*) AS entri,\n                              COUNT(*) FILTER (WHERE status IN ('DIVALIDASI', 'DIPUBLIKASI')) AS lolos,\n                              COUNT(*) FILTER (WHERE status = 'DITOLAK') AS ditolak\n                         FROM entri_harga\n                        WHERE petugas_id = $1 AND dicatat_pada >= $2 AND dicatat_pada < $3) e\n                CROSS JOIN\n                      (SELECT COUNT(*) AS tugas, COUNT(*) FILTER (WHERE status = 'SELESAI') AS tugas_selesai,\n                              COUNT(*) FILTER (WHERE status = 'SELESAI'\n                                                 AND (selesai_pada IS NULL OR selesai_pada <= tenggat)) AS tugas_tepat_waktu\n                         FROM tugas_lapangan\n                        WHERE petugas_id = $1 AND tenggat >= $2 AND tenggat < $3) t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entri!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "lolos!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "ditolak!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "tugas!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "tugas_selesai!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "tugas_tepat_waktu!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d5e6f2aa3b04623af6c658b0f62f0d9ef68bb2d3b3b998066e4c03168af32889"
+}

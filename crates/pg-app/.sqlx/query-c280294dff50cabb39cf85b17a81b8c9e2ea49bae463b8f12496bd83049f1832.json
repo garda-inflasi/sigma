@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kabupaten_kode FROM pasar WHERE kode = $1 AND aktif",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kabupaten_kode",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c280294dff50cabb39cf85b17a81b8c9e2ea49bae463b8f12496bd83049f1832"
+}

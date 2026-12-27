@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET sso_provider = 'google', sso_subject = $2,\n                                 sso_terhubung_pada = COALESCE(sso_terhubung_pada, NOW()), diupdate_pada = NOW()\n              WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c54c5e2bc806d1d65a620f727b47bd6d8e4075695ca515f241454a64b6e9180"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE entri_harga SET catatan = $2, status = 'DIAJUKAN', diupdate_pada = NOW() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3b11b20fb8447eba49b9ae9d68dc0bf0787836ef129756d5941e2fbc62cdd37"
+}

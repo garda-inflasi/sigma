@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.idempotency_key, e.perangkat_id, e.versi_app, e.dicatat_pada, e.dibuat_pada,\n                    (SELECT t.tugas_id FROM tugas_entri t WHERE t.entri_id = e.id\n                      ORDER BY t.ditautkan_pada, t.tugas_id LIMIT 1) AS tugas_id\n               FROM entri_harga e WHERE e.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "perangkat_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "versi_app",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "dicatat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "dibuat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "tugas_id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "fe62cb023a693dd96dcb14ccb4b04c815b5ab7d4477643cd0a574967521eef75"
+}

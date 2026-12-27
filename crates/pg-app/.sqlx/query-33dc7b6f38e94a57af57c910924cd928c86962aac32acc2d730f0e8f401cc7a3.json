@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM perangkat_push WHERE id = $1 AND pengguna_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33dc7b6f38e94a57af57c910924cd928c86962aac32acc2d730f0e8f401cc7a3"
+}

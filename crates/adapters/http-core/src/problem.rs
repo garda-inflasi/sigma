@@ -1,7 +1,10 @@
 //! RFC 9457 `application/problem+json` error model + optional v1 compatibility envelope
 //! and exact HTTP 429 `RATE_LIMITED` contract.
 
+use std::borrow::Cow;
+
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
 use http::{HeaderValue, StatusCode, header};
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +23,12 @@ pub enum ProblemCode {
     InvalidCredentials,
     AccountLocked,
     NotFound,
+    MethodNotAllowed,
     Conflict,
+    /// Well-formed input that a business rule refuses.
+    BusinessRule,
+    /// The application is older than the server still supports.
+    UpgradeRequired,
     PayloadTooLarge,
     UnsupportedMediaType,
     RateLimited,
@@ -39,10 +47,15 @@ impl ProblemCode {
             | Self::PasswordChangeRequired
             | Self::MfaSetupRequired
             | Self::ImpersonationRestricted => StatusCode::FORBIDDEN,
-            Self::MfaCodeInvalid | Self::MfaChallengeExpired | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::MfaCodeInvalid | Self::MfaChallengeExpired | Self::InvalidCredentials => {
+                StatusCode::UNAUTHORIZED
+            }
             Self::AccountLocked => StatusCode::LOCKED,
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict => StatusCode::CONFLICT,
+            Self::BusinessRule => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::UpgradeRequired => StatusCode::UPGRADE_REQUIRED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -66,7 +79,10 @@ impl ProblemCode {
             Self::InvalidCredentials => "Email atau Password Salah",
             Self::AccountLocked => "Akun Terkunci",
             Self::NotFound => "Tidak Ditemukan",
+            Self::MethodNotAllowed => "Metode Tidak Didukung",
             Self::Conflict => "Konflik Data",
+            Self::BusinessRule => "Tidak Memenuhi Aturan",
+            Self::UpgradeRequired => "Versi Aplikasi Kedaluwarsa",
             Self::PayloadTooLarge => "Payload Terlalu Besar",
             Self::UnsupportedMediaType => "Tipe Media Tidak Didukung",
             Self::RateLimited => "Terlalu Banyak Permintaan",
@@ -90,7 +106,10 @@ impl ProblemCode {
             Self::InvalidCredentials => "INVALID_CREDENTIALS",
             Self::AccountLocked => "ACCOUNT_LOCKED",
             Self::NotFound => "NOT_FOUND",
+            Self::MethodNotAllowed => "METHOD_NOT_ALLOWED",
             Self::Conflict => "CONFLICT",
+            Self::BusinessRule => "BUSINESS_RULE",
+            Self::UpgradeRequired => "UPGRADE_REQUIRED",
             Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
             Self::UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
             Self::RateLimited => "RATE_LIMITED",
@@ -130,6 +149,10 @@ pub struct ApiError {
     pub detail: String,
     pub request_id: Option<String>,
     pub retry_after_secs: Option<u64>,
+    /// Code of one feature that the client acts on; without it the code of `code` is sent.
+    pub kode: Option<Cow<'static, str>>,
+    /// Extra data for the client, such as the field that is wrong.
+    pub rincian: Option<Box<serde_json::Value>>,
 }
 
 impl ApiError {
@@ -139,7 +162,19 @@ impl ApiError {
             detail: detail.into(),
             request_id: None,
             retry_after_secs: None,
+            kode: None,
+            rincian: None,
         }
+    }
+
+    pub fn dengan_kode(mut self, kode: impl Into<Cow<'static, str>>) -> Self {
+        self.kode = Some(kode.into());
+        self
+    }
+
+    pub fn dengan_rincian(mut self, rincian: serde_json::Value) -> Self {
+        self.rincian = Some(Box::new(rincian));
+        self
     }
 
     pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
@@ -153,6 +188,8 @@ impl ApiError {
             detail: format!("terlalu banyak permintaan, coba lagi dalam {retry_after_secs} detik"),
             request_id: None,
             retry_after_secs: Some(retry_after_secs),
+            kode: None,
+            rincian: None,
         }
     }
 }
@@ -160,12 +197,20 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.code.status();
+        let asal = self.clone();
         let body = ProblemBody {
-            problem_type: format!("https://garda-inflasi.id/problems/{}", self.code.as_str().to_lowercase()),
+            problem_type: format!(
+                "https://gardainflasi.id/problems/{}",
+                self.code.as_str().to_lowercase()
+            ),
             title: self.code.title().to_string(),
             status: status.as_u16(),
             detail: self.detail,
-            code: self.code.as_str().to_string(),
+            code: self
+                .kode
+                .as_deref()
+                .unwrap_or_else(|| self.code.as_str())
+                .to_string(),
             request_id: self.request_id,
         };
         let bytes = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
@@ -180,6 +225,8 @@ impl IntoResponse for ApiError {
         {
             resp.headers_mut().insert(header::RETRY_AFTER, v);
         }
+        // An application with another error format rewrites the answer from this, see `StackConfig::tulis_galat`.
+        resp.extensions_mut().insert(asal);
         resp
     }
 }
@@ -187,17 +234,23 @@ impl IntoResponse for ApiError {
 /// Error of one feature: the status and title of `kind`, a `code` the client acts on, and optional `data`.
 pub fn coded_error(kind: ProblemCode, code: &str, detail: &str, data: Option<serde_json::Value>) -> Response {
     let mut body = serde_json::json!({
-        "type": format!("https://garda-inflasi.id/problems/{}", code.to_lowercase()),
+        "type": format!("https://gardainflasi.id/problems/{}", code.to_lowercase()),
         "title": kind.title(),
         "status": kind.status().as_u16(),
         "detail": detail,
         "code": code,
     });
+    let mut asal = ApiError::new(kind, detail).dengan_kode(code.to_string());
     if let Some(data) = data {
+        asal = asal.dengan_rincian(data.clone());
         body["data"] = data;
     }
     let mut resp = (kind.status(), body.to_string()).into_response();
-    resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/problem+json"),
+    );
+    resp.extensions_mut().insert(asal);
     resp
 }
 
@@ -228,6 +281,12 @@ pub fn map_kernel_error(err: kernel::KernelError) -> Response {
     }
 }
 
+/// Seconds until `sampai`, rounded up: the value of `Retry-After`.
+pub fn sisa_detik(sampai: DateTime<Utc>) -> u64 {
+    let ms = (sampai - Utc::now()).num_milliseconds().max(1) as u64;
+    ms.div_ceil(1000)
+}
+
 /// Build v1-compatible 429 `RATE_LIMITED` response with `Retry-After` and `data.sisa_detik`.
 pub fn rate_limited_response(retry_after_secs: u64) -> Response {
     let payload = serde_json::json!({
@@ -242,6 +301,8 @@ pub fn rate_limited_response(retry_after_secs: u64) -> Response {
     if let Ok(v) = HeaderValue::from_str(&retry_after_secs.to_string()) {
         resp.headers_mut().insert(header::RETRY_AFTER, v);
     }
+    resp.extensions_mut()
+        .insert(ApiError::rate_limited(retry_after_secs));
     resp
 }
 
@@ -265,6 +326,10 @@ mod tests {
         let resp_val = map_kernel_error(kernel::KernelError::Validation("nama wajib diisi".into()));
         assert_eq!(resp_val.status(), StatusCode::BAD_REQUEST);
         let body = to_bytes(resp_val.into_body(), 4096).await.unwrap();
-        assert!(String::from_utf8(body.to_vec()).unwrap().contains("nama wajib diisi"));
+        assert!(
+            String::from_utf8(body.to_vec())
+                .unwrap()
+                .contains("nama wajib diisi")
+        );
     }
 }

@@ -15,12 +15,15 @@ dashboard = { path = "../../contexts/dashboard" }
 ews = { path = "../../contexts/ews" }
 intervensi = { path = "../../contexts/intervensi" }
 harga = { path = "../../contexts/harga" }
+identity = { path = "../../contexts/identity" }
 ingestion = { path = "../../contexts/ingestion" }
 kpi = { path = "../../contexts/kpi" }
 kalender = { path = "../../contexts/kalender" }
 ml-eval = { path = "../../ml/ml-eval" }
 master = { path = "../../contexts/master" }
 kernel = { path = "../../kernel" }
+notifikasi = { path = "../../contexts/notifikasi" }
+pg-shared = { path = "../../pg-shared" }
 security = { path = "../security" }
 serde.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.user_id, t.family_id, t.expires_at, t.revoked_at, t.rotated_at, t.session_started_at,\n                      t.impersonasi_id, i.kedaluwarsa_pada AS \"impersonasi_sampai?\", t.perangkat_id, t.perangkat_nama,\n                      t.platform, t.versi_app, t.kota\n                 FROM refresh_tokens t LEFT JOIN impersonasi_sesi i ON i.id = t.impersonasi_id\n                WHERE t.token_hash = $1 AND t.klien = $2 FOR UPDATE OF t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "family_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "rotated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "session_started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "impersonasi_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 8,
+        "name": "impersonasi_sampai?",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "perangkat_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 10,
+        "name": "perangkat_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "platform",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "versi_app",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "kota",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7cba46d45ffee063968394e65340025ad5aca150fa1b66c698a110d3e6ac593d"
+}

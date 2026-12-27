@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.versi, k.judul, k.isi, p.disetujui_pada AS \"disetujui_pada?\"\n                 FROM kode_etik k LEFT JOIN persetujuan_kode_etik p ON p.versi = k.versi AND p.user_id = $1\n                WHERE k.aktif ORDER BY k.dibuat_pada DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "versi",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "judul",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "isi",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "disetujui_pada?",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "10557a0d8005e891e342e7d66a80f2155134d87df6d318ddf676ad3687b5ee64"
+}

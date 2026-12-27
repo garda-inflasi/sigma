@@ -1,12 +1,15 @@
 //! Shared PostgreSQL infrastructure: pool builder, transactions, atomic audit helper,
 //! canonical advisory locks (`LockKey` / `hashtextextended`), and single migration source.
 
+pub mod audit_tx;
 pub mod crawl;
 pub mod crawl_keys;
 pub mod crawl_locks;
 pub mod makro;
 pub mod migrate;
+pub mod outbox;
 pub mod pool;
+pub mod sesi;
 pub mod silver;
 pub mod tx;
 

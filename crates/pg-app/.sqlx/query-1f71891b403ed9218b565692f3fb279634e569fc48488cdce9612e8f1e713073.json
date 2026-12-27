@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.kode, t.judul, t.pasar_id, p.nama AS pasar_nama, t.petugas_id, t.komoditas, t.tipe::text AS \"tipe!\",\n                      t.tenggat, t.target, t.jumlah_selesai, t.status::text AS \"status!\"\n                 FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id\n                WHERE $1 OR p.kabupaten_kode = $2::text OR t.petugas_id = $3::uuid\n                ORDER BY (t.status = 'SELESAI'), t.tenggat, t.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "judul",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "pasar_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "pasar_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "petugas_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "komoditas",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "tenggat",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "target",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "jumlah_selesai",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "status!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "1f71891b403ed9218b565692f3fb279634e569fc48488cdce9612e8f1e713073"
+}

@@ -27,6 +27,11 @@ pub fn apply_security_headers(headers: &mut HeaderMap, is_tls: bool, allow_publi
             HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"),
         );
     }
+    // A handler that says so may let the device itself, and nobody in between, keep the answer.
+    let is_private = headers.get(header::CACHE_CONTROL).is_some_and(|v| v.as_bytes().starts_with(b"private, "));
+    if is_private {
+        return;
+    }
     if !allow_public_cache {
         headers.insert(
             header::CACHE_CONTROL,

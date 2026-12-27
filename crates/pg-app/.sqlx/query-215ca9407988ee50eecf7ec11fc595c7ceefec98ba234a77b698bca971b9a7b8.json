@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM perangkat_push\n              WHERE (token = $1 OR perangkat_id = $2) AND NOT (pengguna_id = $3 AND perangkat_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "215ca9407988ee50eecf7ec11fc595c7ceefec98ba234a77b698bca971b9a7b8"
+}

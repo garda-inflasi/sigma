@@ -1,5 +1,6 @@
 //! Transactional `audit_log` writer (PostgreSQL trigger `trg_audit_log_rantai` locks & chains
-//! SHA-256 automatically). Reading and verifying the log is in `audit_ops`.
+//! SHA-256 automatically). The only writer of the log for every repository crate; reading and verifying it is in
+//! `postgres_primary::audit_ops`.
 
 use kernel::{KernelError, Principal};
 use serde_json::{Value, json};
@@ -98,6 +99,14 @@ pub async fn record_audit_tx(
     tx: &mut Transaction<'_, Postgres>,
     event: &AuditWriteEvent,
 ) -> Result<i64, KernelError> {
+    tulis_audit(tx, event).await.map_err(|e| {
+        tracing::error!(error = %e, "gagal menulis audit_log transaksional");
+        KernelError::Internal("kesalahan kueri basis data (audit_insert)".into())
+    })
+}
+
+/// [`record_audit_tx`] with the database error itself, for callers that tell an outage from a bug.
+pub async fn tulis_audit(tx: &mut Transaction<'_, Postgres>, event: &AuditWriteEvent) -> Result<i64, sqlx::Error> {
     let mut resolved_nama = event.aktor_nama.clone();
     let mut resolved_email = event.aktor_email.clone();
     let mut resolved_peran = event.aktor_peran.clone();
@@ -106,11 +115,7 @@ pub async fn record_audit_tx(
         && let Some(row) = sqlx::query("SELECT nama, email, peran::text AS peran FROM pengguna WHERE id = $1 LIMIT 1")
             .bind(uid)
             .fetch_optional(&mut **tx)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, "gagal membaca aktor audit_log");
-                KernelError::Internal("kesalahan kueri basis data (audit_aktor)".into())
-            })?
+            .await?
     {
         if resolved_nama.is_none() {
             resolved_nama = row.get::<Option<String>, _>("nama");
@@ -123,7 +128,7 @@ pub async fn record_audit_tx(
         }
     }
 
-    let row_id: i64 = sqlx::query_scalar(
+    sqlx::query_scalar(
         "INSERT INTO audit_log
             (aktor_id, aktor_nama, aktor_email, aktor_peran, aksi, entitas, entitas_id,
              hasil, ip, user_agent, correlation_id, sebelum, sesudah, metadata)
@@ -146,9 +151,4 @@ pub async fn record_audit_tx(
     .bind(&event.metadata)
     .fetch_one(&mut **tx)
     .await
-    .map_err(|e| {
-        tracing::error!(error = %e, "gagal menulis audit_log transaksional");
-        KernelError::Internal("kesalahan kueri basis data (audit_insert)".into())
-    })?;
-    Ok(row_id)
 }

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"n!\" FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id\n                WHERE t.id = ANY($1) AND ($2 OR p.kabupaten_kode = $3::text OR t.petugas_id = $4::uuid)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Bool",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5f0406a70d921218525d4ddb93385819ef33799154b0d839b6c9b08f1c5876e1"
+}

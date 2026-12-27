@@ -23,8 +23,7 @@ url() {
 case "${1:-}" in
 siapkan)
   printf 'DROP DATABASE IF EXISTS %s;\nCREATE DATABASE %s;\n' "$TEMPLAT" "$TEMPLAT" | sql postgres
-  DATABASE_URL=$(url "$TEMPLAT") APP_ENV=development JWT_SECRET=$(openssl rand -hex 32) AES_KEY=$(openssl rand -hex 16) \
-    cargo run -q -p api -- migrate --dir db/migrations
+  DATABASE_URL=$(url "$TEMPLAT") cargo run -q -p postgres-primary --example migrasi
   for f in db/seeds/reference/*.sql db/seeds/demo/*.sql; do sql "$TEMPLAT" <"$f" >/dev/null; done
   echo "$TEMPLAT siap"
   ;;

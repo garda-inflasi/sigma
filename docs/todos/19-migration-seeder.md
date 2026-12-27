@@ -64,7 +64,7 @@ Akibat lain yang terverifikasi dari kode: route yang meminta `lapangan.lihat`, `
 
 ### 1.7 Temuan kecil lainnya
 
-- **Penyebab 4 tes integrasi cold-storage yang gagal:** tes memakai domain email `@garda-inflasi.id`, sedangkan seed memakai `@gardainflasi.id` (domain diubah di commit `fix: naming seeder data`). Bukan karena seed pindah ke `cmd/seed`, seperti dugaan awal di [README](README.md). `env.example`, `packages/contracts/openapi.yaml`, dan beberapa tes lain memakai domain bertanda hubung.
+- **Penyebab 4 tes integrasi cold-storage yang gagal:** tes memakai domain email `@gardainflasi.id`, sedangkan seed memakai `@gardainflasi.id` (domain diubah di commit `fix: naming seeder data`). Bukan karena seed pindah ke `cmd/seed`, seperti dugaan awal di [README](README.md). `env.example`, `packages/contracts/openapi.yaml`, dan beberapa tes lain memakai domain bertanda hubung.
 - Test harness memakai fungsi `splitGoose` buatan sendiri, bukan library goose. Perilaku bisa berbeda dari `goose up` sungguhan (mis. `StatementBegin`, `NO TRANSACTION`).
 - `docker/postgres/init.sql` hanya membuat ekstensi, dan hanya dipasang di `compose.infra.yaml`.
 - Seeder MongoDB (`cmd/seed-analytics`) hanya `InsertMany` tanpa hapus/upsert, jadi dijalankan dua kali kemungkinan menggandakan data (verifikasi). Isinya (`seedModelRegistry`, dan lainnya) tumpang tindih dengan tabel Postgres.
@@ -163,7 +163,7 @@ Urutan semua task (Fase P/F) ada di [00 §6](00-cara-kerja.md). Berikut rincian 
 - [x] README akar: alur lokal `docker/infra/up → db/migrate → db/seed/* → dev/api → dev/web`.
 
 ### F0-2 — Domain email dan 4 tes cold-storage
-- [x] Pilih satu domain (seed sudah `@gardainflasi.id`) dan seragamkan di [integration_test.go](../../apps/api/internal/cold-storage/integration/integration_test.go) (baris 258–263), `env.example`, `packages/contracts/openapi.yaml`, serta tes lain yang memakai `@garda-inflasi.id`.
+- [x] Pilih satu domain (seed sudah `@gardainflasi.id`) dan seragamkan di [integration_test.go](../../apps/api/internal/cold-storage/integration/integration_test.go) (baris 258–263), `env.example`, `packages/contracts/openapi.yaml`, serta tes lain yang memakai `@gardainflasi.id`.
 - [x] `go test ./internal/cold-storage/...` hijau.
 
 ### F0-3 — Tes kontrak skema

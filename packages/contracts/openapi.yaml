@@ -4594,6 +4594,83 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v1/lapangan/tugas:
+    post:
+      summary: Memberi tugas ke satu atau beberapa petugas
+      description: |
+        Satu tugas per petugas untuk satu pasar, semua atau tidak sama sekali. Memerlukan izin `tugas.kelola`; pasar dan
+        petugas harus berada di cakupan pemanggil. Permintaan yang sama dijawab 200 tanpa menambah tugas.
+      operationId: createTugasLapangan
+      tags:
+        - Lapangan
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [judul, pasar_id, petugas_ids, komoditas, tipe, tenggat]
+              properties:
+                judul:
+                  type: string
+                pasar_id:
+                  type: string
+                  description: Kode pasar
+                komoditas:
+                  type: array
+                  items:
+                    type: string
+                  description: Kode komoditas
+                tipe:
+                  type: string
+                  enum: [PRODUSEN, KONSUMEN]
+                tenggat:
+                  type: string
+                  format: date-time
+                petugas_ids:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: Semua tugas sudah ada; tidak ada yang ditambah
+        "201":
+          description: Tugas dibuat; `data.dibuat` berisi id tugas per petugas, `data.sudah_ada` jumlah yang sudah ada
+        "400":
+          description: Isi tidak valid, atau ada petugas yang tidak bisa diberi tugas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tanpa izin, atau pasar di luar cakupan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/lapangan/tugas/penerima:
+    get:
+      summary: Mendaftar petugas yang bisa diberi tugas oleh pemanggil
+      operationId: listPenerimaTugas
+      tags:
+        - Lapangan
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Petugas aktif dengan izin `harga.input` di cakupan pemanggil (`id`, `nama`, `kabupaten_kode`)
+        "403":
+          description: Tanpa izin `tugas.kelola`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/lapangan/tugas/saya:
     get:
       summary: Mendaftar tugas survei milik pengguna yang masuk
@@ -4711,6 +4788,80 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Tugas tidak ditemukan, bukan milik pemanggil, atau `id` bukan ID BIGINT maupun kode yang ada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Mengubah tugas yang belum selesai
+      description: |
+        Hanya field yang dikirim yang berubah; field yang tidak dikenal ditolak. Tugas yang sudah punya harga hanya bisa
+        diganti judul dan tenggatnya. Memerlukan izin `tugas.kelola`.
+      operationId: updateTugasLapangan
+      tags:
+        - Lapangan
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                judul:
+                  type: string
+                pasar_id:
+                  type: string
+                  description: Kode pasar
+                komoditas:
+                  type: array
+                  items:
+                    type: string
+                  description: Kode komoditas
+                tipe:
+                  type: string
+                  enum: [PRODUSEN, KONSUMEN]
+                tenggat:
+                  type: string
+                  format: date-time
+                petugas_id:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Tugas setelah diubah
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TugasLapanganDetailResponse"
+        "400":
+          description: Isi tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Tanpa izin, atau pasar di luar cakupan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Tugas tidak ada di cakupan pemanggil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Tugas selesai, atau isinya sudah dikunci oleh harga yang tercatat
           content:
             application/json:
               schema:
@@ -11332,6 +11483,9 @@ components:
     TugasLapangan:
       type: object
       properties:
+        petugas_id:
+          type: string
+          format: uuid
         id:
           $ref: "#/components/schemas/IdBigint"
         kode:

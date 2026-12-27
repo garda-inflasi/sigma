@@ -4,6 +4,7 @@ import 'package:garda_lapangan/domain/models/session_state.dart';
 import 'package:garda_lapangan/routing/routes.dart';
 import 'package:garda_lapangan/ui/core/ui/floating_nav.dart';
 import 'package:garda_lapangan/ui/startup/widgets/initial_sync_screen.dart';
+import 'package:garda_lapangan/ui/tasks/widgets/tasks_screen.dart';
 
 import '../../../testing/fakes/app_fakes.dart';
 import '../../../testing/finders.dart';
@@ -34,6 +35,15 @@ void main() {
     expect(find.byType(FloatingNav), findsOneWidget);
     // Once more by Tugas itself, not by the download.
     expect(fakes.tasks.loads, lessThanOrEqualTo(taskLoads + 1));
+  });
+
+  testWidgets('a role without reference data still reaches the start', (tester) async {
+    fakes.referenceData
+      ..stored = null
+      ..failure = const AppFailure('Tidak berizin.', code: 'TIDAK_BERIZIN');
+    fakes.auth.session = const SignedIn('a');
+    await fakes.pumpApp(tester);
+    expect(find.byType(TasksScreen), findsOneWidget);
   });
 
   testWidgets('with a cache the app opens without waiting, and refreshes behind it', (tester) async {

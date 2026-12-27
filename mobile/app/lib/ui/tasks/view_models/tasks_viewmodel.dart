@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/auth/auth_repository.dart';
@@ -5,6 +6,7 @@ import '../../../data/repositories/sync/sync_repository.dart';
 import '../../../data/repositories/tasks/task_repository.dart';
 import '../../../domain/models/app_failure.dart';
 import '../../../domain/models/task.dart';
+import '../../core/formatters.dart';
 
 class TasksState {
   const TasksState({required this.tasks, this.filter});
@@ -23,14 +25,21 @@ class TasksState {
   int count(TaskStatus? status) =>
       status == null ? tasks.length : tasks.where((task) => task.status == status).length;
 
-  int get completedCount => tasks.fold(0, (sum, task) => sum + task.completedCount);
-  int get target => tasks.fold(0, (sum, task) => sum + task.target);
+  int get completedCount => _today.fold(0, (sum, task) => sum + task.completedCount);
+  int get target => _today.fold(0, (sum, task) => sum + task.target);
+
+  /// The server also returns what was finished on earlier days; that is no longer part of the target.
+  Iterable<FieldTask> get _today =>
+      tasks.where((task) => task.status != TaskStatus.completed || isSameDay(task.dueAt, clock.now()));
 
   /// Not finished yet, nearest first.
   List<FieldTask> get active => [
     for (final task in tasks)
       if (task.status != TaskStatus.completed) task,
   ];
+
+  /// The next due time that can still be met.
+  FieldTask? get nextDue => active.where((task) => task.status != TaskStatus.overdue).firstOrNull;
 }
 
 final tasksViewModelProvider = AsyncNotifierProvider<TasksViewModel, TasksState>(

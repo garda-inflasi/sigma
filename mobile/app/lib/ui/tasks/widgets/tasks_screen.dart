@@ -81,6 +81,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   @override
   Widget build(BuildContext context) {
     final tasks = ref.watch(tasksViewModelProvider);
+    final profile = ref.watch(profileViewModelProvider).value;
     final status = ref.watch(syncStatusProvider);
     final state = tasks.value;
     final error = tasks.isLoading ? null : tasks.error;
@@ -94,22 +95,10 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         )
       else if (state == null)
         const LoadingCards()
-      else if (state.tasks.isEmpty)
-        EmptyState(
-          icon: LucideIcons.clipboardCheck,
-          title: 'Belum ada tugas dari koordinator.',
-          description: 'Harga tetap bisa dicatat tanpa tugas.',
-          action: GlButton(
-            label: 'Catat harga',
-            size: GlButtonSize.medium,
-            isExpanded: false,
-            onPressed: () => context.go(Routes.priceEntry),
-          ),
-        )
       else ...[
         _DayProgress(state),
         _Filters(state: state, onSelected: ref.read(tasksViewModelProvider.notifier).select),
-        _TaskList(state),
+        _TaskList(state, mayRecord: profile?.mayRecord ?? true),
       ],
     ];
     return SafeArea(
@@ -124,7 +113,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 AppDimens.screenPadding,
                 0,
               ),
-              child: _Header(profile: ref.watch(profileViewModelProvider).value, status: status),
+              child: _Header(profile: profile, status: status),
             ),
             Expanded(
               child: RefreshIndicator(
@@ -189,7 +178,7 @@ class _Header extends StatelessWidget {
                 ),
                 if (region != null)
                   Text(
-                    region,
+                    formatRegion(region),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.textStyles.headerCaption,
@@ -280,6 +269,7 @@ class _DayProgress extends StatelessWidget {
     final styles = context.textStyles;
     final colors = context.colors;
     final active = state.active;
+    final next = state.nextDue;
     return GlCard(
       shadow: AppDimens.heroShadow,
       padding: const EdgeInsets.symmetric(horizontal: AppDimens.space4 + 2, vertical: AppDimens.space4 + 2),
@@ -304,12 +294,12 @@ class _DayProgress extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(
-                  active.isEmpty
-                      ? 'Semua tugas selesai'
-                      : '${active.length} tugas aktif · terdekat ${active.first.dueTime}',
-                  style: styles.caption.medium.colored(colors.accentInk),
-                ),
+                Text(switch (next) {
+                  _ when state.tasks.isEmpty => 'Belum ada tugas',
+                  _ when active.isEmpty => 'Semua tugas selesai',
+                  null => '${active.length} tugas aktif · semua lewat tenggat',
+                  final next => '${active.length} tugas aktif · terdekat ${next.dueTime}',
+                }, style: styles.caption.medium.colored(colors.accentInk)),
               ],
             ),
           ),
@@ -353,9 +343,10 @@ class _Filters extends StatelessWidget {
 }
 
 class _TaskList extends StatelessWidget {
-  const _TaskList(this.state);
+  const _TaskList(this.state, {required this.mayRecord});
 
   final TasksState state;
+  final bool mayRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -372,10 +363,27 @@ class _TaskList extends StatelessWidget {
                 child: Text('Tugas dari koordinator', style: context.textStyles.sectionTitle),
               ),
             ),
-            Text('Geser untuk melihat semua', style: context.textStyles.caption),
+            if (shown.isNotEmpty) Text('Geser untuk melihat semua', style: context.textStyles.caption),
           ],
         ),
-        if (shown.isEmpty) const EmptyState(title: 'Tidak ada tugas dengan status ini.'),
+        if (shown.isEmpty)
+          state.filter != null
+              ? const EmptyState(title: 'Tidak ada tugas dengan status ini.')
+              : EmptyState(
+                  icon: LucideIcons.clipboardCheck,
+                  title: 'Belum ada tugas dari koordinator.',
+                  description: mayRecord
+                      ? 'Harga tetap bisa dicatat tanpa tugas.'
+                      : 'Akun ini tidak mencatat harga.',
+                  action: !mayRecord
+                      ? null
+                      : GlButton(
+                          label: 'Catat harga',
+                          size: GlButtonSize.medium,
+                          isExpanded: false,
+                          onPressed: () => context.go(Routes.priceEntry),
+                        ),
+                ),
         for (final task in shown)
           TaskCard(
             key: ValueKey(task.id),

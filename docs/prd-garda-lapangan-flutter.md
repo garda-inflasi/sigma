@@ -412,11 +412,12 @@ radius 16, angka 24 · tautan "Pakai kode cadangan" di kiri · tombol "Verifikas
 | State | Tampilan |
 | ----- | -------- |
 | Filter kosong | "Tidak ada tugas dengan status ini." |
-| Tidak ada tugas sama sekali | "Belum ada tugas dari koordinator." dengan tombol "Catat harga" ke Input (Usulan) |
+| Tidak ada tugas sama sekali | Ringkasan "0 / 0 komoditas" dan chip filter tetap ada; daftarnya "Belum ada tugas dari koordinator." dengan tombol "Catat harga" ke Input. Akun tanpa `harga.input`: tanpa tombol |
 | Tenggat hari lain | Tanggal ikut ditulis: "Tenggat Sel, 22 Des 14.00" (Usulan) |
 
 **Aksi.** Kartu → sheet Detail tugas. Pil sinkron → Sinkronisasi. Avatar → tab Profil. Tarik ke bawah → muat ulang `GET lapangan/tugas/saya` (Usulan; perilaku PRD lama).
 **Aturan.** Kemajuan menghitung entri server ditambah entri lokal, tanpa ganda. `TERLAMBAT` dihitung dari tenggat saat dibaca. Urutan: terlambat, lalu tenggat terdekat.
+"Target hari ini" menghitung semua tugas yang belum selesai ditambah yang selesai dengan tenggat hari ini. "Terdekat" hanya tenggat yang belum lewat.
 **Aksesibilitas.** Satu kartu satu label: "Pasar Peunayong, berjalan, 5 dari 8 komoditas, tenggat 11.00". Chip menyebut "terpilih".
 **Diterima bila** tiga harga luring menambah kemajuan tiga dan tetap tiga setelah terkirim.
 

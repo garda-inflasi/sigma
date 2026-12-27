@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garda_lapangan/domain/models/app_failure.dart';
 import 'package:garda_lapangan/domain/models/network_state.dart';
+import 'package:garda_lapangan/domain/models/officer_profile.dart';
 import 'package:garda_lapangan/domain/models/sync_overview.dart';
 import 'package:garda_lapangan/domain/models/task.dart';
 import 'package:garda_lapangan/routing/routes.dart';
@@ -28,7 +29,7 @@ void main() {
     expect(find.text('Kota Banda Aceh'), findsOneWidget);
     expect(find.text('Target hari ini · Sen, 21 Des'), findsOneWidget);
     expect(find.textContaining('7 / 23 komoditas', findRichText: true), findsOneWidget);
-    expect(find.text('4 tugas aktif · terdekat 09.00'), findsOneWidget);
+    expect(find.text('4 tugas aktif · terdekat 11.00'), findsOneWidget);
     final first = tester.widget<TaskCard>(find.byType(TaskCard).first);
     expect((first.marketName, first.dueLabel), ('Pasar Lambaro', 'Lewat tenggat 09.00'));
     expect(find.text('Tenggat 11.00'), findsOneWidget);
@@ -60,12 +61,53 @@ void main() {
     expect(find.text('Tidak ada tugas dengan status ini.'), findsOneWidget);
   });
 
-  testAtNine('T5: no task still offers to record a price', (tester) async {
+  testAtNine('what was finished on another day is not part of the target', (tester) async {
+    FieldTask task(String id, TaskStatus status, int done, DateTime dueAt) => FieldTask(
+      id: id,
+      marketId: 'BNA-LMN',
+      marketName: 'Pasar Al-Mahirah',
+      status: status,
+      completedCount: done,
+      target: 4,
+      dueAt: dueAt,
+    );
+    fakes.tasks.tasks = [
+      task('a', TaskStatus.overdue, 1, DateTime.utc(2026, 12, 20, 7)),
+      task('b', TaskStatus.completed, 4, DateTime.utc(2026, 12, 21, 1)),
+      task('c', TaskStatus.completed, 4, DateTime.utc(2026, 12, 18, 7)),
+    ];
+    await open(tester);
+    expect(find.textContaining('5 / 8 komoditas', findRichText: true), findsOneWidget);
+    expect(find.text('1 tugas aktif · semua lewat tenggat'), findsOneWidget);
+    expect(find.byType(TaskCard, skipOffstage: false), findsNWidgets(3));
+  });
+
+  testAtNine('T5: without a task the summary and the filters stay, and a price can be recorded', (
+    tester,
+  ) async {
     fakes.tasks.tasks = [];
     await open(tester);
+    expect(find.textContaining('0 / 0 komoditas', findRichText: true), findsOneWidget);
+    expect(find.text('Belum ada tugas'), findsOneWidget);
+    await tester.tapAndSettle(find.text('Berjalan'));
+    expect(find.text('Tidak ada tugas dengan status ini.'), findsOneWidget);
+    await tester.tapAndSettle(find.text('Semua'));
     expect(find.text('Belum ada tugas dari koordinator.'), findsOneWidget);
     await tester.tapAndSettle(button('Catat harga'));
     expect(find.byType(PriceEntryScreen), findsOneWidget);
+  });
+
+  testAtNine('an account that records nothing is not sent to Input', (tester) async {
+    fakes.tasks.tasks = [];
+    fakes.profile.current = const OfficerProfile(
+      name: 'Rina',
+      regencyName: 'KOTA BANDA ACEH',
+      mayRecord: false,
+    );
+    await open(tester);
+    expect(find.text('Kota Banda Aceh'), findsOneWidget);
+    expect(find.text('Akun ini tidak mencatat harga.'), findsOneWidget);
+    expect(button('Catat harga'), findsNothing);
   });
 
   testAtNine('pulling down reloads, and keeps the list without a signal', (tester) async {

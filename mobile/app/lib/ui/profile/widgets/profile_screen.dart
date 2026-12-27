@@ -106,7 +106,13 @@ class _Identity extends StatelessWidget {
                 if (profile == null)
                   Text('Data akun belum pernah dimuat.', style: muted)
                 else ...[
-                  Text([profile.role, ?profile.regencyName].join(' · '), style: muted),
+                  Text(
+                    [
+                      profile.role,
+                      if (profile.regencyName case final region?) formatRegion(region),
+                    ].join(' · '),
+                    style: muted,
+                  ),
                   if (phone.isNotEmpty) Text('+62 ${formatLocalPhone(phone)}', style: muted),
                 ],
               ],

@@ -35,6 +35,16 @@ void main() {
   Future<void> compare(String name) =>
       expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
 
+  testAtNine('tasks, online and without any', (tester) async {
+    fakes = AppFakes();
+    await open(tester, Routes.tasks);
+    await compare('tasks_online');
+    await tester.close();
+    fakes.tasks.tasks = [];
+    await open(tester, Routes.tasks);
+    await compare('tasks_empty');
+  });
+
   testAtNine('tasks and checklist', (tester) async {
     await open(tester, Routes.tasks);
     await compare('tasks_offline');

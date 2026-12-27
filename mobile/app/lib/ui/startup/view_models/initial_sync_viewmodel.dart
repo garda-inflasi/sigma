@@ -43,7 +43,12 @@ class InitialSyncViewModel extends Notifier<InitialSyncState> {
     state = InitialSyncState(completedSteps: state.completedSteps);
     try {
       while (state.completedSteps < steps.length) {
-        await steps[state.completedSteps]();
+        try {
+          await steps[state.completedSteps]();
+        } on AppFailure catch (failure) {
+          // Not every role records prices. That must not keep anybody from the start of the app.
+          if (failure.code != 'TIDAK_BERIZIN') rethrow;
+        }
         if (!ref.mounted) return;
         state = InitialSyncState(completedSteps: state.completedSteps + 1);
       }

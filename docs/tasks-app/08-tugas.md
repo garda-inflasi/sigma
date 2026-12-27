@@ -65,3 +65,10 @@ ponsel berdampingan dengan prototipe. Tahap 2 menjadi contoh fitur lain.
 - Alur utama dijalankan di simulator iOS terhadap `api-mobile` sungguhan: tiga harga (dua luring) dan satu tugas selesai sampai di server.
 - Tes itu menemukan satu cacat yang sudah diperbaiki: daftar tugas tidak dimuat ulang setelah sinkron.
 - **Belum:** menjalankan alur yang sama di ponsel, berdampingan dengan prototipe.
+
+### Perbaikan Beranda, 27 Des 2026
+
+- Ringkasan dan chip filter tetap tampil bila akun belum punya tugas. Sebelumnya Beranda hanya berisi satu kotak kosong.
+- "Target hari ini" tidak lagi menghitung tugas yang selesai di hari lain; "terdekat" tidak lagi menunjuk tenggat yang sudah lewat.
+- Akun tanpa izin data acuan (Manajer Program) tidak lagi tertahan di sinkron awal.
+- Dicoba di emulator Android terhadap staging dengan tiga akun uji: daring, luring, dan dibuka ulang saat luring.

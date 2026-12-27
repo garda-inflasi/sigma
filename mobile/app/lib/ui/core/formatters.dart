@@ -41,6 +41,14 @@ DateTime toWib(DateTime time) {
   return DateTime.utc(utc.year, utc.month, utc.day, utc.hour + 7, utc.minute, utc.second);
 }
 
+/// The server writes regions in capitals: "KOTA BANDA ACEH" is "Kota Banda Aceh". Other spellings stay.
+String formatRegion(String name) => name != name.toUpperCase()
+    ? name
+    : name.toLowerCase().replaceAllMapped(
+        RegExp(r'(^|[\s\-/(])(\S)'),
+        (match) => '${match[1]}${match[2]!.toUpperCase()}',
+      );
+
 /// "09.12"
 String formatTime(DateTime time) {
   final local = toWib(time);

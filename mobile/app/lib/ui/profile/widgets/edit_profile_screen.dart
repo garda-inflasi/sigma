@@ -153,7 +153,7 @@ class _EditProfileFormState extends ConsumerState<_EditProfileForm> {
               _Fact('Peran', value: Text(profile.role, style: styles.body.medium)),
               _Fact(
                 'Wilayah tugas',
-                value: Text(profile.regencyName ?? 'Semua wilayah', style: styles.body.medium),
+                value: Text(formatRegion(profile.regencyName ?? 'Semua wilayah'), style: styles.body.medium),
               ),
               if (profile.mayRecord)
                 _Fact(

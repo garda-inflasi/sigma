@@ -1,12 +1,13 @@
-//! Pure authentication policies: password limits, E.164 normalization, forced-flag allowlists.
+//! Pure authentication policies: password limits, forced-flag allowlists.
 
 use kernel::KernelError;
 
 /// bcrypt silently truncates input beyond 72 bytes.
 pub const MAX_BCRYPT_BYTES: usize = 72;
 pub const MIN_PASSWORD_LEN: usize = 8;
-pub const MAX_LOGIN_FAILURES: u32 = 5;
-pub const LOCKOUT_DURATION_SECS: i64 = 15 * 60;
+/// Wrong attempts before an account is locked, and for how long.
+pub const MAKS_GAGAL: i32 = 5;
+pub const KUNCI_DETIK: i64 = 15 * 60;
 
 /// Paths permitted when `wajib_ganti_password = true`.
 pub const PASSWORD_CHANGE_ALLOWLIST_PATHS: &[&str] = &[
@@ -53,27 +54,6 @@ pub fn validate_password_policy(password: &str) -> Result<(), KernelError> {
     Ok(())
 }
 
-/// Normalize Indonesian phone numbers to E.164 (`+62...`).
-pub fn normalize_phone_e164(raw: &str) -> Result<String, KernelError> {
-    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return Err(KernelError::Validation("nomor telepon kosong".into()));
-    }
-    let normalized = if let Some(rest) = digits.strip_prefix("62") {
-        format!("+62{rest}")
-    } else if let Some(rest) = digits.strip_prefix('0') {
-        format!("+62{rest}")
-    } else if raw.trim_start().starts_with('+') {
-        format!("+{digits}")
-    } else {
-        format!("+62{digits}")
-    };
-    if normalized.len() < 10 || normalized.len() > 16 {
-        return Err(KernelError::Validation("panjang nomor telepon tidak valid".into()));
-    }
-    Ok(normalized)
-}
-
 pub fn is_allowed_during_password_change(path: &str) -> bool {
     PASSWORD_CHANGE_ALLOWLIST_PATHS.contains(&path)
 }
@@ -82,11 +62,18 @@ pub fn is_allowed_during_password_change(path: &str) -> bool {
 /// roles, impersonation settings). Reading and `/v1/auth/impersonation/*` (stop, switch) stay open.
 pub fn is_forbidden_during_impersonation(method: &str, path: &str) -> bool {
     let changes = matches!(method, "POST" | "PUT" | "PATCH" | "DELETE");
-    let under = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let under = |prefix: &str| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
     under("/v1/admin/impersonation")
         || changes
-            && (matches!(path, "/v1/auth/me" | "/v1/auth/change-password" | "/v1/auth/logout-all")
-                || ["/v1/auth/mfa", "/v1/auth/sessions", "/v1/users", "/v1/roles"].iter().any(|p| under(p))
+            && (matches!(
+                path,
+                "/v1/auth/me" | "/v1/auth/change-password" | "/v1/auth/logout-all"
+            ) || ["/v1/auth/mfa", "/v1/auth/sessions", "/v1/users", "/v1/roles"]
+                .iter()
+                .any(|p| under(p))
                 || under("/admin/v1/users")
                 || under("/admin/v1/roles"))
 }
@@ -110,14 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn phone_normalizes_indonesian_formats_to_e164() {
-        assert_eq!(normalize_phone_e164("0812-3456-7890").unwrap(), "+6281234567890");
-        assert_eq!(normalize_phone_e164("6281234567890").unwrap(), "+6281234567890");
-        assert_eq!(normalize_phone_e164("+62 812 3456 7890").unwrap(), "+6281234567890");
-        assert!(normalize_phone_e164("123").is_err());
-    }
-
-    #[test]
     fn forced_flag_allowlists_block_general_endpoints() {
         assert!(is_allowed_during_password_change("/v1/auth/logout"));
         assert!(is_allowed_during_password_change("/v1/auth/change-password"));
@@ -138,7 +117,10 @@ mod tests {
             ("POST", "/v1/auth/impersonation/stop"),
             ("POST", "/v1/harga"),
         ] {
-            assert!(!is_forbidden_during_impersonation(method, path), "{method} {path}");
+            assert!(
+                !is_forbidden_during_impersonation(method, path),
+                "{method} {path}"
+            );
         }
         assert!(is_allowed_during_mfa_setup("/v1/auth/mfa/setup"));
         assert!(!is_allowed_during_mfa_setup("/v1/audit"));

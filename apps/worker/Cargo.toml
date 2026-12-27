@@ -13,12 +13,18 @@ backoffice = { path = "../../crates/contexts/backoffice" }
 chrono.workspace = true
 clap.workspace = true
 email-adapter = { path = "../../crates/adapters/email" }
+fcm = { path = "../../crates/adapters/fcm" }
 infra-clients = { path = "../../crates/infra-clients", features = ["ingestion"] }
 kernel = { path = "../../crates/kernel" }
+lapangan = { path = "../../crates/contexts/lapangan" }
+notifikasi = { path = "../../crates/contexts/notifikasi" }
+object-store-adapter = { path = "../../crates/adapters/object-store" }
+pg-app = { path = "../../crates/pg-app" }
 postgres-primary = { path = "../../crates/adapters/postgres-primary" }
 redis-adapter = { path = "../../crates/adapters/redis" }
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-util = "0.7"
@@ -27,7 +33,6 @@ tracing-subscriber.workspace = true
 webpush = { path = "../../crates/adapters/webpush" }
 
 [dev-dependencies]
-sqlx.workspace = true
 uuid.workspace = true
 
 [lints]

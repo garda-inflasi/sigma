@@ -109,6 +109,17 @@ pub struct VerifiedGoogleUser {
     pub name: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct IdClaims {
+    nonce: Option<String>,
+    hd: Option<String>,
+    sub: Option<String>,
+    email: Option<String>,
+    email_verified: bool,
+    name: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct SsoOidcAdapter {
     cfg: SsoConfig,
@@ -195,6 +206,63 @@ impl SsoOidcAdapter {
             .as_deref()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| KernelError::Unauthorized("ID token SSO tidak ditemukan".into()))?;
+        self.verifikasi_id_token(id_tok, expected_nonce).await?;
+
+        let uresp = self
+            .http
+            .get(&self.cfg.userinfo_endpoint)
+            .bearer_auth(&tok.access_token)
+            .send()
+            .await
+            .map_err(|e| KernelError::Internal(format!("gagal baca profil SSO: {e}")))?;
+        if !uresp.status().is_success() {
+            return Err(KernelError::Unauthorized("gagal verifikasi identitas SSO".into()));
+        }
+        #[derive(Deserialize)]
+        struct UserInfo {
+            sub: String,
+            email: String,
+            #[serde(default)]
+            email_verified: bool,
+            name: Option<String>,
+        }
+        let info: UserInfo = uresp
+            .json()
+            .await
+            .map_err(|e| KernelError::Internal(format!("profil SSO tidak valid: {e}")))?;
+        if !info.email_verified {
+            return Err(KernelError::Unauthorized("email Google belum terverifikasi".into()));
+        }
+        Ok(VerifiedGoogleUser {
+            subject: info.sub,
+            email: info.email.to_ascii_lowercase(),
+            email_verified: info.email_verified,
+            name: info.name,
+        })
+    }
+
+    /// Identity from an ID token that the Google sign-in of a mobile app obtained for this client id.
+    pub async fn user_from_id_token(&self, id_token: &str, nonce: &str) -> Result<VerifiedGoogleUser, KernelError> {
+        if !self.cfg.enabled {
+            return Err(KernelError::Conflict("SSO Google belum diaktifkan".into()));
+        }
+        let claims = self.verifikasi_id_token(id_token, nonce).await?;
+        let (Some(subject), Some(email)) = (claims.sub, claims.email) else {
+            return Err(KernelError::Unauthorized("ID token SSO tidak memuat identitas".into()));
+        };
+        if !claims.email_verified {
+            return Err(KernelError::Unauthorized("email Google belum terverifikasi".into()));
+        }
+        Ok(VerifiedGoogleUser {
+            subject,
+            email: email.to_ascii_lowercase(),
+            email_verified: true,
+            name: claims.name,
+        })
+    }
+
+    /// Check signature, issuer, audience, expiry, nonce and hosted domain of a Google ID token.
+    async fn verifikasi_id_token(&self, id_tok: &str, expected_nonce: &str) -> Result<IdClaims, KernelError> {
         let header = jsonwebtoken::decode_header(id_tok)
             .map_err(|_| KernelError::Unauthorized("header ID token SSO tidak valid".into()))?;
         if header.alg != jsonwebtoken::Algorithm::RS256 {
@@ -230,13 +298,6 @@ impl SsoOidcAdapter {
         }
         validation.validate_exp = true;
 
-        #[derive(Deserialize)]
-        struct IdClaims {
-            #[serde(default)]
-            nonce: Option<String>,
-            #[serde(default)]
-            hd: Option<String>,
-        }
         let verified = jsonwebtoken::decode::<IdClaims>(id_tok, &decoding_key, &validation)
             .map_err(|_| KernelError::Unauthorized("verifikasi tanda tangan/klaim ID token SSO gagal".into()))?;
         if verified.claims.nonce.as_deref() != Some(expected_nonce) {
@@ -253,37 +314,7 @@ impl SsoOidcAdapter {
             }
         }
 
-        let uresp = self
-            .http
-            .get(&self.cfg.userinfo_endpoint)
-            .bearer_auth(&tok.access_token)
-            .send()
-            .await
-            .map_err(|e| KernelError::Internal(format!("gagal baca profil SSO: {e}")))?;
-        if !uresp.status().is_success() {
-            return Err(KernelError::Unauthorized("gagal verifikasi identitas SSO".into()));
-        }
-        #[derive(Deserialize)]
-        struct UserInfo {
-            sub: String,
-            email: String,
-            #[serde(default)]
-            email_verified: bool,
-            name: Option<String>,
-        }
-        let info: UserInfo = uresp
-            .json()
-            .await
-            .map_err(|e| KernelError::Internal(format!("profil SSO tidak valid: {e}")))?;
-        if !info.email_verified {
-            return Err(KernelError::Unauthorized("email Google belum terverifikasi".into()));
-        }
-        Ok(VerifiedGoogleUser {
-            subject: info.sub,
-            email: info.email.to_ascii_lowercase(),
-            email_verified: info.email_verified,
-            name: info.name,
-        })
+        Ok(verified.claims)
     }
 }
 

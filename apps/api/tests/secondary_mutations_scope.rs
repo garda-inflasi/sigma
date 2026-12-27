@@ -1,14 +1,15 @@
 //! Integration tests for secondary mutations, fail-closed `CakupanPeran`,
-//! `PhotoStorage` real JPEG/PNG byte-for-byte roundtrip, and `ADMIN_SISTEM` direct master guard.
+//! Photo storage: real JPEG/PNG byte-for-byte roundtrip, and `ADMIN_SISTEM` direct master guard.
 
 use api::build_merged_router;
 use axum::body::Body;
 use chrono::Utc;
 use http::{Request, StatusCode};
 use http_admin::AdminAccessConfig;
-use http_api::lapangan::PhotoStorage;
 use kernel::Principal;
+use lapangan::application::ports::outbound::PenyimpananFoto;
 use lapangan::{ImageFormat, new_safe_photo_key, sniff_image_magic_bytes};
+use object_store_adapter::foto::FotoLokal;
 use postgres_primary::CakupanPeran;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -29,7 +30,7 @@ fn principal_with(role: &str, perms: &[&str]) -> Principal {
 #[tokio::test]
 async fn photo_storage_real_jpeg_and_png_byte_for_byte_roundtrip() {
     let tmp = std::env::temp_dir().join(format!("garda-photo-test-{}", Uuid::new_v4()));
-    let storage = PhotoStorage::Local(tmp.clone());
+    let storage = FotoLokal::new(tmp.clone());
 
     // Minimal valid JPEG & PNG magic-byte payloads.
     let jpeg_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0xFF, 0xD9];
@@ -40,17 +41,17 @@ async fn photo_storage_real_jpeg_and_png_byte_for_byte_roundtrip() {
 
     let jk = new_safe_photo_key(ImageFormat::Jpeg);
     let pk = new_safe_photo_key(ImageFormat::Png);
-    storage.put(&jk, &jpeg_bytes).await.unwrap();
-    storage.put(&pk, &png_bytes).await.unwrap();
+    storage.simpan(&jk, jpeg_bytes.as_slice().into()).await.unwrap();
+    storage.simpan(&pk, png_bytes.as_slice().into()).await.unwrap();
 
-    assert_eq!(storage.get(&jk).await.unwrap(), jpeg_bytes);
-    assert_eq!(storage.get(&pk).await.unwrap(), png_bytes);
+    assert_eq!(storage.ambil(&jk).await.unwrap(), Some(jpeg_bytes));
+    assert_eq!(storage.ambil(&pk).await.unwrap(), Some(png_bytes));
 
     // Path traversal MUST be rejected.
-    assert!(storage.get("../etc/passwd").await.is_err());
+    assert!(storage.ambil("../etc/passwd").await.is_err());
 
-    storage.delete(&jk).await;
-    storage.delete(&pk).await;
+    storage.hapus(&jk).await.unwrap();
+    storage.hapus(&pk).await.unwrap();
     let _ = tokio::fs::remove_dir_all(&tmp).await;
 }
 

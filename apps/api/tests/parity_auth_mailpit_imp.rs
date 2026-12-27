@@ -6,16 +6,24 @@
 //! - Dual-actor impersonation metadata in transactional `audit_log` across IAM & master mutations
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
 use email_adapter::{EmailAdapter, EmailConfig};
-use kernel::{Clock, ImpersonatedBy, ImpersonationClaim, Principal};
-use postgres_primary::sesi_ops::{Asal, HasilRefresh, SesiRefresh};
+use harga::application::ports::inbound::{HasilKirim, Kebijakan, KirimHargaCommand};
+use harga::domain::kiriman::KirimanMentah;
+use identity::application::ports::inbound::{AktivasiCommand, HasilMasuk, MasukCommand, PerbaruiSesiCommand, SetelahAktivasi};
+use identity::application::ports::outbound::{IdentitasQueries, IdentitasUow, PencatatPercobaan};
+use identity::application::{IdentitasError, IdentitasUseCases};
+use kernel::{Clock, ImpersonatedBy, ImpersonationClaim, Principal, SecretString};
+use pg_app::repos::identitas::PgIdentitas;
+use postgres_primary::sesi_ops::Asal;
 use postgres_primary::{
     AksiLot, DrafBrief,
-    AksiSumber, KartuBaru, Pelaku, PgAdminMasterOps, PgAuthOps, PgConfig, PgOps1721, connect_pool,
+    AksiSumber, KartuBaru, Pelaku, PgAdminMasterOps, PgAuthOps, PgConfig, connect_pool,
 };
+use security::jwt::JwtManager;
 use security::keyring::Keyring;
 use security::password::{hash_password, verify_password};
 use security::qr::{build_otpauth_uri, render_qr_svg};
@@ -28,6 +36,16 @@ use uuid::Uuid;
 async fn maybe_pg_pool() -> Option<PgPool> {
     let url = InfraConfig::from_env().postgres_url?;
     connect_pool(&PgConfig::new(url)).await.ok()
+}
+
+#[allow(deprecated)]
+fn identitas(pool: &PgPool) -> IdentitasUseCases {
+    let deps = http_api::G1LiveDeps {
+        auth_ops: Some(Arc::new(PgAuthOps::new(pool.clone()))),
+        jwt: Some(Arc::new(JwtManager::new("rahasia-uji-yang-cukup-panjang-32b"))),
+        ..http_api::G1LiveDeps::default()
+    };
+    http_wiring::use_cases::lengkapi(deps).identitas.expect("use cases")
 }
 
 async fn create_temp_user(pool: &PgPool, tag: &str, role: &str, pw_hash: &str) -> (Uuid, String) {
@@ -85,31 +103,41 @@ async fn auth_full_login_refresh_reuse_and_lockout_pg() {
         eprintln!("SKIP: TEST_DATABASE_URL not set");
         return;
     };
-    let ops = PgAuthOps::new(pool.clone());
+    let uc = identitas(&pool);
     let pw_hash = hash_password("Str0ng!Pass123").expect("hash");
     let (uid, email) = create_temp_user(&pool, "authflow", "OPS_MAHASISWA", &pw_hash).await;
     let email_hash = sha256_hex(email.to_ascii_lowercase().as_bytes());
+    let asal = Asal::new(Some("127.0.0.1"), Some("testkit/1.0"));
+    let masuk = |sandi: &str| {
+        uc.masuk.jalankan(MasukCommand {
+            email: email.clone(),
+            sandi: SecretString::new(sandi),
+            asal: asal.clone(),
+        })
+    };
+    let refresh =
+        |token: &SecretString| uc.perbarui_sesi.jalankan(PerbaruiSesiCommand { refresh: token.clone(), asal: asal.clone() });
 
     // 1. Login creates session family + refresh token.
-    let rt1_hash = sha256_hex(b"rt-1-secret-token");
-    let rt2_hash = sha256_hex(b"rt-2-secret-token");
-    let rt3_hash = sha256_hex(b"rt-3-secret-token");
-    let fam = ops
-        .create_session_with_audit(uid, "Test Auth", &email, "OPS_MAHASISWA", &rt1_hash, Some("127.0.0.1"), Some("testkit/1.0"), 24)
+    let Ok(HasilMasuk::Sesi(first)) = masuk("Str0ng!Pass123").await else { panic!("create session") };
+    let rt1 = first.refresh;
+    let rt1_hash = sha256_hex(rt1.expose().as_bytes());
+    let fam: Uuid = sqlx::query_scalar("SELECT family_id FROM refresh_tokens WHERE token_hash = $1")
+        .bind(&rt1_hash)
+        .fetch_one(&pool)
         .await
-        .expect("create session");
+        .expect("only the hash is stored");
 
     // 2. Normal refresh rotates rt1 -> rt2.
-    let asal = Asal::new(Some("127.0.0.1"), Some("testkit/1.0"));
-    let rot = ops.rotate_refresh_token(&rt1_hash, &rt2_hash, 24, &asal).await.expect("rotate ok");
-    assert_eq!(rot, HasilRefresh::Diputar(SesiRefresh { user_id: uid, family_id: fam, impersonasi: None }));
+    let rot = refresh(&rt1).await.expect("rotate ok");
+    assert!(rot.refresh.is_some_and(|rt2| rt2 != rt1));
 
     // 3. The same token again right away is a second tab: no new refresh token, the session lives on.
-    let again = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24, &asal).await.expect("grace window");
-    assert_eq!(again, HasilRefresh::Diulang(SesiRefresh { user_id: uid, family_id: fam, impersonasi: None }));
-    let sessions = ops.list_sessions(uid).await.unwrap();
+    let again = refresh(&rt1).await.expect("grace window");
+    assert_eq!(again.refresh, None);
+    let sessions = PgIdentitas::new(pool.clone()).sesi_aktif(uid).await.unwrap();
     assert_eq!(sessions.len(), 1, "a rotated token is not a second session");
-    assert_eq!((sessions[0].id, sessions[0].user_agent.as_deref()), (fam, Some("testkit/1.0")));
+    assert_eq!((sessions[0].id, sessions[0].perangkat.user_agent.as_deref()), (fam, Some("testkit/1.0")));
 
     // After the window it is a stolen token: the ENTIRE family is revoked.
     sqlx::query("UPDATE refresh_tokens SET rotated_at = NOW() - INTERVAL '1 minute' WHERE token_hash = $1")
@@ -117,8 +145,8 @@ async fn auth_full_login_refresh_reuse_and_lockout_pg() {
         .execute(&pool)
         .await
         .unwrap();
-    let reuse = ops.rotate_refresh_token(&rt1_hash, &rt3_hash, 24, &asal).await.expect("reuse is reported");
-    assert_eq!(reuse, HasilRefresh::DipakaiUlang { family_id: fam });
+    let reuse = refresh(&rt1).await;
+    assert_eq!(reuse, Err(IdentitasError::SesiBerakhir("sesi dicabut, silakan masuk ulang")));
     let active_after: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL",
     )
@@ -128,16 +156,19 @@ async fn auth_full_login_refresh_reuse_and_lockout_pg() {
     .unwrap();
     assert_eq!(active_after, 0, "entire session family must be revoked after reuse");
 
-    // 4. Lockout after 5 failed attempts.
+    // 4. Lockout after 5 failed attempts, also for the right password.
     for _ in 0..5 {
-        ops.record_failed_login(&email_hash).await.expect("record fail");
+        assert_eq!(masuk("Salah!Pass123").await, Err(IdentitasError::KredensialSalah));
     }
-    let locked_secs = ops.check_lockout_remaining_secs(&email_hash).await.expect("check lock");
-    assert!(locked_secs.unwrap_or(0) > 0, "account must be locked after 5 failed logins");
+    let locked = masuk("Str0ng!Pass123").await;
+    assert!(
+        matches!(locked, Err(IdentitasError::AkunTerkunci { sampai }) if sampai > Utc::now()),
+        "account must be locked after 5 failed logins"
+    );
 
     // Clear lockout.
-    ops.clear_lockout(&email_hash).await.expect("clear lock");
-    assert_eq!(ops.check_lockout_remaining_secs(&email_hash).await.unwrap(), None);
+    PgIdentitas::new(pool.clone()).berhasil(&email_hash).await.expect("clear lock");
+    assert!(masuk("Str0ng!Pass123").await.is_ok());
 
     cleanup_user(&pool, uid, &email_hash).await;
 }
@@ -148,8 +179,7 @@ async fn mfa_setup_verify_backup_codes_and_disable_pg() {
         eprintln!("SKIP: TEST_DATABASE_URL not set");
         return;
     };
-    let ops = PgAuthOps::new(pool.clone());
-    let p_ops = PgOps1721::new(pool.clone());
+    let ops = PgIdentitas::new(pool.clone());
     let pw = "Mfa!TestPass99";
     let pw_hash = hash_password(pw).expect("hash");
     let (uid, email) = create_temp_user(&pool, "mfaflow", "OPS_MAHASISWA", &pw_hash).await;
@@ -179,8 +209,14 @@ async fn mfa_setup_verify_backup_codes_and_disable_pg() {
     let now_step = (now_unix / 30) as u64;
     let code = hotp_code(secret_bytes, now_step);
     let matched_step = verify_totp(secret_bytes, &code, now_unix, 0).expect("valid totp");
-    assert!(ops.record_mfa_step(uid, matched_step).await.unwrap(), "first step use succeeds");
-    assert!(!ops.record_mfa_step(uid, matched_step).await.unwrap(), "replayed step must be rejected");
+    let step = async || {
+        let mut tx = IdentitasUow::mulai(&ops).await.unwrap();
+        let moved = tx.majukan_totp(uid, matched_step).await.unwrap();
+        tx.commit().await.unwrap();
+        moved
+    };
+    assert!(step().await, "first step use succeeds");
+    assert!(!step().await, "replayed step must be rejected");
 
     // 3. Backup code generation & single-use consumption (`FOR UPDATE SKIP LOCKED`).
     let raw_backup = "ABCD-EFGH-1234";
@@ -191,21 +227,27 @@ async fn mfa_setup_verify_backup_codes_and_disable_pg() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(ops.consume_backup_code(uid, &backup_hash).await.unwrap(), "first backup code use ok");
-    assert!(!ops.consume_backup_code(uid, &backup_hash).await.unwrap(), "reused backup code rejected");
+    let consume = async || {
+        let mut tx = IdentitasUow::mulai(&ops).await.unwrap();
+        let used = tx.pakai_kode_cadangan(uid, std::slice::from_ref(&backup_hash)).await.unwrap();
+        tx.commit().await.unwrap();
+        used
+    };
+    assert!(consume().await, "first backup code use ok");
+    assert!(!consume().await, "reused backup code rejected");
 
     // 4. Disable MFA only succeeds after verifying password hash.
-    let (db_pw_hash, mfa_aktif, _mfa_wajib, _secret) = p_ops.get_password_and_mfa_flags(uid).await.unwrap().unwrap();
-    assert!(mfa_aktif);
-    assert!(!verify_password("WrongPassword!", &db_pw_hash));
-    assert!(verify_password(pw, &db_pw_hash));
+    let akun = ops.akun(uid).await.unwrap().unwrap();
+    let db_pw_hash = akun.sandi.unwrap();
+    assert!(akun.mfa_aktif);
+    assert!(!verify_password("WrongPassword!", db_pw_hash.expose()));
+    assert!(verify_password(pw, db_pw_hash.expose()));
     sqlx::query("UPDATE pengguna SET mfa_aktif = false, mfa_secret = NULL WHERE id = $1")
         .bind(uid)
         .execute(&pool)
         .await
         .unwrap();
-    let (_hash, active_now, _, _) = p_ops.get_password_and_mfa_flags(uid).await.unwrap().unwrap();
-    assert!(!active_now);
+    assert!(!ops.akun(uid).await.unwrap().unwrap().mfa_aktif);
 
     cleanup_user(&pool, uid, &email_hash).await;
 }
@@ -223,7 +265,7 @@ async fn invite_and_activate_via_real_mailpit_smtp() {
     };
     let smtp_port: u16 = smtp_port_s.parse().expect("port");
     let iam = PgAdminMasterOps::new(pool.clone());
-    let auth = PgAuthOps::new(pool.clone());
+    let auth = identitas(&pool);
 
     let admin_id: Uuid = sqlx::query_scalar("SELECT id FROM pengguna WHERE peran = 'ADMIN_SISTEM' LIMIT 1")
         .fetch_one(&pool)
@@ -298,13 +340,25 @@ async fn invite_and_activate_via_real_mailpit_smtp() {
     assert!(text_body.contains(&raw_token), "SMTP email body must contain invitation token");
 
     // Activate account using token & verify password works + token cannot be reused.
-    let new_pw_hash = hash_password("Activ@tedPass99").expect("hash");
-    let activated_uid = auth
-        .activate_invitation_tx(&tok_hash, &new_pw_hash, Some("127.0.0.1"))
-        .await
-        .expect("activate");
-    assert_eq!(activated_uid, uid);
-    assert!(auth.activate_invitation_tx(&tok_hash, &new_pw_hash, None).await.is_err());
+    let activate = || {
+        auth.aktivasi.jalankan(
+            AktivasiCommand {
+                kode_undangan: SecretString::new(&raw_token),
+                sandi: SecretString::new("Activ@tedPass99"),
+                asal: Asal::new(Some("127.0.0.1"), None),
+            },
+            SetelahAktivasi::Berhenti,
+        )
+    };
+    activate().await.expect("activate");
+    let (activated, hash): (bool, String) =
+        sqlx::query_as("SELECT status = 'AKTIF', password_hash FROM pengguna WHERE id = $1")
+            .bind(uid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(activated && verify_password("Activ@tedPass99", &hash));
+    assert!(activate().await.is_err());
 
     let email_hash = sha256_hex(invite_email.to_ascii_lowercase().as_bytes());
     cleanup_user(&pool, uid, &email_hash).await;
@@ -318,7 +372,6 @@ async fn revocation_redis_and_pg_fallback_plus_dual_actor_audit() {
     };
     let iam = PgAdminMasterOps::new(pool.clone());
     let sec = postgres_primary::PgSecondaryOps::new(pool.clone());
-    let auth = PgAuthOps::new(pool.clone());
 
     let pw_hash = hash_password("Dual!ActorPass99").expect("hash");
     let (target_id, target_email) = create_temp_user(&pool, "imptarget", "OPS_MAHASISWA", &pw_hash).await;
@@ -330,12 +383,10 @@ async fn revocation_redis_and_pg_fallback_plus_dual_actor_audit() {
 
     // 1. Verify Redis revocation fallback to PG when Redis is unavailable (port 1).
     let rt_hash = sha256_hex(b"rt-rev-check-secret");
-    let fam = auth
-        .create_session_with_audit(target_id, "Target", &target_email, "OPS_MAHASISWA", &rt_hash, None, None, 24)
-        .await
-        .unwrap();
-    let revoked = auth.revoke_session_audited(target_id, fam, "LOGOUT", &Asal::default()).await.unwrap();
-    assert!(revoked);
+    let fam = testkit::buat_sesi(&pool, target_id, &rt_hash, None).await.unwrap();
+    let mut tx = IdentitasUow::mulai(&PgIdentitas::new(pool.clone())).await.unwrap();
+    assert!(tx.cabut_sesi(target_id, fam).await.unwrap().is_some());
+    tx.commit().await.unwrap();
     let active_rows: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL",
     )
@@ -500,27 +551,31 @@ async fn impersonation_dual_actor_audit_non_auth_modules() {
     .await
     .unwrap();
     if let Some((kom_kode, pasar_id)) = kom_pasar {
-        let hasil = ops05
-            .create_harga_tx(
-                target_id,
-                "OPS_KOORDINATOR",
-                &postgres_primary::CreateHargaInput {
+        let hasil = http_wiring::use_cases::harga(pool.clone())
+            .kirim
+            .jalankan(KirimHargaCommand {
+                petugas_id: target_id,
+                pelaku: imp_principal.clone(),
+                kunci: Some(format!("imp-test-{}", Uuid::new_v4())),
+                tugas_id: None,
+                kiriman: KirimanMentah {
                     komoditas_kode: kom_kode,
                     pasar_id,
                     tipe: "KONSUMEN".into(),
                     harga: 12000,
                     catatan: Some("uji dual actor imp".into()),
-                    idempotency_key: Some(format!("imp-test-{}", Uuid::new_v4())),
-                    pertahankan: true,
-                    ..postgres_primary::CreateHargaInput::default()
+                    ..KirimanMentah::default()
                 },
-                Some(&imp_principal),
-            )
+                perangkat_id: None,
+                versi_app: None,
+                kebijakan: Kebijakan::Web { pertahankan: true },
+            })
             .await
             .expect("harga dual-actor audit");
-        let postgres_primary::HasilKirimHarga::Tersimpan { id, .. } = hasil else {
+        let HasilKirim::Tersimpan(entri) = hasil else {
             panic!("a new key must create the entry");
         };
+        let id = entri.id.nilai();
         created_harga_id = Some(id);
     }
 

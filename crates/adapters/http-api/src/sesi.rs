@@ -7,21 +7,21 @@ use chrono::{DateTime, Days, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use geoip::device_label;
 use http::{HeaderMap, header};
 use http_core::{ApiError, ClientIp, LimitedJson, ProblemCode};
-use kernel::{Principal, TokenClaims, decode_cursor, encode_cursor};
-use postgres_primary::impersonasi_ops::Pemanggil;
-use postgres_primary::sesi_ops::{Asal, HasilRefresh, SaringAktivitas, SesiRefresh, StatusRiwayat};
+use identity::application::IdentitasError;
+use identity::application::ports::inbound::{BuktiKeluar, PerbaruiSesiCommand, SesiPemanggil, SesiSaya};
+use identity::domain::aktivitas::PerangkatSesi;
+use kernel::{Principal, SecretString, TokenClaims, decode_cursor, encode_cursor};
+use postgres_primary::sesi_ops::{Asal, SaringAktivitas, StatusRiwayat};
 use postgres_primary::{PgAuthOps, PgDomainRepo};
-use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER};
-use security::sha256_hex;
+use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_ISSUER};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::auth::new_opaque_token;
-use crate::impersonation::{impersonation_claims, pemanggil};
+use crate::auth::{galat, identitas};
+use crate::impersonation::pemanggil;
 use crate::live::G1LiveDeps;
 
-pub(crate) const REFRESH_TTL_HOURS: i64 = 24;
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
 const WIB_OFFSET_SECS: i32 = 7 * 3600;
@@ -42,6 +42,7 @@ pub(crate) fn sid(p: &Principal) -> Option<Uuid> {
 }
 
 /// Access-token claims of the account described by `me` (`PgDomainRepo::get_me`), bound to session `sid`.
+/// The audience is filled in by `JwtManager::sign_access`.
 pub(crate) async fn claims_for(domain: &PgDomainRepo, uid: Uuid, me: &Value, sid: Uuid) -> TokenClaims {
     let role = me["role"].as_str().unwrap_or_default().to_string();
     let permissions = domain.effective_permissions(uid, &role).await.unwrap_or_default();
@@ -61,31 +62,11 @@ pub(crate) async fn claims_for(domain: &PgDomainRepo, uid: Uuid, me: &Value, sid
         role,
         imp: None,
         iss: DEFAULT_ISSUER.into(),
-        aud: vec![DEFAULT_API_AUDIENCE.into()],
+        aud: Vec::new(),
         exp: now + DEFAULT_ACCESS_TTL_SECS,
         iat: Some(now),
         jti: Some(Uuid::new_v4().to_string()),
     }
-}
-
-/// After a credential change: other devices are signed out, this session continues with new tokens.
-/// `None` means the change itself succeeded but the caller has to sign in again.
-pub(crate) async fn renew_current_session(live: &G1LiveDeps, p: &Principal, asal: &Asal) -> Option<(String, String)> {
-    let (domain, auth, jwt) = (live.domain.as_ref()?, live.auth_ops.as_ref()?, live.jwt.as_ref()?);
-    let uid = Uuid::parse_str(&p.user_id).ok()?;
-    let refresh = new_opaque_token();
-    let (family, revoked) = auth
-        .replace_current_session(uid, sid(p), &sha256_hex(refresh.as_bytes()), REFRESH_TTL_HOURS, asal)
-        .await
-        .inspect_err(|e| tracing::error!(error = %e, "gagal mengganti sesi setelah perubahan kredensial"))
-        .ok()?;
-    mark_revoked(live, &revoked).await;
-    let me = domain.get_me(&p.user_id).await.ok().flatten()?;
-    let access = jwt
-        .sign(&claims_for(domain, uid, &me, family).await)
-        .inspect_err(|e| tracing::error!(error = %e, "gagal menandatangani token baru"))
-        .ok()?;
-    Some((access, refresh))
 }
 
 pub(crate) async fn mark_revoked(live: &G1LiveDeps, families: &[Uuid]) {
@@ -96,8 +77,13 @@ pub(crate) async fn mark_revoked(live: &G1LiveDeps, families: &[Uuid]) {
     }
 }
 
+pub(crate) fn sesi_pemanggil(principal: &Caller) -> Result<SesiPemanggil, Box<Response>> {
+    let p = principal.as_ref().and_then(|Extension(p)| pemanggil(p));
+    p.map(|p| SesiPemanggil { pengguna_id: p.user_id, sesi_id: p.sid, impersonasi_id: p.impersonasi })
+        .ok_or_else(|| Box::new(ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response()))
+}
+
 struct Akun {
-    live: G1LiveDeps,
     auth: std::sync::Arc<PgAuthOps>,
     uid: Uuid,
     sid: Option<Uuid>,
@@ -117,7 +103,7 @@ fn akun(deps: Deps, principal: Caller) -> Result<Akun, Box<Response>> {
     let Some(auth) = live.auth_ops.clone() else {
         return Err(fail(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire"));
     };
-    Ok(Akun { auth, uid, sid: sid(&p), live })
+    Ok(Akun { auth, uid, sid: sid(&p) })
 }
 
 fn bad_request(text: &str) -> Response {
@@ -128,7 +114,7 @@ fn ok(data: Value) -> Response {
     Json(json!({ "code": "OK", "data": data })).into_response()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub(crate) struct RefreshReq {
     refresh_token: String,
 }
@@ -139,119 +125,66 @@ pub(crate) async fn refresh(
     headers: HeaderMap,
     LimitedJson(body): LimitedJson<RefreshReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let (Some(domain), Some(auth), Some(jwt)) = (&live.domain, &live.auth_ops, &live.jwt) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let new_raw = new_opaque_token();
-    let old_hash = sha256_hex(body.refresh_token.as_bytes());
-    let new_hash = sha256_hex(new_raw.as_bytes());
-    let outcome = auth.rotate_refresh_token(&old_hash, &new_hash, REFRESH_TTL_HOURS, &asal(&ip, &headers)).await;
-    let (sesi, refresh_token) = match outcome {
-        Ok(HasilRefresh::Diputar(sesi)) => (sesi, Some(new_raw)),
-        // The other tab already received the only replacement; this one keeps the shared cookie.
-        Ok(HasilRefresh::Diulang(sesi)) => (sesi, None),
-        Ok(HasilRefresh::DipakaiUlang { family_id }) => {
-            tracing::warn!(%family_id, "refresh token lama dipakai ulang; sesi dicabut");
-            mark_revoked(&live, &[family_id]).await;
-            return ApiError::new(ProblemCode::Unauthorized, "sesi dicabut, silakan masuk ulang").into_response();
-        }
-        Err(kernel::KernelError::Unauthorized(text)) => {
-            return ApiError::new(ProblemCode::Unauthorized, text).into_response();
-        }
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-    let SesiRefresh { user_id, family_id, impersonasi } = sesi;
-    let running = if impersonasi.is_some() {
-        match auth.check_impersonation(Pemanggil { user_id, sid: Some(family_id), impersonasi }).await {
-            Ok(Some(rec)) => Some(rec),
-            Ok(None) => {
-                mark_revoked(&live, &[family_id]).await;
-                return ApiError::new(ProblemCode::Unauthorized, "sesi impersonasi telah berakhir").into_response();
-            }
-            Err(e) => return http_core::internal_error("auth", e),
-        }
-    } else {
-        None
-    };
-    let me = match domain.get_me(&user_id.to_string()).await {
-        Ok(Some(me)) if me["status"] == "AKTIF" => me,
-        Ok(_) => return ApiError::new(ProblemCode::Unauthorized, "pengguna tidak aktif").into_response(),
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-    let claims = match &running {
-        Some(rec) => impersonation_claims(domain, &me, rec).await,
-        None => claims_for(domain, user_id, &me, family_id).await,
-    };
-    match jwt.sign(&claims) {
-        Ok(access_token) => {
+    let cmd = PerbaruiSesiCommand { refresh: SecretString::new(body.refresh_token), asal };
+    match uc.perbarui_sesi.jalankan(cmd).await {
+        Ok(s) => {
             let mut data = json!({
-                "access_token": access_token,
+                "access_token": s.akses.expose(),
                 "token_type": "Bearer",
-                "expires_in": claims.exp - Utc::now().timestamp(),
+                "expires_in": s.berlaku_detik,
             });
-            if let Some(token) = refresh_token {
-                data["refresh_token"] = token.into();
+            // Without one, another tab already received the only replacement; this one keeps the shared cookie.
+            if let Some(token) = s.refresh {
+                data["refresh_token"] = token.expose().into();
             }
             ok(data)
         }
-        Err(e) => http_core::internal_error("auth", e),
+        Err(e) => galat(e),
     }
 }
 
 pub(crate) async fn logout(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
-    let running = principal.as_ref().and_then(|Extension(p)| pemanggil(p)?.impersonasi);
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let sesi = match sesi_pemanggil(&principal) {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    match uc.keluar.jalankan(BuktiKeluar::Pemanggil(sesi), asal).await {
+        Ok(()) => Json(json!({ "code": "OK", "message": "Logout berhasil" })).into_response(),
+        Err(e) => galat(e),
+    }
+}
+
+pub(crate) async fn logout_all(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
     let a = match akun(deps, principal) {
         Ok(a) => a,
         Err(r) => return *r,
     };
-    let asal = asal(&ip, &headers);
-    if let Some(id) = running {
-        match a.auth.end_impersonation(id, "LOGOUT", None, &asal).await {
-            Ok(ended) => mark_revoked(&a.live, ended.as_slice()).await,
-            Err(e) => return http_core::internal_error("auth", e),
-        }
-        if let Some(redis) = &a.live.redis {
-            redis.set_impersonation_status(&id.to_string(), false, 300).await;
-        }
-    } else if let Some(id) = a.sid {
-        if let Err(e) = a.auth.revoke_session_audited(a.uid, id, "LOGOUT", &asal).await {
-            return http_core::internal_error("auth", e);
-        }
-        mark_revoked(&a.live, &[id]).await;
-    }
-    Json(json!({ "code": "OK", "message": "Logout berhasil" })).into_response()
-}
-
-pub(crate) async fn logout_all(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
-    match akun(deps, principal) {
-        Ok(a) => revoke_many(&a, None, "LOGOUT_ALL", &asal(&ip, &headers)).await,
-        Err(r) => *r,
+    match uc.keluar_semua.jalankan(a.uid, asal).await {
+        Ok(jumlah) => ok(json!({ "dicabut": jumlah })),
+        Err(e) => galat(e),
     }
 }
 
 pub(crate) async fn revoke_others(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
-    let a = match akun(deps, principal) {
-        Ok(a) => a,
-        Err(r) => return *r,
+    let cabut = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let jumlah = uc.cabut_sesi_lain.jalankan(pemanggil, asal).await.map_err(|e| Box::new(galat(e)))?;
+        Ok(ok(json!({ "dicabut": jumlah })))
     };
-    if a.sid.is_none() {
-        let text = "sesi ini dibuat sebelum pembaruan sistem, masuk ulang lalu coba lagi";
-        return ApiError::new(ProblemCode::Conflict, text).into_response();
-    }
-    revoke_many(&a, a.sid, "REVOKE_OTHER_SESSIONS", &asal(&ip, &headers)).await
-}
-
-async fn revoke_many(a: &Akun, keep: Option<Uuid>, aksi: &str, asal: &Asal) -> Response {
-    match a.auth.revoke_sessions_audited(a.uid, keep, (a.uid, aksi), asal).await {
-        Ok(ended) => {
-            mark_revoked(&a.live, &ended).await;
-            ok(json!({ "dicabut": ended.len() }))
-        }
-        Err(e) => http_core::internal_error("auth", e),
-    }
+    cabut.await.unwrap_or_else(|r: Box<Response>| *r)
 }
 
 pub(crate) async fn revoke_one(
@@ -261,58 +194,58 @@ pub(crate) async fn revoke_one(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let a = match akun(deps, principal) {
-        Ok(a) => a,
-        Err(r) => return *r,
+    let cabut = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let hasil = match Uuid::parse_str(&id) {
+            Ok(sesi) => uc.cabut_sesi.jalankan(pemanggil, sesi, asal).await.map(|()| sesi),
+            Err(_) => Err(IdentitasError::SesiTidakAda),
+        };
+        Ok(ok(json!({ "id": hasil.map_err(|e| Box::new(galat(e)))? })))
     };
-    let not_found = || ApiError::new(ProblemCode::NotFound, "Sesi tidak ditemukan").into_response();
-    let Ok(family) = Uuid::parse_str(&id) else {
-        return not_found();
-    };
-    if a.sid == Some(family) {
-        return bad_request("sesi yang sedang dipakai tidak dapat dicabut dari daftar, gunakan keluar");
-    }
-    match a.auth.revoke_session_audited(a.uid, family, "REVOKE_SESSION", &asal(&ip, &headers)).await {
-        Ok(true) => {
-            mark_revoked(&a.live, &[family]).await;
-            ok(json!({ "id": family }))
-        }
-        Ok(false) => not_found(),
-        Err(e) => http_core::internal_error("auth", e),
-    }
+    cabut.await.unwrap_or_else(|r: Box<Response>| *r)
 }
 
 /// Drops empty optional fields: the web treats a missing field as "unknown".
-fn compact(mut value: Value) -> Value {
+pub(crate) fn compact(mut value: Value) -> Value {
     if let Some(obj) = value.as_object_mut() {
         obj.retain(|_, v| !v.is_null());
     }
     value
 }
 
-pub(crate) async fn list(deps: Deps, principal: Caller) -> Response {
-    let a = match akun(deps, principal) {
-        Ok(a) => a,
-        Err(r) => return *r,
-    };
-    match a.auth.list_sessions(a.uid).await {
-        Ok(rows) => ok(rows
+/// Name of a device for its owner: as the phone calls itself, else from the user agent.
+pub fn nama_perangkat(p: &PerangkatSesi) -> String {
+    match (&p.nama, p.platform.as_deref()) {
+        (Some(nama), _) => nama.clone(),
+        (None, Some("android")) => "Perangkat Android".into(),
+        (None, Some("ios")) => "Perangkat iOS".into(),
+        _ => device_label(p.user_agent.as_deref().unwrap_or_default()),
+    }
+}
+
+pub(crate) async fn list(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
+    let baca = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, _) = identitas(&deps, &ip, &headers)?;
+        let semua = uc.daftar_sesi.jalankan(pemanggil).await.map_err(|e| Box::new(galat(e)))?;
+        Ok(ok(semua
             .into_iter()
-            .map(|s| {
+            .map(|SesiSaya { sesi: s, is_saat_ini }| {
                 compact(json!({
                     "id": s.id,
-                    "perangkat": device_label(s.user_agent.as_deref().unwrap_or_default()),
-                    "user_agent": s.user_agent,
+                    "perangkat": nama_perangkat(&s.perangkat),
+                    "user_agent": s.perangkat.user_agent,
                     "ip": s.ip,
                     "dibuat_pada": s.mulai,
                     "terakhir_dipakai_pada": s.terakhir_dipakai,
                     "kedaluwarsa_pada": s.kedaluwarsa,
-                    "saat_ini": a.sid == Some(s.id),
+                    "saat_ini": is_saat_ini,
                 }))
             })
-            .collect()),
-        Err(e) => http_core::internal_error("auth", e),
-    }
+            .collect()))
+    };
+    baca.await.unwrap_or_else(|r: Box<Response>| *r)
 }
 
 fn page_size(limit: Option<i64>) -> i64 {

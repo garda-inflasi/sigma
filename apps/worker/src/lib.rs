@@ -3,6 +3,8 @@
 
 pub mod jobs;
 pub mod notifikasi;
+pub mod foto;
+pub mod push;
 pub mod state;
 
 use std::collections::BTreeMap;
@@ -27,7 +29,7 @@ pub struct JobSpec {
     pub description: &'static str,
 }
 
-/// All 13 background jobs (transactional outbox relay + 12 periodic jobs)
+/// All background jobs: the transactional outbox relay and the periodic jobs,
 /// mirrored from `docs/tasks-rust/21-worker-cli-migrasi.md`.
 pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "outbox_relay", default_interval: "5s", default_interval_secs: 5, description: "Transactional outbox relay (EwsAlertTriggered -> intervensi/siklus)" },
@@ -43,6 +45,8 @@ pub const JOB_REGISTRY: &[JobSpec] = &[
     JobSpec { name: "ml", default_interval: "10m", default_interval_secs: 600, description: "Sinkronisasi status job ML & freshness" },
     JobSpec { name: "prediksi", default_interval: "15m", default_interval_secs: 900, description: "Pantau freshness model & prediksi harga" },
     JobSpec { name: "inflasi_prediksi", default_interval: "1h", default_interval_secs: 3600, description: "Prediksi inflasi kota inflasi untuk bulan yang belum dirilis BPS" },
+    JobSpec { name: "push_perangkat", default_interval: "10s", default_interval_secs: 10, description: "Antrekan pengingat tugas dan kode etik, lalu kirim push ke HP petugas" },
+    JobSpec { name: "foto_retensi", default_interval: "24h", default_interval_secs: 86400, description: "Hapus foto bukti yang lebih lama dari FOTO_RETENSI_HARI (bawaan: tidak ada)" },
 ];
 
 /// Derive deterministic signed 64-bit advisory-lock key per job name using the canonical
@@ -104,6 +108,8 @@ pub struct WorkerState {
     pub pg_connected: bool,
     pub redis_connected: bool,
     jobs: Arc<RwLock<BTreeMap<String, JobHealth>>>,
+    /// Notifications to phones by outcome, since the worker started.
+    push: Arc<RwLock<BTreeMap<String, u64>>>,
 }
 
 impl Default for WorkerState {
@@ -137,10 +143,18 @@ impl WorkerState {
             pg_connected,
             redis_connected,
             jobs: Arc::new(RwLock::new(map)),
+            push: Arc::default(),
         }
     }
 
     pub fn record(&self, job: &str, status: &str, dur_ms: u64, detail: Option<Value>, err: Option<String>) {
+        if job == "push_perangkat"
+            && let (Some(Value::Object(hasil)), Ok(mut push)) = (&detail, self.push.write())
+        {
+            for (nama, n) in hasil {
+                *push.entry(nama.clone()).or_default() += n.as_u64().unwrap_or_default();
+            }
+        }
         if let Ok(mut guard) = self.jobs.write()
             && let Some(entry) = guard.get_mut(job)
         {
@@ -235,6 +249,8 @@ pub async fn execute_job_once(
             Ok(hasil.map(|h| h.ringkasan()))
         }
         "ews_notifikasi" => notifikasi::kirim_antrean(&ops.ops_05_10()).await.map(Some),
+        "foto_retensi" => foto::putaran(ops.pool()).await.map(Some),
+        "push_perangkat" => push::putaran(ops.pool()).await.map(Some),
         "ingestion" => {
             let sched_on = std::env::var("INGEST_SCHEDULER")
                 .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1"))
@@ -350,6 +366,10 @@ pub fn ops_router_with_state(state: WorkerState) -> Router {
                 for (name, h) in s.snapshot() {
                     out.push_str(&format!("worker_job_runs_total{{job=\"{name}\",status=\"{}\"}} {}\n", h.last_status, h.run_count));
                 }
+                out.push_str("# HELP push_notifications_total Notifications to phones by outcome\n# TYPE push_notifications_total counter\n");
+                for (hasil, n) in s.push.read().map(|p| p.clone()).unwrap_or_default() {
+                    out.push_str(&format!("push_notifications_total{{hasil=\"{hasil}\"}} {n}\n"));
+                }
                 out
             }),
         )
@@ -363,13 +383,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn job_registry_has_13_unique_jobs_and_collision_free_advisory_keys() {
-        assert_eq!(JOB_REGISTRY.len(), 13);
+    fn job_registry_has_15_unique_jobs_and_collision_free_advisory_keys() {
+        assert_eq!(JOB_REGISTRY.len(), 15);
         let keys: HashSet<i64> = JOB_REGISTRY.iter().map(|j| advisory_lock_key(j.name)).collect();
         assert_eq!(keys.len(), JOB_REGISTRY.len());
         for expected in [
             "outbox_relay",
             "ews_notifikasi",
+            "push_perangkat",
+            "foto_retensi",
             "dashboard_refresh",
             "kpi_hitung",
             "siklus_evaluasi",

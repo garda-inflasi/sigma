@@ -7,21 +7,24 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use http::{HeaderMap, Method};
 use http_core::{ApiError, ClientIp, LimitedJson, ProblemCode, RoutePolicy, RouteTable};
-use identity::validate_password_policy;
-use kernel::{Principal, validate_name};
-use rand::{Rng, RngCore};
-use security::jwt::DEFAULT_ACCESS_TTL_SECS;
-use security::password::{hash_password, verify_password};
-use security::qr::{build_otpauth_uri, encode_base32_nopad, render_qr_data_url, render_qr_svg};
-use security::totp::{decode_stored_secret, encode_secret_b64, verify_totp};
+use identity::application::IdentitasError;
+use identity::application::ports::inbound::{
+    AktifkanMfaCommand, GantiSandiCommand, KonfirmasiSandiCommand, SesiTerbit, UbahProfilCommand,
+};
+use identity::domain::profil::Profil;
+use kernel::{Principal, SecretString};
+use security::qr::{render_qr_data_url, render_qr_svg};
 use serde::Deserialize;
-use serde_json::json;
-use uuid::Uuid;
+use serde_json::{Value, json};
 
-use crate::auth::backup_code_hash;
+use crate::auth::{galat, identitas};
 use crate::impersonation::pemanggil;
 use crate::live::G1LiveDeps;
-use crate::sesi;
+use crate::sesi::{self, compact, sesi_pemanggil};
+
+type Deps = Option<Extension<G1LiveDeps>>;
+type Caller = Option<Extension<Principal>>;
+type Ip = Option<Extension<ClientIp>>;
 
 pub const PROFILE_ROUTE_SPECS: &[(Method, &str, &str)] = &[
     (Method::GET, "/v1/auth/me", "Profil & izin efektif akun pemanggil"),
@@ -41,51 +44,56 @@ pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
     Ok(())
 }
 
-const BACKUP_CODES: usize = 10;
-/// Without characters that are easily confused (0/O, 1/I/L).
-const BACKUP_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
-/// New backup codes (`XXXXX-XXXXX`) and the hashes to store.
-fn generate_backup_codes(uid: Uuid) -> (Vec<String>, Vec<String>) {
-    let mut rng = rand::rng();
-    let mut group = || -> String {
-        (0..5).map(|_| BACKUP_ALPHABET[rng.random_range(0..BACKUP_ALPHABET.len())] as char).collect()
-    };
-    let codes: Vec<String> = (0..BACKUP_CODES).map(|_| format!("{}-{}", group(), group())).collect();
-    let hashes = codes.iter().map(|c| backup_code_hash(&uid.to_string(), c)).collect();
-    (codes, hashes)
+fn profil_json(p: &Profil) -> Value {
+    let a = &p.akun;
+    compact(json!({
+        "id": a.id, "nama": a.nama, "email": a.email, "peran": a.peran, "role": a.peran, "lapis": p.lapis,
+        "lembaga": a.lembaga.as_deref().unwrap_or_default(), "kabupaten_kode": a.kabupaten_kode, "telepon": p.telepon,
+        "status": p.status, "terakhir_masuk": p.terakhir_masuk, "dibuat_pada": p.dibuat,
+        "wajib_ganti_password": a.wajib_ganti_password, "mfa_aktif": a.mfa_aktif, "mfa_wajib": a.mfa_wajib,
+        "mfa_setup_diwajibkan": a.wajib_setup_mfa(), "kode_cadangan_tersisa": p.kode_cadangan_tersisa,
+    }))
 }
 
-async fn get_me(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Some((repo, auth)) = deps.and_then(|Extension(d)| Some((d.domain?, d.auth_ops))) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter postgres-primary untuk profil belum di-wire").into_response();
-    };
-    let running = match (auth, pemanggil(&p).filter(|c| c.impersonasi.is_some())) {
-        (Some(auth), Some(caller)) => match auth.impersonation_of(caller).await {
-            Ok(rec) => rec,
-            Err(e) => return http_core::internal_error("profile", e),
-        },
-        _ => None,
-    };
-    match repo.get_me(&p.user_id).await {
-        Ok(Some(mut data)) => {
-            if let Some(rec) = running {
+fn jawab(hasil: Result<Response, Box<Response>>) -> Response {
+    hasil.unwrap_or_else(|r| *r)
+}
+
+fn tolak(e: IdentitasError) -> Box<Response> {
+    Box::new(galat(e))
+}
+
+fn token_json(s: &SesiTerbit) -> Value {
+    json!({
+        "access_token": s.akses.expose(),
+        "refresh_token": s.refresh.expose(),
+        "token_type": "Bearer",
+        "expires_in": s.berlaku_detik,
+    })
+}
+
+fn polos(rahasia: &[SecretString]) -> Vec<&str> {
+    rahasia.iter().map(SecretString::expose).collect()
+}
+
+async fn get_me(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
+    let baca = async {
+        let caller = sesi_pemanggil(&principal)?;
+        let (uc, _) = identitas(&deps, &ip, &headers)?;
+        let hasil = uc.profil_saya.jalankan(caller.pengguna_id).await.map_err(tolak)?;
+        let mut data = profil_json(&hasil.profil);
+        let p = principal.as_ref().map(|Extension(p)| p);
+        let auth = deps.as_ref().and_then(|Extension(d)| d.auth_ops.as_ref());
+        if let (Some(auth), Some(c)) = (auth, p.and_then(pemanggil).filter(|c| c.impersonasi.is_some())) {
+            let berjalan = auth.impersonation_of(c).await;
+            if let Some(rec) = berjalan.map_err(|e| Box::new(http_core::internal_error("profile", e)))? {
                 data["impersonasi"] = rec.meta();
             }
-            Json(json!({ "code": "OK", "data": data, "permissions": p.permissions })).into_response()
         }
-        Ok(None) => ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response(),
-        Err(e) => {
-            tracing::error!(error = %e, "internal error in profile get_me");
-            ApiError::new(ProblemCode::InternalError, "Terjadi kesalahan internal server.").into_response()
-        }
-    }
+        let izin = p.map(|p| &p.permissions);
+        Ok(Json(json!({ "code": "OK", "data": data, "permissions": izin })).into_response())
+    };
+    jawab(baca.await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,305 +102,145 @@ struct UpdateMeReq {
     telepon: Option<String>,
 }
 
-fn check_name(raw: &str) -> Result<String, String> {
-    match raw.trim().chars().count() {
-        0..3 => Err("Nama minimal 3 karakter".into()),
-        3..=100 => validate_name("nama", raw, 100).map_err(|e| e.to_string()),
-        _ => Err("Nama maksimal 100 karakter".into()),
-    }
-}
-
-/// Indonesian number in E.164 form; `None` for an empty text, which removes the number.
-/// Same rule as `chk_pengguna_telepon` and the web form: 8 to 13 digits after 62, not starting with 0.
-fn check_phone(raw: &str) -> Result<Option<String>, String> {
-    let text: String = raw.chars().filter(|c| !c.is_whitespace() && !"-.()".contains(*c)).collect();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    ["+62", "62", "0"]
-        .iter()
-        .find_map(|prefix| text.strip_prefix(prefix))
-        .filter(|n| (8..=13).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
-        .map(|n| Some(format!("+62{n}")))
-        .ok_or_else(|| "Nomor telepon tidak valid".into())
-}
-
 async fn update_me(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
+    deps: Deps,
+    principal: Caller,
+    ip: Ip,
+    headers: HeaderMap,
     LimitedJson(body): LimitedJson<UpdateMeReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let ubah = async {
+        let pengguna_id = sesi_pemanggil(&principal)?.pengguna_id;
+        if body.nama.is_none() && body.telepon.is_none() {
+            let kosong = ApiError::new(ProblemCode::ValidationFailed, "Tidak ada perubahan");
+            return Err(Box::new(kosong.into_response()));
+        }
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let cmd = UbahProfilCommand { pengguna_id, nama: body.nama, telepon: body.telepon, asal };
+        uc.ubah_profil.jalankan(cmd).await.map_err(tolak)?;
+        let data = profil_json(&uc.profil_saya.jalankan(pengguna_id).await.map_err(tolak)?.profil);
+        Ok(Json(json!({ "code": "OK", "message": "Profil diperbarui", "data": data })).into_response())
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let bad = |text: String| ApiError::new(ProblemCode::ValidationFailed, text).into_response();
-    if body.nama.is_none() && body.telepon.is_none() {
-        return bad("Tidak ada perubahan".into());
-    }
-    let nama = match body.nama.as_deref().map(check_name).transpose() {
-        Ok(n) => n,
-        Err(text) => return bad(text),
-    };
-    let telepon = match body.telepon.as_deref().map(check_phone).transpose() {
-        Ok(t) => t,
-        Err(text) => return bad(text),
-    };
-    let Some((ops, domain)) = deps.and_then(|Extension(d)| d.ops_17_21.zip(d.domain)) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter profil belum di-wire").into_response();
-    };
-    if let Err(e) = ops.update_profile_tx(uid, nama.as_deref(), telepon.as_ref().map(Option::as_deref)).await {
-        return http_core::internal_error("profile", e);
-    }
-    match domain.get_me(&p.user_id).await {
-        Ok(Some(data)) => Json(json!({ "code": "OK", "message": "Profil diperbarui", "data": data })).into_response(),
-        Ok(None) => ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response(),
-        Err(e) => http_core::internal_error("profile", e),
-    }
+    jawab(ubah.await)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct ChangePasswordReq {
     old_password: String,
     new_password: String,
 }
 
 async fn change_password(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-    client_ip: Option<Extension<ClientIp>>,
+    deps: Deps,
+    principal: Caller,
+    ip: Ip,
     headers: HeaderMap,
     LimitedJson(body): LimitedJson<ChangePasswordReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let ganti = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let (lama, baru) = (SecretString::new(body.old_password), SecretString::new(body.new_password));
+        let hasil = uc.ganti_sandi.jalankan(GantiSandiCommand { pemanggil, lama, baru, asal }).await;
+        let sesi = hasil.map_err(|e| match e {
+            IdentitasError::KonfirmasiSalah => {
+                Box::new(ApiError::new(ProblemCode::Unauthorized, "Password lama salah").into_response())
+            }
+            e => tolak(e),
+        })?;
+        let pesan = "Kata sandi berhasil diperbarui";
+        Ok(Json(json!({ "code": "200", "message": pesan, "data": token_json(&sesi) })).into_response())
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    if let Err(e) = validate_password_policy(&body.new_password) {
-        return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response();
-    }
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter profil belum di-wire").into_response();
-    };
-    let Some(ops) = live.ops_17_21.as_ref() else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter profil belum di-wire").into_response();
-    };
-    let Some((hash, _, _, _)) = ops.get_password_and_mfa_flags(uid).await.ok().flatten() else {
-        return ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response();
-    };
-    if !verify_password(&body.old_password, &hash) {
-        return ApiError::new(ProblemCode::Unauthorized, "Password lama salah").into_response();
-    }
-    let new_hash = match hash_password(&body.new_password) {
-        Ok(h) => h,
-        Err(e) => return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response(),
-    };
-    if let Err(e) = ops.change_password_tx(uid, &new_hash).await {
-        return http_core::internal_error("profile", e);
-    }
+    jawab(ganti.await)
+}
 
-    if let Some((access_token, refresh_token)) =
-        sesi::renew_current_session(&live, &p, &sesi::asal(&client_ip, &headers)).await
-    {
-        return Json(json!({
-            "code": "200",
-            "message": "Kata sandi berhasil diperbarui",
+async fn mfa_setup(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap) -> Response {
+    let siapkan = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let r = uc.siapkan_mfa.jalankan(pemanggil.pengguna_id, asal).await.map_err(tolak)?;
+        let uri = r.uri.expose();
+        let gagal = |e| Box::new(http_core::internal_error("profile", e));
+        Ok(Json(json!({
+            "code": "OK",
             "data": {
-                "access_token": access_token,
-                "refresh_token": refresh_token,
-                "token_type": "Bearer",
-                "expires_in": DEFAULT_ACCESS_TTL_SECS
+                "secret": r.base32.expose(),
+                "provisioning_uri": uri,
+                "otpauth_uri": uri,
+                "qr_svg": render_qr_svg(uri).map_err(gagal)?,
+                "qr_data_url": render_qr_data_url(uri).map_err(gagal)?,
+                "configured": true
             }
         }))
-        .into_response();
-    }
-
-    Json(json!({ "code": "200", "message": "Kata sandi berhasil diperbarui" })).into_response()
+        .into_response())
+    };
+    jawab(siapkan.await)
 }
 
-async fn mfa_setup(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
-    };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
-    };
-    let (Some(ops), Some(kr)) = (live.ops_17_21, live.keyring) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA/keyring belum di-wire").into_response();
-    };
-    if let Ok(Some((_, true, _, _))) = ops.get_password_and_mfa_flags(uid).await {
-        return ApiError::new(ProblemCode::Conflict, "MFA sudah aktif").into_response();
-    }
-    let mut secret = [0u8; 20];
-    rand::rng().fill_bytes(&mut secret);
-    let secret_b32 = encode_base32_nopad(&secret);
-    let b64 = encode_secret_b64(&secret);
-    let sealed = match kr.seal(&b64) {
-        Ok(s) => s,
-        Err(e) => return http_core::internal_error("profile", e),
-    };
-    if let Err(e) = ops.store_mfa_secret_tx(uid, &sealed).await {
-        return http_core::internal_error("profile", e);
-    }
-    let account_label = match live.domain {
-        Some(ref d) => d
-            .get_me(&p.user_id)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|v| v["email"].as_str().map(ToOwned::to_owned))
-            .unwrap_or_else(|| p.user_id.clone()),
-        None => p.user_id.clone(),
-    };
-    let otpauth_uri = build_otpauth_uri("GardaInflasi", &account_label, &secret);
-    let qr_svg = match render_qr_svg(&otpauth_uri) {
-        Ok(s) => s,
-        Err(e) => return http_core::internal_error("profile", e),
-    };
-    let qr_data_url = match render_qr_data_url(&otpauth_uri) {
-        Ok(s) => s,
-        Err(e) => return http_core::internal_error("profile", e),
-    };
-    Json(json!({
-        "code": "OK",
-        "data": {
-            "secret": secret_b32,
-            "provisioning_uri": otpauth_uri,
-            "otpauth_uri": otpauth_uri,
-            "qr_svg": qr_svg,
-            "qr_data_url": qr_data_url,
-            "configured": true
-        }
-    }))
-    .into_response()
+#[derive(Deserialize)]
+struct MfaVerifyReq {
+    code: String,
 }
-
-#[derive(Debug, Deserialize)]
-struct MfaVerifyReq { code: String }
 
 async fn mfa_verify(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
-    client_ip: Option<Extension<ClientIp>>,
+    deps: Deps,
+    principal: Caller,
+    ip: Ip,
     headers: HeaderMap,
     LimitedJson(body): LimitedJson<MfaVerifyReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let aktifkan = async {
+        let pemanggil = sesi_pemanggil(&principal)?;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let cmd = AktifkanMfaCommand { pemanggil, kode: SecretString::new(body.code), asal };
+        let hasil = uc.aktifkan_mfa.jalankan(cmd).await.map_err(tolak)?;
+        let mut data = token_json(&hasil.sesi);
+        data["mfa_aktif"] = true.into();
+        data["kode_cadangan"] = polos(&hasil.kode_cadangan).into();
+        data["backup_codes"] = data["kode_cadangan"].clone();
+        Ok(Json(json!({ "code": "OK", "data": data })).into_response())
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
-    };
-    let (Some(ops), Some(kr)) = (live.ops_17_21.as_ref(), live.keyring.as_ref()) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA/keyring belum di-wire").into_response();
-    };
-    let Some((_, _, _, Some(sealed))) = ops.get_password_and_mfa_flags(uid).await.ok().flatten() else {
-        return ApiError::new(ProblemCode::ValidationFailed, "secret MFA belum disiapkan").into_response();
-    };
-    let plain = match kr.open(&sealed) {
-        Ok(s) => s,
-        Err(e) => return http_core::internal_error("profile", e),
-    };
-    let Some(secret_bytes) = decode_stored_secret(&plain) else {
-        return ApiError::new(ProblemCode::InternalError, "format secret MFA tidak valid").into_response();
-    };
-    if verify_totp(&secret_bytes, &body.code, chrono::Utc::now().timestamp(), -1).is_none() {
-        // Not 401: the web answers that with a session refresh and a second attempt.
-        let text = "Kode verifikasi tidak valid. Periksa kode atau tunggu kode berikutnya.";
-        return ApiError::new(ProblemCode::ValidationFailed, text).into_response();
-    }
-    let (raw_codes, hashed_codes) = generate_backup_codes(uid);
-    if let Err(e) = ops.activate_mfa_with_codes_tx(uid, &hashed_codes).await {
-        return http_core::internal_error("profile", e);
-    }
-    let mut data = json!({ "mfa_aktif": true, "kode_cadangan": raw_codes, "backup_codes": raw_codes });
-    if let Some((access_token, refresh_token)) =
-        sesi::renew_current_session(&live, &p, &sesi::asal(&client_ip, &headers)).await
-    {
-        data["access_token"] = access_token.into();
-        data["refresh_token"] = refresh_token.into();
-        data["token_type"] = "Bearer".into();
-        data["expires_in"] = DEFAULT_ACCESS_TTL_SECS.into();
-    }
-    Json(json!({ "code": "OK", "data": data })).into_response()
+    jawab(aktifkan.await)
 }
 
-#[derive(Debug, Deserialize)]
-struct PasswordConfirmReq { password: String }
+#[derive(Deserialize)]
+struct PasswordConfirmReq {
+    password: String,
+}
 
 async fn mfa_backup_codes(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
+    deps: Deps,
+    principal: Caller,
+    ip: Ip,
+    headers: HeaderMap,
     LimitedJson(body): LimitedJson<PasswordConfirmReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let buat = async {
+        let pengguna_id = sesi_pemanggil(&principal)?.pengguna_id;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let cmd = KonfirmasiSandiCommand { pengguna_id, sandi: SecretString::new(body.password), asal };
+        let kode = uc.kode_cadangan_baru.jalankan(cmd).await.map_err(tolak)?;
+        let kode = polos(&kode);
+        Ok(Json(json!({ "code": "OK", "data": { "kode_cadangan": kode, "backup_codes": kode } })).into_response())
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_17_21) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
-    };
-    let Some((hash, mfa_aktif, _, _)) = ops.get_password_and_mfa_flags(uid).await.ok().flatten() else {
-        return ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response();
-    };
-    if !mfa_aktif {
-        return ApiError::new(ProblemCode::ValidationFailed, "MFA belum aktif").into_response();
-    }
-    if !verify_password(&body.password, &hash) {
-        return ApiError::new(ProblemCode::Unauthorized, "konfirmasi kata sandi salah").into_response();
-    }
-    let (raw_codes, hashed_codes) = generate_backup_codes(uid);
-    if let Err(e) = ops.activate_mfa_with_codes_tx(uid, &hashed_codes).await {
-        return http_core::internal_error("profile", e);
-    }
-    Json(json!({ "code": "OK", "data": { "kode_cadangan": raw_codes, "backup_codes": raw_codes } })).into_response()
+    jawab(buat.await)
 }
 
 async fn mfa_disable(
-    deps: Option<Extension<G1LiveDeps>>,
-    principal: Option<Extension<Principal>>,
+    deps: Deps,
+    principal: Caller,
+    ip: Ip,
+    headers: HeaderMap,
     LimitedJson(body): LimitedJson<PasswordConfirmReq>,
 ) -> Response {
-    let Some(Extension(p)) = principal else {
-        return ApiError::new(ProblemCode::Unauthorized, "tidak terautentikasi").into_response();
+    let matikan = async {
+        let pengguna_id = sesi_pemanggil(&principal)?.pengguna_id;
+        let (uc, asal) = identitas(&deps, &ip, &headers)?;
+        let cmd = KonfirmasiSandiCommand { pengguna_id, sandi: SecretString::new(body.password), asal };
+        uc.nonaktifkan_mfa.jalankan(cmd).await.map_err(tolak)?;
+        Ok(Json(json!({ "code": "OK", "message": "MFA dinonaktifkan" })).into_response())
     };
-    let Ok(uid) = Uuid::parse_str(&p.user_id) else {
-        return ApiError::new(ProblemCode::ValidationFailed, "user_id tidak valid").into_response();
-    };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_17_21) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
-    };
-    let Some((hash, _, mfa_wajib, _)) = ops.get_password_and_mfa_flags(uid).await.ok().flatten() else {
-        return ApiError::new(ProblemCode::NotFound, "pengguna tidak ditemukan").into_response();
-    };
-    if mfa_wajib {
-        return ApiError::new(ProblemCode::Forbidden, "MFA wajib untuk peran Anda dan tidak dapat dinonaktifkan").into_response();
-    }
-    if !verify_password(&body.password, &hash) {
-        return ApiError::new(ProblemCode::Unauthorized, "konfirmasi kata sandi salah").into_response();
-    }
-    match ops.disable_mfa_tx(uid).await {
-        Ok(()) => Json(json!({ "code": "OK", "message": "MFA dinonaktifkan" })).into_response(),
-        Err(e) => {
-            tracing::error!(error = %e, "internal error in profile get_me");
-            ApiError::new(ProblemCode::InternalError, "Terjadi kesalahan internal server.").into_response()
-        }
-    }
+    jawab(matikan.await)
 }
 
 pub fn routes() -> Router {

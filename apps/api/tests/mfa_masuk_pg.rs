@@ -8,6 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use axum::{Extension, Router};
 use http_api::G1LiveDeps;
+use http_wiring::use_cases::lengkapi;
 use postgres_primary::{PgAuthOps, PgDomainRepo};
 use security::jwt::JwtManager;
 use security::keyring::Keyring;
@@ -66,13 +67,13 @@ async fn accounts_of_both_apis_pass_the_second_login_step_pg() {
     let pool = PgPool::connect(&dsn).await.unwrap();
     let jwt = Arc::new(JwtManager::new("rahasia-uji-yang-cukup-panjang-32b"));
     let keyring = Arc::new(Keyring::from_env("", false).unwrap());
-    let app = http_api::auth::routes().layer(Extension(G1LiveDeps {
+    let app = http_api::auth::routes().layer(Extension(lengkapi(G1LiveDeps {
         domain: Some(Arc::new(PgDomainRepo::new(pool.clone()))),
         auth_ops: Some(Arc::new(PgAuthOps::new(pool.clone()))),
         jwt: Some(jwt.clone()),
         keyring: Some(keyring.clone()),
         ..G1LiveDeps::default()
-    }));
+    })));
 
     let from_go = create_user(&pool, &keyring.seal(&encode_base32_nopad(SECRET)).unwrap()).await;
     let from_rust = create_user(&pool, &keyring.seal(&encode_secret_b64(SECRET)).unwrap()).await;

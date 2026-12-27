@@ -115,8 +115,15 @@ Yang ada di prototipe tetapi sengaja **tidak** dibangun: panel "Mode demo", titi
 
 | File | Status, 27 Des 2026 |
 | ---- | ------------------- |
-| 00 | Selesai, belum di-commit dan belum di-deploy |
+| 00 | Selesai, belum di-deploy |
 | 01 | Sebagian: B5, B7, ukuran Android (B8), dan penjajaran (B9) lulus. Uji di ponsel fisik belum. **Menunggu tinjauan** |
 | 02 | Selesai. `make app/check` lulus; bukti D1–D6 ada di filenya |
-| 03 | Sebagian: kerangka `mobile/app`, jembatan SDK, layar awal, dan pemeriksaannya. Sisanya belum |
-| 03b, 04–13 | Belum dimulai |
+| 03 | Selesai. Yang belum: Keystore terhapus di ponsel fisik |
+| 03b | Selesai kecuali V4 (ponsel terendah) dan V7 (persetujuan galeri) |
+| 04 | Selesai. Yang belum: mematikan aplikasi dan pratinjau layar di ponsel fisik |
+| 05 | Selesai |
+| 06 | Kode selesai. Yang belum, di ponsel fisik: H1, H2, H5 (Android dan kamera), H6, dan H10 |
+| 07 | Kode selesai. Dua task terbuka: tugas latar dan pengingat 12 jam belum dibuktikan di ponsel |
+| 08 | Selesai; alur utama lulus di simulator iOS. **Menunggu tinjauan di ponsel** |
+| 09 | Selesai |
+| 10–13 | Belum dimulai |

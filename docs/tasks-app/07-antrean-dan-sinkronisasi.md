@@ -46,29 +46,29 @@ Endpoint itu dicatat sebagai pengecualian di tes cakupan kontrak.
 
 **SDK**
 
-- [ ] Mesin status sebagai fungsi murni: keadaan + kejadian → keadaan baru + pekerjaan. Semua transisi di PRD §14.9.
-- [ ] Putaran sinkron enam langkah dengan satu pelaksana. Pemicu kedua ikut menunggu putaran yang sedang jalan.
-- [ ] Batch ≤ 50 item **dan** ≤ 256 KB, `dicatat_pada` terlama dulu, dengan `online_at`.
-- [ ] Setiap hasil disimpan sebelum batch berikutnya dikirim.
-- [ ] Foto satu per satu, hanya bila `harga_id` ada, kunci `<local_id>:foto`. 413, 415, dan 422 meminta foto ulang tanpa menyentuh harganya.
-- [ ] Berkas foto dihapus setelah balasan 200 atau 201, atau `foto_ada` dari `sync/cek`.
-- [ ] Jeda ulang 2, 4, 8 detik … paling lama 5 menit dengan acak; `Retry-After` didahulukan; sinyal kembali mengulang dari awal.
-- [ ] "Sinkron otomatis" mati: hanya tombol yang memicu pengiriman.
-- [ ] Batas waktu dari tugas latar dihormati: berhenti di antara pekerjaan.
-- [ ] `watch_sync_queue` mengirim perubahan ke Dart, digabung paling banyak 4 kali per detik.
+- [x] Mesin status sebagai fungsi murni: keadaan + kejadian → keadaan baru + pekerjaan. Semua transisi di PRD §14.9.
+- [x] Putaran sinkron enam langkah dengan satu pelaksana. Pemicu kedua ikut menunggu putaran yang sedang jalan.
+- [x] Batch ≤ 50 item **dan** ≤ 256 KB, `dicatat_pada` terlama dulu, dengan `online_at`.
+- [x] Setiap hasil disimpan sebelum batch berikutnya dikirim.
+- [x] Foto satu per satu, hanya bila `harga_id` ada, kunci `<local_id>:foto`. 413, 415, dan 422 meminta foto ulang tanpa menyentuh harganya.
+- [x] Berkas foto dihapus setelah balasan 200 atau 201, atau `foto_ada` dari `sync/cek`.
+- [x] Jeda ulang 2, 4, 8 detik … paling lama 5 menit dengan acak; `Retry-After` didahulukan; sinyal kembali mengulang dari awal.
+- [x] "Sinkron otomatis" mati: hanya tombol yang memicu pengiriman.
+- [x] Batas waktu dari tugas latar dihormati: berhenti di antara pekerjaan.
+- [x] `watch_sync_queue` mengirim perubahan ke Dart, digabung paling banyak 4 kali per detik.
 
 **Aplikasi**
 
-- [ ] Hero empat keadaan, dua sakelar, dan daftar antrean dengan pil PRD §10.2. Panel "Mode demo" tidak dibangun.
-- [ ] Satu provider antrean untuk pil, badge, banner, hero, dan sheet Keluar (L15).
-- [ ] Toast sinyal kembali, lalu sinkron 700 ms kemudian; jaringan naik-turun diredam 3 detik.
+- [x] Hero empat keadaan, dua sakelar, dan daftar antrean dengan pil PRD §10.2. Panel "Mode demo" tidak dibangun.
+- [x] Satu provider antrean untuk pil, badge, banner, hero, dan sheet Keluar (L15).
+- [x] Toast sinyal kembali, lalu sinkron 700 ms kemudian; jaringan naik-turun diredam 3 detik.
 - [ ] Pendaftaran WorkManager dan BGTaskScheduler dengan syarat jaringan. Isinya hanya `syncNow()`.
 - [ ] Peringatan lokal bila entri menunggu lebih dari 12 jam.
 
 **Tes**
 
-- [ ] Uji properti: urutan acak dari putus, mati, 429, 503, dan balasan hilang tidak pernah menghilangkan atau menggandakan entri.
-- [ ] SDK terhadap kontainer `api-mobile` sungguhan, termasuk koneksi yang diputus di tengah.
+- [x] Uji properti: urutan acak dari putus, mati, 429, 503, dan balasan hilang tidak pernah menghilangkan atau menggandakan entri.
+- [x] SDK terhadap kontainer `api-mobile` sungguhan, termasuk koneksi yang diputus di tengah.
 
 ## Kriteria terima
 
@@ -85,3 +85,29 @@ Endpoint itu dicatat sebagai pengecualian di tes cakupan kontrak.
 | S9  | Akun lain masuk: antrean akun pertama tidak terlihat dan tidak terkirim (L6) |
 | S10 | "Sinkron dulu, lalu keluar" keluar hanya setelah antrean kosong; "Keluar tanpa sinkron" menghapus antrean akun itu saja (L14) |
 | S11 | Sesi habis atau aplikasi diperbarui: antrean utuh |
+
+## Hasil, 27 Des 2026
+
+| ID | Bukti |
+| -- | ----- |
+| S1 | `a_lost_answer_stores_the_price_once` dan `a_working_day_on_a_bad_line` (server sungguhan) |
+| S2 | `entries_left_on_their_way_are_asked_for_after_a_restart` |
+| S3 | `a_photo_that_fails_never_touches_its_price` |
+| S4 | `a_new_code_of_conduct_pauses_the_queue_and_loses_nothing`; layar: hero menawarkan "Baca dan setujui" |
+| S5 | `a_hundred_interruptions_are_not_a_refusal` |
+| S6 | `a_hundred_and_twenty_prices_and_a_dropped_batch` (server sungguhan) |
+| S7 | `photos_wait_for_wifi_while_prices_go`; layar: `sync_screen_test.dart` |
+| S8 | `two_callers_share_one_round`. Tugas latar sungguhan di ponsel **belum** diuji |
+| S9 | `accounts_do_not_share_a_file` |
+| S10 | `giving_up_the_queue_empties_only_that_queue`, `giving_up_the_queue_on_every_device_needs_the_server_first`, `sync_screen_test.dart` |
+| S11 | `signing_out_or_an_ended_session_keeps_the_queue`, `a_failed_migration_leaves_the_old_file_untouched` |
+
+**Dua task sengaja belum dicentang.** Kodenya ada, dan aplikasinya terbangun di Android dan iOS, tetapi tugas latar dan notifikasi 12 jam belum dibuktikan berjalan di ponsel.
+
+- Uji properti: `no_order_of_failures_loses_or_doubles_an_entry`, 150 urutan acak dengan benih tetap.
+- Server sungguhan: `make app/test/server IMAGE_TAG=<tag>` memutus koneksi sebelum, di tengah, dan sesudah permintaan, lalu memeriksa `local_id` ganda (hasil: 0).
+- Aplikasi utuh: `make app/test/simulator IMAGE_TAG=<tag>` menjalankan alur utama di simulator iOS, termasuk memutus dan memulihkan sambungan.
+- Citra `api-mobile` harus sebaru kontraknya; citra lama tidak mengirim semua kolom profil.
+- `POST /v1/lapangan/harga` sengaja tidak dipakai. Tes cakupan kontrak belum ada; saat dibuat, endpoint ini masuk daftar pengecualiannya.
+- Baris antrean untuk sementara langsung bertindak: ditolak membuka Input, konflik membuka Perlu dicek, selain itu menyinkronkan. Sheet Detail kiriman dibuat di [10](10-riwayat-dan-kinerja.md).
+- Keadaan jaringan saat aplikasi baru dibuka tidak diumumkan lewat toast; hanya perubahannya.

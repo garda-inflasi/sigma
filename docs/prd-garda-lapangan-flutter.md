@@ -233,7 +233,7 @@ di desain dinaikkan ke 11 (Usulan, untuk keterbacaan).
 | Bayangan melayang | `0 12px 32px -8px rgba(16,24,40,.16)`: nav, sheet, toast, keypad | `AppDimens.floatingShadow` |
 | Ikon | Lucide outline, garis 1,8–2, ukuran 16 dan 20 | `lucide_icons_flutter` |
 
-Token dipasang sebagai `ThemeData` ditambah `ThemeExtension` `AppColors`, `AppTextStyles` (§4.2), `AppTones`, `AppDimens` (jarak, radius, bayangan), dan `AppMotion` (§9).
+Token dipasang sebagai `ThemeData` ditambah `ThemeExtension` `AppColors`, `AppTextStyles` (§4.2), dan `AppTones`. `AppDimens` (jarak, radius, bayangan) dan `AppMotion` (§9) sama di semua tema, jadi berupa konstanta.
 
 ## 5. Arsitektur informasi dan navigasi [BARU]
 
@@ -747,18 +747,18 @@ Kurva: `standard` = `Cubic(0.22, 1, 0.36, 1)`; `spring` = `SpringDescription(mas
 | ------ | ------ | -------- | ------ | ----- | ------- |
 | Pindah tab | Isi layar | Naik 14 px, memudar masuk | 440 ms | `standard` | `AnimatedSwitcher` dengan `FadeTransition` dan `SlideTransition` |
 | Push, kembali | Halaman | Geser 32 px dari kanan, memudar | 420 ms | `standard` | `CustomTransitionPage` di `go_router` |
-| Daftar tampil | Baris, kartu | Naik 14 px, bertahap 30–50 ms, paling banyak 12 | 460 ms | `standard` | `flutter_animate` |
+| Daftar tampil | Baris, kartu | Naik 14 px, bertahap 30–50 ms, paling banyak 12 | 460 ms | `standard` | `RiseIn` |
 | Buka sheet, keypad | Sheet, keypad | Naik 100% | 480 ms | `standard` | `AnimationController` sheet, `AnimatedSlide` |
 | Tutup sheet, keypad | Sheet, keypad | Turun 105% | 240 ms | `exit` | Sama |
 | Sheet | Tirai | Memudar masuk / keluar | 260 / 240 ms | easeOut / easeIn | `ModalBarrier` beranimasi |
 | Ganti tab, segmen | Pil aktif | Geser mendatar | ± 440 ms | `spring` | `SpringSimulation` |
 | Tekan | Tombol, kartu | Skala 0,975 | 200 ms | `standard` | `AnimatedScale` |
-| Badge, centang, thumbnail | Elemen | Skala 0,6 → 1,06 → 1 | 420 ms | `pop` | `flutter_animate` |
+| Badge, centang, thumbnail | Elemen | Skala 0,6 → 1,06 → 1 | 420 ms | `pop` | `PopIn` |
 | Pesan | Toast | Turun 18 px, skala 0,96 → 1; tampil 2,6 detik | 420 ms | `pop` | `OverlayEntry` |
 | Mengirim | Ikon sinkron | Putar | 1,4 detik per putaran | linear | `RotationTransition` |
 | Daring, mengirim | Titik | Cincin 0 → 10 px memudar | 2 detik, berulang | easeOut | `CustomPainter` |
 | Kemajuan berubah | Bar / ring | Lebar / busur | 700 / 800 ms | `standard` | `TweenAnimationBuilder` |
-| Isian salah | Kolom, OTP, nominal | Guncang ±6 px, dua kali | 420 ms | linear | `flutter_animate` `shakeX` |
+| Isian salah | Kolom, OTP, nominal | Guncang ±6 px, dua kali | 420 ms | linear | `Shake` |
 | Sakelar, radio | Knob, titik | Geser 20 px, skala | 320 ms | `pop` | `AnimatedAlign`, `AnimatedScale` |
 | Kolom fokus | Caret | Berkedip | 1 detik | tangga | `AnimationController` |
 
@@ -1023,8 +1023,8 @@ Tiga crate dipakai supaya arah dependensi dijaga compiler: `garda-sdk` tidak bis
 
 | #   | Aturan | Penjaga |
 | --- | ------ | ------- |
-| R1  | `ui/*/widgets` tidak mengimpor `data/`; view model hanya mengimpor `data/repositories` dan `domain/` | Pemeriksaan impor di CI |
-| R2  | Hanya `data/services/sdk` yang mengimpor SDK, dan hanya `data/services/device` yang mengimpor plugin perangkat | Sama |
+| R1  | `ui/*/widgets` tidak mengimpor `data/`; view model hanya mengimpor `data/repositories` dan `domain/` | `scripts/app/check_imports.py` di `make app/check` |
+| R2  | Tipe SDK hanya dipakai di `data/`, dan hanya `data/services` yang mengimpor plugin perangkat. `domain/` dan `ui/` tidak mengenal keduanya | Sama |
 | R3  | Fitur tidak saling mengimpor; yang dipakai bersama pindah ke `ui/core/` atau `data/` | Sama |
 | R4  | `garda-sdk` bebas I/O | `Cargo.toml` dan `cargo tree` |
 | R5  | `garda-sdk-ffi` hanya merakit dan mengubah tipe | Tinjauan; tanpa cabang aturan bisnis |
@@ -1049,7 +1049,7 @@ Versi dicek 27 Des 2026 dan dikunci di lockfile. Mesin pengembangan memakai Flut
 | Foto, lokasi, biometrik | `image_picker` 1.2, `geolocator` 14, `local_auth` 3 | Desain memakai kamera sistem dan galeri, jadi paket `camera` tidak perlu |
 | **[BARU]** Kompresi foto | `flutter_image_compress` 2.5 | Berjalan di kode native, di luar isolate UI |
 | **[BARU]** Ikon | `lucide_icons_flutter` 4.0 | Ikon desain |
-| **[BARU]** Gerak | `flutter_animate` 4.5 ditambah animasi bawaan | §9 |
+| **[BARU]** Gerak | Animasi bawaan Flutter, dibungkus di `ui/core/ui/motion.dart` | §9; tidak perlu paket tambahan |
 | **[BARU]** QR 2FA | `qr_flutter` 4.1 | Rilis terakhir 2023; kecil dan mudah diganti bila bermasalah |
 | **[BARU]** Buka peta, autentikator, pengaturan | `url_launcher` 6.3 | Hanya skema yang diizinkan |
 | Push, tautan | `firebase_messaging` 17, `app_links` 7 | §18 |

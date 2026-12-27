@@ -24,19 +24,19 @@
 
 **SDK**
 
-- [ ] Ambil dengan `If-None-Match`; `ETag` disimpan dan dikirim kembali apa adanya, karena proxy bisa menambah akhiran.
-- [ ] Domain `distance_meters` dan `is_within_radius`, diuji dengan titik uji yang sama seperti server (deskripsi OpenAPI dan `testing.rs`).
-- [ ] Domain `MedianReference`: cari median pasar, komoditas, dan tipe; sertakan `scope` (kontrak: `cakupan`, `PASAR` atau `KABUPATEN`) dan `sample_count` (kontrak: `sampel`).
-- [ ] Batas nada −8, −3, +3, +7, +12% sebagai fungsi murni, batas atas termasuk: +3,0% masih "Stabil".
-- [ ] Persetujuan kode etik masuk antrean sebagai pekerjaan tersendiri dengan `Idempotency-Key`.
-- [ ] 404 kode etik berarti tidak ada yang aktif: pencatatan tetap boleh.
-- [ ] Acuan disegarkan saat aplikasi dibuka, paling sering sekali per 15 menit, dan setelah `ACUAN_TIDAK_AKTIF`.
+- [x] Ambil dengan `If-None-Match`; `ETag` disimpan dan dikirim kembali apa adanya, karena proxy bisa menambah akhiran.
+- [x] Domain `distance_meters` dan `is_within_radius`, diuji dengan titik uji yang sama seperti server (deskripsi OpenAPI dan `testing.rs`).
+- [x] Domain `MedianReference`: cari median pasar, komoditas, dan tipe; sertakan `scope` (kontrak: `cakupan`, `PASAR` atau `KABUPATEN`) dan `sample_count` (kontrak: `sampel`).
+- [x] Batas nada −8, −3, +3, +7, +12% sebagai fungsi murni, batas atas termasuk: +3,0% masih "Stabil".
+- [x] Persetujuan kode etik masuk antrean sebagai pekerjaan tersendiri dengan `Idempotency-Key`.
+- [x] 404 kode etik berarti tidak ada yang aktif: pencatatan tetap boleh.
+- [x] Acuan disegarkan saat aplikasi dibuka, paling sering sekali per 15 menit, dan setelah `ACUAN_TIDAK_AKTIF`.
 
 **Aplikasi**
 
-- [ ] Sinkron awal yang bisa dilanjutkan setelah putus. Tanpa cache dan tanpa sinyal: jelaskan bahwa unduhan pertama butuh jaringan.
-- [ ] Kode etik ditampilkan per poin sebagai teks biasa, isinya dari server. Tombol aktif setelah kotak centang dipilih.
-- [ ] Gerbang "Setujui kode etik dulu" muncul saat simpan pertama untuk setiap versi; setelah "Setuju & simpan harga", penyimpanan berlanjut sendiri. Ditutup tanpa setuju: isian tetap ada.
+- [x] Sinkron awal yang bisa dilanjutkan setelah putus. Tanpa cache dan tanpa sinyal: jelaskan bahwa unduhan pertama butuh jaringan.
+- [x] Kode etik ditampilkan per poin sebagai teks biasa, isinya dari server. Tombol aktif setelah kotak centang dipilih.
+- [x] Gerbang "Setujui kode etik dulu" muncul saat simpan pertama untuk setiap versi; setelah "Setuju & simpan harga", penyimpanan berlanjut sendiri. Ditutup tanpa setuju: isian tetap ada.
 
 ## Kriteria terima
 
@@ -48,3 +48,18 @@
 | A4  | Median kabupaten ditandai sebagai median kabupaten |
 | A5  | Setuju saat luring, lalu harga dicatat: persetujuan terkirim lebih dulu dan harga diterima |
 | A6  | `KODE_ETIK_VERSI_LAMA`: versi terbaru ditampilkan untuk disetujui |
+
+## Hasil, 27 Des 2026
+
+| ID | Bukti |
+| -- | ----- |
+| A1 | `an_unchanged_answer_keeps_the_data_and_moves_its_time` |
+| A2 | `every_test_point_of_the_contract_is_judged_like_the_server`: titik uji dari deskripsi OpenAPI |
+| A3 | `without_a_median_there_is_no_comparison`; di layar "Belum ada pembanding" tanpa persen (`price_entry_screen_test.dart`) |
+| A4 | Baris median berbunyi "Median 7 hari kabupaten" (`price_entry_screen_test.dart`) |
+| A5 | `a_working_day_on_a_bad_line` terhadap `api-mobile` sungguhan: persetujuan terkirim sebelum harga |
+| A6 | `a_new_code_of_conduct_pauses_the_queue_and_loses_nothing`; layar selalu meminta versi terbaru lebih dulu |
+
+- Layar dan gerbang: `code_of_conduct_test.dart`, termasuk menutup sheet tanpa menghapus isian dan simpan yang berlanjut sendiri.
+- Sinkron awal mengunduh tugas, kode etik, lalu acuan. Setiap langkah disimpan; "Coba lagi" melanjutkan dari langkah yang gagal.
+- Sheet menampilkan judul poin saja, layar menampilkan judul dan penjelasannya.

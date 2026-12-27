@@ -28,18 +28,18 @@ ponsel berdampingan dengan prototipe. Tahap 2 menjadi contoh fitur lain.
 
 ## Task
 
-- [ ] SDK: gabungkan kemajuan server dengan entri lokal yang belum terkirim, tanpa menghitung dua kali entri yang sama (`harga_id` atau
+- [x] SDK: gabungkan kemajuan server dengan entri lokal yang belum terkirim, tanpa menghitung dua kali entri yang sama (`harga_id` atau
       `local_id`).
-- [ ] SDK: status `TERLAMBAT` dihitung ulang dari `tenggat` saat dibaca, sehingga benar juga saat luring.
-- [ ] SDK: penyelesaian tugas dikirim setelah semua harganya terkirim. `dilewati` ditampilkan dengan alasannya (`BELUM_LENGKAP`,
+- [x] SDK: status `TERLAMBAT` dihitung ulang dari `tenggat` saat dibaca, sehingga benar juga saat luring.
+- [x] SDK: penyelesaian tugas dikirim setelah semua harganya terkirim. `dilewati` ditampilkan dengan alasannya (`BELUM_LENGKAP`,
       `TIDAK_DITEMUKAN`, `SUDAH_SELESAI`); `SUDAH_SELESAI` dianggap berhasil.
-- [ ] Aplikasi: urutkan terlambat, lalu tenggat terdekat. Tenggat ditulis "Tenggat 11.00" atau "Lewat tenggat 09.00" dalam WIB, dengan tanggal bila bukan hari ini.
-- [ ] Aplikasi: header, banner luring, ring progres, chip filter dengan jumlah, dan kartu tugas sesuai PRD §7.3.
-- [ ] SDK: harga di checklist dari entri lokal, lalu cache Riwayat lewat `harga_id`, karena `tugas/{id}` tidak membawanya (KD21).
-- [ ] Aplikasi: komoditas dengan `status_harga: DITOLAK` ditandai perlu dicatat ulang.
+- [x] Aplikasi: urutkan terlambat, lalu tenggat terdekat. Tenggat ditulis "Tenggat 11.00" atau "Lewat tenggat 09.00" dalam WIB, dengan tanggal bila bukan hari ini.
+- [x] Aplikasi: header, banner luring, ring progres, chip filter dengan jumlah, dan kartu tugas sesuai PRD §7.3.
+- [x] SDK: harga di checklist dari entri lokal, lalu cache Riwayat lewat `harga_id`, karena `tugas/{id}` tidak membawanya (KD21).
+- [x] Aplikasi: komoditas dengan `status_harga: DITOLAK` ditandai perlu dicatat ulang.
 
-- [ ] Aplikasi: setelah Simpan di Input, tab Tugas tampil dan 380 ms kemudian sheet Detail tugas terbuka. Baris yang baru diisi pindah ke bagian terisi.
-- [ ] Aplikasi: tombol utama sheet tetap terlihat; yang menggulir hanya checklist, juga untuk tugas dengan lebih dari 8 komoditas.
+- [x] Aplikasi: setelah Simpan di Input, tab Tugas tampil dan 380 ms kemudian sheet Detail tugas terbuka. Baris yang baru diisi pindah ke bagian terisi.
+- [x] Aplikasi: tombol utama sheet tetap terlihat; yang menggulir hanya checklist, juga untuk tugas dengan lebih dari 8 komoditas.
 
 ## Kriteria terima
 
@@ -51,3 +51,17 @@ ponsel berdampingan dengan prototipe. Tahap 2 menjadi contoh fitur lain.
 | T4  | Tugas dipindahkan ke petugas lain: hilang dari daftar; harga yang sudah dicatat tetap di antrean |
 | T5  | Tidak ada tugas: keadaan kosong yang menawarkan pencatatan tanpa tugas |
 | T6  | Empat komoditas berturut-turut lewat "Isi berikutnya" tanpa menyentuh daftar tugas; setelah yang terakhir, tombol menjadi "Tandai tugas selesai" |
+
+## Hasil, 27 Des 2026
+
+| ID | Bukti |
+| -- | ----- |
+| T1 | `offline_prices_count_once_before_and_after_sending` |
+| T2 | `a_deadline_that_passes_without_a_signal_makes_the_task_overdue` |
+| T3 | `a_task_is_completed_after_its_prices_and_says_why_not`, dan alur di simulator: ditandai luring, lalu kartu menjadi "Tuntas" dengan sendirinya |
+| T4 | `prices_of_a_task_that_moved_away_are_still_sent` |
+| T5, T6 | `tasks_screen_test.dart` |
+
+- Alur utama dijalankan di simulator iOS terhadap `api-mobile` sungguhan: tiga harga (dua luring) dan satu tugas selesai sampai di server.
+- Tes itu menemukan satu cacat yang sudah diperbaiki: daftar tugas tidak dimuat ulang setelah sinkron.
+- **Belum:** menjalankan alur yang sama di ponsel, berdampingan dengan prototipe.

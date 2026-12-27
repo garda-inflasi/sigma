@@ -30,27 +30,27 @@ Di sini harga dan foto sampai ke penyimpanan ponsel. Pengirimannya di [07](07-an
 
 **SDK**
 
-- [ ] Tipe domain `PriceAmount` (1–100.000.000), `Location` (berpasangan, dengan akurasi dan sumber), `PriceType` (`Retail`, `Producer`; kontrak: `ECERAN`, `PRODUSEN`).
-- [ ] `save_price` membuat `local_id` (UUID) dan menulis entri beserta path foto dalam satu transaksi. Tidak menunggu jaringan.
-- [ ] `dicatat_pada` memakai jam ponsel dengan offset. Selisih terhadap header `Date` server disimpan; bila ponsel lebih cepat dari
+- [x] Tipe domain `PriceAmount` (1–100.000.000), `Location` (berpasangan, dengan akurasi dan sumber), `PriceType` (`Retail`, `Producer`; kontrak: `ECERAN`, `PRODUSEN`).
+- [x] `save_price` membuat `local_id` (UUID) dan menulis entri beserta path foto dalam satu transaksi. Tidak menunggu jaringan.
+- [x] `dicatat_pada` memakai jam ponsel dengan offset. Selisih terhadap header `Date` server disimpan; bila ponsel lebih cepat dari
       5 menit, `save_price` mengembalikan peringatan.
-- [ ] Foto pindah ke folder akun sebelum entri ditulis. Berkas tanpa entri dibersihkan saat aplikasi mulai.
+- [x] Foto pindah ke folder akun sebelum entri ditulis. Berkas tanpa entri dibersihkan saat aplikasi mulai.
 
 **Aplikasi**
 
-- [ ] Input tanpa scroll: kartu harga, tombol Lokasi dan Foto bukti, keypad melayang yang bisa diciutkan. Mode ringkas untuk layar pendek (KD17).
-- [ ] Keypad ciut menjadi pil "Keypad" dan tombol simpan ikut turun. Isian, foto, dan lokasi tetap.
-- [ ] Garis tombol Lokasi dan Foto bukti mengikuti state: hijau, amber, merah.
-- [ ] Pemisah ribuan saat mengetik, paling banyak 9 digit, nada median berubah seketika, satu baris catatan.
-- [ ] Label "Kirim harga" saat daring dan "Simpan ke perangkat" saat luring atau sinkron otomatis mati.
-- [ ] Izin sesuai PRD §11.1. Lokasi ditolak atau GPS gagal: harga disimpan **tanpa** koordinat, bukan titik pusat pasar (KD12).
-- [ ] Peta mini digambar sendiri (petak, dua jalan, lingkaran putus-putus, titik pusat, titik berdenyut), dengan skala dari `radius_m` (KD11). "Buka di peta ↗" hanya atas ketukan.
-- [ ] Lokasi tiruan dikirim sebagai `simulasi`. Lokasi mana pun membawa akurasinya.
-- [ ] Foto: putar tegak, sisi terpanjang 1.280 px, JPEG 0,8 lalu turun sampai 0,4 selama > 900 KB, tanpa EXIF. Jalan di luar isolate UI.
-- [ ] Di luar radius: peringatan dengan jaraknya, bukan larangan.
-- [ ] Setelah Simpan: kembali ke Tugas, lalu sheet Detail tugas terbuka dengan "Isi berikutnya". Sheet itu dibuat di [08](08-tugas.md); sampai selesai, kembali ke Input dengan komoditas berikutnya.
-- [ ] Toast "Harga terkirim · menunggu validasi" hanya setelah server menjawab dalam 3 detik; selain itu "Tersimpan di HP · dikirim otomatis saat online" (KD6).
-- [ ] Komoditas sudah tercatat tetapi belum terkirim: entri lokal diganti. Yang sudah terkirim lewat `PATCH` di [09](09-konflik.md).
+- [x] Input tanpa scroll: kartu harga, tombol Lokasi dan Foto bukti, keypad melayang yang bisa diciutkan. Mode ringkas untuk layar pendek (KD17).
+- [x] Keypad ciut menjadi pil "Keypad" dan tombol simpan ikut turun. Isian, foto, dan lokasi tetap.
+- [x] Garis tombol Lokasi dan Foto bukti mengikuti state: hijau, amber, merah.
+- [x] Pemisah ribuan saat mengetik, paling banyak 9 digit, nada median berubah seketika, satu baris catatan.
+- [x] Label "Kirim harga" saat daring dan "Simpan ke perangkat" saat luring atau sinkron otomatis mati.
+- [x] Izin sesuai PRD §11.1. Lokasi ditolak atau GPS gagal: harga disimpan **tanpa** koordinat, bukan titik pusat pasar (KD12).
+- [x] Peta mini digambar sendiri (petak, dua jalan, lingkaran putus-putus, titik pusat, titik berdenyut), dengan skala dari `radius_m` (KD11). "Buka di peta ↗" hanya atas ketukan.
+- [x] Lokasi tiruan dikirim sebagai `simulasi`. Lokasi mana pun membawa akurasinya.
+- [x] Foto: putar tegak, sisi terpanjang 1.280 px, JPEG 0,8 lalu turun sampai 0,4 selama > 900 KB, tanpa EXIF. Jalan di luar isolate UI.
+- [x] Di luar radius: peringatan dengan jaraknya, bukan larangan.
+- [x] Setelah Simpan: kembali ke Tugas, lalu sheet Detail tugas terbuka dengan "Isi berikutnya". Sheet itu dibuat di [08](08-tugas.md); sampai selesai, kembali ke Input dengan komoditas berikutnya.
+- [x] Toast "Harga terkirim · menunggu validasi" hanya setelah server menjawab dalam 3 detik; selain itu "Tersimpan di HP · dikirim otomatis saat online" (KD6).
+- [x] Komoditas sudah tercatat tetapi belum terkirim: entri lokal diganti. Yang sudah terkirim lewat `PATCH` di [09](09-konflik.md).
 
 ## Kriteria terima
 
@@ -70,3 +70,22 @@ Di sini harga dan foto sampai ke penyimpanan ponsel. Pengirimannya di [07](07-an
 ## Catatan
 
 `GROSIR` tidak ditampilkan karena server menolaknya (`TIPE_BELUM_DIDUKUNG`).
+
+## Hasil, 27 Des 2026
+
+| ID | Status | Bukti |
+| -- | ------ | ----- |
+| H1 | Sebagian | `the_queue_survives_a_kill_and_stays_unreadable` memakai 20 foto. Mode pesawat dan mati paksa di ponsel **belum** |
+| H2 | **Belum** | Harus diukur di ponsel Android terendah |
+| H3 | Lulus | `a_full_phone_leaves_nothing_half_done`; di layar isian, foto, dan komoditas tetap |
+| H4 | Lulus | `price_entry_screen_test.dart` dan `saving_twice_is_one_entry_and_orphan_photos_are_removed` |
+| H5 | Sebagian | Di simulator iOS, foto 4032×3024 miring menjadi 960×1280, ≤ 900 KB, tanpa blok GPS (`integration_test/field_flow_test.dart`). Kamera ponsel sungguhan dan Android **belum** |
+| H6 | Sebagian | Tanda `simulasi` sampai ke SDK (tes layar). Deteksi lokasi tiruan di ponsel **belum** |
+| H7 | Lulus | `price_entry_screen_test.dart`, `only_prices_the_server_accepts_exist` |
+| H8 | Lulus | Tes 360×740 dengan navigasi tiga tombol |
+| H9 | Lulus | Tes 360×740 dengan teks 130% |
+| H10 | **Belum** | Butuh lima petugas |
+
+- Gambar pembanding dengan `acuan/`: `mobile/app/test/ui/field/goldens/`.
+- Izin lokasi baru diminta dari sheet Lokasi, setelah penjelasannya terbaca. Kamera dan galeri memakai antarmuka sistem.
+- `flutter_local_notifications` dipasang di 22.3.3: versi 23 meminta Android SDK 37 dan plugin Gradle 9.1, di atas yang dipakai Flutter 3.44.

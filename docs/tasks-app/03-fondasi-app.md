@@ -35,14 +35,14 @@ flowchart LR
 
 Kerangka sudah ada di `mobile/app`: proyek Android dan iOS, jembatan ke `mobile/sdk`, dan layar awal yang memanggil cek versi.
 
-- [ ] Struktur `lib/` dan penamaan sesuai PRD §14.2, dan pemeriksaan impor untuk aturan R1–R3 di PRD §14.3.
-- [ ] Rasa `dev`, `staging`, `prod` dengan ID paket berbeda dan alamat API dari build. Sampai K9 dijawab, pakai `id.gardainflasi.lapangan` dan jangan
+- [x] Struktur `lib/` dan penamaan sesuai PRD §14.2, dan pemeriksaan impor untuk aturan R1–R3 di PRD §14.3.
+- [x] Rasa `dev`, `staging`, `prod` dengan ID paket berbeda dan alamat API dari build. Sampai K9 dijawab, pakai `id.gardainflasi.lapangan` dan jangan
       unggah ke toko; ID di toko tidak bisa diganti.
-- [ ] Pemetaan `ErrorAction` ke layar di satu tempat: `perbarui-aplikasi`, `masuk`, `ganti-sandi`, `aktifkan-2fa`, `kode-etik`, `selesaikan-konflik`.
-- [ ] Implementasi `TokenVault` di atas Keychain dan Keystore, plus kunci DB acak 256 bit per akun.
-- [ ] Router sesuai PRD §14.5: tab dengan `StatefulShellRoute`, push di atas nav, penjaga sesi. Tautan asing jatuh ke layar awal.
-- [ ] Splash, Perbarui Aplikasi, dan tawaran perbarui belum ada desainnya (KD26); isi minimumnya di PRD §7.17.
-- [ ] Android: `allowBackup=false`, aturan ekstraksi data, HTTP diblokir, `targetSdk` 36. iOS: berkas data dikecualikan dari iCloud, tanpa
+- [x] Pemetaan `ErrorAction` ke layar di satu tempat: `perbarui-aplikasi`, `masuk`, `ganti-sandi`, `aktifkan-2fa`, `kode-etik`, `selesaikan-konflik`.
+- [x] Implementasi `TokenVault` di atas Keychain dan Keystore, plus kunci DB acak 256 bit per akun.
+- [x] Router sesuai PRD §14.5: tab dengan `StatefulShellRoute`, push di atas nav, penjaga sesi. Tautan asing jatuh ke layar awal.
+- [x] Splash, Perbarui Aplikasi, dan tawaran perbarui belum ada desainnya (KD26); isi minimumnya di PRD §7.17.
+- [x] Android: `allowBackup=false`, aturan ekstraksi data, HTTP diblokir, `targetSdk` 36. iOS: berkas data dikecualikan dari iCloud, tanpa
       pengecualian ATS.
 - [x] Lint, `flutter analyze`, dan tes masuk `make app/check`.
 
@@ -56,3 +56,20 @@ Kerangka sudah ada di `mobile/app`: proyek Android dan iOS, jembatan ke `mobile/
 | U4  | `latest_version` lebih baru tanpa `force_update`: ditawarkan sekali per versi, bisa ditunda; `1.10.0` lebih baru daripada `1.9.0` |
 | U5  | View yang mengimpor repository atau SDK menggagalkan pemeriksaan |
 | U6  | Keystore rusak atau terhapus: diminta masuk lagi, bukan crash |
+
+## Hasil, 27 Des 2026
+
+| ID | Bukti |
+| -- | ----- |
+| U1 | `startup_screen_test.dart`: sesi tersimpan membuka tab Tugas tanpa menunggu jaringan. Isi dari cache menyusul di 08 |
+| U2 | `check_app_version.rs` (blokir tetap berlaku saat luring, hilang setelah diperbarui), `api_client.rs` (426 apa pun menerbitkan `UpdateRequired`), tes widget. Antrean tidak disentuh jalur ini |
+| U3 | Tes widget: pesan tampil, tombol tidak ada. Alamat toko selain `https://` juga diabaikan |
+| U4 | `app_version.rs` dan `check_app_version.rs`: `1.10.0` > `1.9.0`, ditawarkan sekali per versi |
+| U5 | `scripts/app/check_imports.py` menguji dirinya dengan 17 contoh, termasuk view yang mengimpor repository dan SDK |
+| U6 | `restore_session.rs` dan `token_vault_service_test.dart`: vault rusak berarti masuk lagi. Keystore yang benar-benar dihapus belum diuji di ponsel |
+
+- Rasa dibangun dengan `make app/build/android FLAVOR=staging` (bawaan `staging`). ID paket `.dev` dan `.staging`; `prod` memakai `id.gardainflasi.lapangan` sampai K9.
+  `config/prod.json` belum punya alamat, jadi build `prod` ditolak dengan pesan jelas.
+- Tawaran perbarui memakai `GlBottomSheet`, bukan dialog, supaya sama dengan lembar lain. Hanya muncul di atas tab, tidak di layar Masuk.
+- `domain/` sebelumnya mengekspor tipe hasil generate; sekarang memakai `FailureAction` sendiri. Bunyi R2 di PRD §14.3 disesuaikan.
+- Rilis Android dan iOS rasa `staging` berhasil dibangun: 25,9 MB (arm64), 20,2 MB (armv7), 29,0 MB (iOS, tanpa tanda tangan).

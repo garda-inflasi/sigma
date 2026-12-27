@@ -24,14 +24,14 @@
 
 ## Task
 
-- [ ] SDK: gabungkan entri lokal dan server berdasarkan `local_id`. Entri yang sama tampil sekali, dengan status server bila sudah ada.
-- [ ] SDK: halaman memakai `next_cursor`. Kursor tidak diurai.
-- [ ] SDK: gambar kecil diunduh dengan token, disimpan di cache terenkripsi atau folder pribadi, dibatasi 50 MB per akun, terlama dibuang.
-- [ ] Aplikasi: thumbnail 48 px, atau inisial berwarna bila tanpa foto. Di Detail kiriman tanpa foto dipakai bidang berwarna dengan ikon gambar, bukan inisial.
-- [ ] Aplikasi: gambar kecil dimuat saat terlihat; foto penuh saat sheet Detail kiriman dibuka.
-- [ ] Aplikasi: entri ditolak menampilkan alasan dan tombol "Catat ulang" yang mengisi Input sebagai entri baru.
-- [ ] Aplikasi: persentase kinerja `null` ditulis "Belum ada data", bukan 0%. "Entri terkirim" tanpa bar, karena tidak ada targetnya (KD21).
-- [ ] Aplikasi: status server ditampilkan dengan label yang sama seperti di web (`KONFLIK` = "Perlu dicek").
+- [x] SDK: gabungkan entri lokal dan server berdasarkan `local_id`. Entri yang sama tampil sekali, dengan status server bila sudah ada.
+- [x] SDK: halaman memakai `next_cursor`. Kursor tidak diurai.
+- [x] SDK: gambar kecil diunduh dengan token, disimpan di cache terenkripsi atau folder pribadi, dibatasi 50 MB per akun, terlama dibuang.
+- [x] Aplikasi: thumbnail 48 px, atau inisial berwarna bila tanpa foto. Di Detail kiriman tanpa foto dipakai bidang berwarna dengan ikon gambar, bukan inisial.
+- [x] Aplikasi: gambar kecil dimuat saat terlihat; foto penuh saat sheet Detail kiriman dibuka.
+- [x] Aplikasi: entri ditolak menampilkan alasan dan tombol "Catat ulang" yang mengisi Input sebagai entri baru.
+- [x] Aplikasi: persentase kinerja `null` ditulis "Belum ada data", bukan 0%. "Entri terkirim" tanpa bar, karena tidak ada targetnya (KD21).
+- [x] Aplikasi: status server ditampilkan dengan label yang sama seperti di web (`KONFLIK` = "Perlu dicek").
 
 ## Kriteria terima
 
@@ -42,3 +42,21 @@
 | R3  | Detail entri orang lain dari tautan atau push: "Data tidak ditemukan" |
 | R4  | Catat ulang entri ditolak: `local_id` baru, entri lama tidak berubah |
 | R5  | Bulan tanpa data: kartu kosong yang jelas |
+
+## Hasil, 27 Des 2026
+
+| ID | Bukti |
+| -- | ----- |
+| R1 | `an_entry_that_was_just_sent_appears_once`; `history_test.dart`; terhadap server: `history_profile_and_the_other_phone` |
+| R2 | `scrolling_misses_and_repeats_nothing_while_entries_arrive`, `after_a_long_absence_the_list_starts_over_without_a_gap`; `history_test.dart` |
+| R3 | `an_entry_of_somebody_else_is_not_found`; layar di `history_test.dart` |
+| R4 | `history_test.dart`: Input terisi harga lama sebagai entri baru |
+| R5 | `a_month_without_anything_to_count_has_no_percentages`; kartu "Belum ada data" di `profile_test.dart` |
+
+- `history_profile_and_the_other_phone` berjalan terhadap `api-mobile` sungguhan (`make app/test/server`): dua ponsel satu akun melihat harga, detail,
+  dan foto yang sama; kinerja menghitung dua kiriman.
+- Riwayat memakai antrean yang sama dengan layar Sinkronisasi (L15), jadi status berubah di kedua tempat sekaligus.
+- Harga yang belum divalidasi diubah lewat `PATCH /v1/lapangan/harga/{id}`; ditahan di antrean selama luring.
+- Batas 50 MB: `photos_that_were_not_used_make_room`.
+- Tampilan dibandingkan dengan gambar 11, 12, dan 14; hasilnya disimpan sebagai golden.
+- **Belum:** menggulir riwayat panjang di ponsel terendah.

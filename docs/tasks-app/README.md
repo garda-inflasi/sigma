@@ -126,4 +126,7 @@ Yang ada di prototipe tetapi sengaja **tidak** dibangun: panel "Mode demo", titi
 | 07 | Kode selesai. Dua task terbuka: tugas latar dan pengingat 12 jam belum dibuktikan di ponsel |
 | 08 | Selesai; alur utama lulus di simulator iOS. **Menunggu tinjauan di ponsel** |
 | 09 | Selesai |
-| 10–13 | Belum dimulai |
+| 10 | Selesai |
+| 11 | Kode selesai. Dua task terbuka (papan klip, tiga kali gagal) dan P1–P12 menunggu ponsel |
+| 12 | Kode selesai, diuji dengan tiruan. Menunggu K9, Firebase, APNs, klien Google, dan isian tautan di server |
+| 13 | Belum dimulai. **Menunggu persetujuan** |

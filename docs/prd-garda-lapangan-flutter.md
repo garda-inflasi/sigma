@@ -1132,6 +1132,7 @@ stateDiagram-v2
   Sending --> Done: tersimpan, tanpa foto
   Sending --> Conflict: 409 HARGA_KONFLIK
   Conflict --> Pending: ubah harga atau catatan
+  Conflict --> Done: diputuskan di tempat lain
   Sending --> Rejected: 4xx lain
   Rejected --> Pending: diperbaiki petugas
   PhotoPending --> Done: foto tersimpan
@@ -1303,6 +1304,8 @@ nasihat hukum.
 - Token didaftarkan setelah masuk dan saat berganti. Keluar menghapus token, lalu mencabut sesi.
 - Isi push hanya `type` dan `id`. Aplikasi mengambil rinciannya lewat SDK, dan mengabaikan `id` yang bukan milik akun (404).
 - Peristiwa yang sama bisa datang dua kali; aplikasi menampilkannya sekali.
+- Tautan hanya dibaca `DeepLinkRouter`; tautan bawaan Flutter dimatikan karena akan menaruh token di riwayat navigasi.
+- Alamat situs ada di `config/<flavor>.json`; nilai Firebase dan Google di `config/<flavor>.local.json`, di luar git.
 - Tugas latar hanya memanggil `syncNow()`, saat ada jaringan, dan berhenti rapi bila waktunya habis.
 
 ## 19. Build dan rilis

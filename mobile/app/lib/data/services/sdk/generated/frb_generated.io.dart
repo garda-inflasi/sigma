@@ -3,11 +3,18 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/auth.dart';
+import 'api/code_of_conduct.dart';
 import 'api/error.dart';
+import 'api/price.dart';
+import 'api/reference_data.dart';
 import 'api/sdk.dart';
+import 'api/sync.dart';
+import 'api/tasks.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart_token_vault.dart';
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
@@ -23,16 +30,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdkPtr;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
   Sdk dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(dynamic raw);
 
   @protected
   Sdk dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(dynamic raw);
 
   @protected
+  FutureOr<VaultAnswer> Function(String) dco_decode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
+  FutureOr<VaultAnswer> Function(String, String?)
+  dco_decode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(dynamic raw);
+
+  @protected
+  Object dco_decode_DartOpaque(dynamic raw);
+
+  @protected
   Sdk dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(dynamic raw);
 
   @protected
+  RustStreamSink<AppEvent> dco_decode_StreamSink_app_event_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<SyncOverview> dco_decode_StreamSink_sync_overview_Sse(dynamic raw);
+
+  @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AppEvent dco_decode_app_event(dynamic raw);
 
   @protected
   AppVersionStatus dco_decode_app_version_status(dynamic raw);
@@ -41,22 +72,244 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  CodeOfConduct dco_decode_box_autoadd_code_of_conduct(dynamic raw);
+
+  @protected
+  Conflict dco_decode_box_autoadd_conflict(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  Location dco_decode_box_autoadd_location(dynamic raw);
+
+  @protected
+  MedianReference dco_decode_box_autoadd_median_reference(dynamic raw);
+
+  @protected
+  NewPriceEntry dco_decode_box_autoadd_new_price_entry(dynamic raw);
+
+  @protected
+  PriceDeviation dco_decode_box_autoadd_price_deviation(dynamic raw);
+
+  @protected
+  Profile dco_decode_box_autoadd_profile(dynamic raw);
+
+  @protected
+  ReferenceData dco_decode_box_autoadd_reference_data(dynamic raw);
+
+  @protected
+  RequiredAction dco_decode_box_autoadd_required_action(dynamic raw);
+
+  @protected
+  SdkException dco_decode_box_autoadd_sdk_exception(dynamic raw);
+
+  @protected
+  ServerStatus dco_decode_box_autoadd_server_status(dynamic raw);
+
+  @protected
+  Session dco_decode_box_autoadd_session(dynamic raw);
+
+  @protected
+  TaskDetail dco_decode_box_autoadd_task_detail(dynamic raw);
+
+  @protected
+  TaskList dco_decode_box_autoadd_task_list(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  CodeOfConduct dco_decode_code_of_conduct(dynamic raw);
+
+  @protected
+  CodeOfConductPoint dco_decode_code_of_conduct_point(dynamic raw);
+
+  @protected
+  Commodity dco_decode_commodity(dynamic raw);
+
+  @protected
+  Conflict dco_decode_conflict(dynamic raw);
+
+  @protected
+  DeviationLevel dco_decode_deviation_level(dynamic raw);
+
+  @protected
+  EntryState dco_decode_entry_state(dynamic raw);
 
   @protected
   ErrorAction dco_decode_error_action(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<CodeOfConductPoint> dco_decode_list_code_of_conduct_point(dynamic raw);
+
+  @protected
+  List<Commodity> dco_decode_list_commodity(dynamic raw);
+
+  @protected
+  List<Market> dco_decode_list_market(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<QueuedEntry> dco_decode_list_queued_entry(dynamic raw);
+
+  @protected
+  List<Task> dco_decode_list_task(dynamic raw);
+
+  @protected
+  List<TaskItem> dco_decode_list_task_item(dynamic raw);
+
+  @protected
+  Location dco_decode_location(dynamic raw);
+
+  @protected
+  LocationSource dco_decode_location_source(dynamic raw);
+
+  @protected
+  Market dco_decode_market(dynamic raw);
+
+  @protected
+  MarketDistance dco_decode_market_distance(dynamic raw);
+
+  @protected
+  MedianReference dco_decode_median_reference(dynamic raw);
+
+  @protected
+  NewPriceEntry dco_decode_new_price_entry(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  CodeOfConduct? dco_decode_opt_box_autoadd_code_of_conduct(dynamic raw);
+
+  @protected
+  Conflict? dco_decode_opt_box_autoadd_conflict(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  Location? dco_decode_opt_box_autoadd_location(dynamic raw);
+
+  @protected
+  MedianReference? dco_decode_opt_box_autoadd_median_reference(dynamic raw);
+
+  @protected
+  PriceDeviation? dco_decode_opt_box_autoadd_price_deviation(dynamic raw);
+
+  @protected
+  Profile? dco_decode_opt_box_autoadd_profile(dynamic raw);
+
+  @protected
+  ReferenceData? dco_decode_opt_box_autoadd_reference_data(dynamic raw);
+
+  @protected
+  RequiredAction? dco_decode_opt_box_autoadd_required_action(dynamic raw);
+
+  @protected
+  SdkException? dco_decode_opt_box_autoadd_sdk_exception(dynamic raw);
+
+  @protected
+  ServerStatus? dco_decode_opt_box_autoadd_server_status(dynamic raw);
+
+  @protected
+  Session? dco_decode_opt_box_autoadd_session(dynamic raw);
+
+  @protected
+  TaskDetail? dco_decode_opt_box_autoadd_task_detail(dynamic raw);
+
+  @protected
+  TaskList? dco_decode_opt_box_autoadd_task_list(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  PhotoState dco_decode_photo_state(dynamic raw);
+
+  @protected
+  PriceDeviation dco_decode_price_deviation(dynamic raw);
+
+  @protected
+  PriceType dco_decode_price_type(dynamic raw);
+
+  @protected
+  Profile dco_decode_profile(dynamic raw);
+
+  @protected
+  QueuedEntry dco_decode_queued_entry(dynamic raw);
+
+  @protected
+  ReferenceData dco_decode_reference_data(dynamic raw);
+
+  @protected
+  RequiredAction dco_decode_required_action(dynamic raw);
+
+  @protected
+  SavedPrice dco_decode_saved_price(dynamic raw);
+
+  @protected
   SdkException dco_decode_sdk_exception(dynamic raw);
+
+  @protected
+  ServerStatus dco_decode_server_status(dynamic raw);
+
+  @protected
+  Session dco_decode_session(dynamic raw);
+
+  @protected
+  SyncOutcome dco_decode_sync_outcome(dynamic raw);
+
+  @protected
+  SyncOverview dco_decode_sync_overview(dynamic raw);
+
+  @protected
+  SyncSummary dco_decode_sync_summary(dynamic raw);
+
+  @protected
+  SyncTrigger dco_decode_sync_trigger(dynamic raw);
+
+  @protected
+  Task dco_decode_task(dynamic raw);
+
+  @protected
+  TaskDetail dco_decode_task_detail(dynamic raw);
+
+  @protected
+  TaskItem dco_decode_task_item(dynamic raw);
+
+  @protected
+  TaskItemState dco_decode_task_item_state(dynamic raw);
+
+  @protected
+  TaskList dco_decode_task_list(dynamic raw);
+
+  @protected
+  TaskStatus dco_decode_task_status(dynamic raw);
+
+  @protected
+  TwoFactorConfirmation dco_decode_two_factor_confirmation(dynamic raw);
+
+  @protected
+  TwoFactorSetup dco_decode_two_factor_setup(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -65,7 +318,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_u_8(dynamic raw);
 
   @protected
+  void dco_decode_unit(dynamic raw);
+
+  @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  VaultAnswer dco_decode_vault_answer(dynamic raw);
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
   Sdk sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
@@ -78,12 +340,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Object sse_decode_DartOpaque(SseDeserializer deserializer);
+
+  @protected
   Sdk sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
     SseDeserializer deserializer,
   );
 
   @protected
+  RustStreamSink<AppEvent> sse_decode_StreamSink_app_event_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<SyncOverview> sse_decode_StreamSink_sync_overview_Sse(SseDeserializer deserializer);
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AppEvent sse_decode_app_event(SseDeserializer deserializer);
 
   @protected
   AppVersionStatus sse_decode_app_version_status(SseDeserializer deserializer);
@@ -92,22 +366,244 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  CodeOfConduct sse_decode_box_autoadd_code_of_conduct(SseDeserializer deserializer);
+
+  @protected
+  Conflict sse_decode_box_autoadd_conflict(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  Location sse_decode_box_autoadd_location(SseDeserializer deserializer);
+
+  @protected
+  MedianReference sse_decode_box_autoadd_median_reference(SseDeserializer deserializer);
+
+  @protected
+  NewPriceEntry sse_decode_box_autoadd_new_price_entry(SseDeserializer deserializer);
+
+  @protected
+  PriceDeviation sse_decode_box_autoadd_price_deviation(SseDeserializer deserializer);
+
+  @protected
+  Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer);
+
+  @protected
+  ReferenceData sse_decode_box_autoadd_reference_data(SseDeserializer deserializer);
+
+  @protected
+  RequiredAction sse_decode_box_autoadd_required_action(SseDeserializer deserializer);
+
+  @protected
+  SdkException sse_decode_box_autoadd_sdk_exception(SseDeserializer deserializer);
+
+  @protected
+  ServerStatus sse_decode_box_autoadd_server_status(SseDeserializer deserializer);
+
+  @protected
+  Session sse_decode_box_autoadd_session(SseDeserializer deserializer);
+
+  @protected
+  TaskDetail sse_decode_box_autoadd_task_detail(SseDeserializer deserializer);
+
+  @protected
+  TaskList sse_decode_box_autoadd_task_list(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  CodeOfConduct sse_decode_code_of_conduct(SseDeserializer deserializer);
+
+  @protected
+  CodeOfConductPoint sse_decode_code_of_conduct_point(SseDeserializer deserializer);
+
+  @protected
+  Commodity sse_decode_commodity(SseDeserializer deserializer);
+
+  @protected
+  Conflict sse_decode_conflict(SseDeserializer deserializer);
+
+  @protected
+  DeviationLevel sse_decode_deviation_level(SseDeserializer deserializer);
+
+  @protected
+  EntryState sse_decode_entry_state(SseDeserializer deserializer);
 
   @protected
   ErrorAction sse_decode_error_action(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<CodeOfConductPoint> sse_decode_list_code_of_conduct_point(SseDeserializer deserializer);
+
+  @protected
+  List<Commodity> sse_decode_list_commodity(SseDeserializer deserializer);
+
+  @protected
+  List<Market> sse_decode_list_market(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<QueuedEntry> sse_decode_list_queued_entry(SseDeserializer deserializer);
+
+  @protected
+  List<Task> sse_decode_list_task(SseDeserializer deserializer);
+
+  @protected
+  List<TaskItem> sse_decode_list_task_item(SseDeserializer deserializer);
+
+  @protected
+  Location sse_decode_location(SseDeserializer deserializer);
+
+  @protected
+  LocationSource sse_decode_location_source(SseDeserializer deserializer);
+
+  @protected
+  Market sse_decode_market(SseDeserializer deserializer);
+
+  @protected
+  MarketDistance sse_decode_market_distance(SseDeserializer deserializer);
+
+  @protected
+  MedianReference sse_decode_median_reference(SseDeserializer deserializer);
+
+  @protected
+  NewPriceEntry sse_decode_new_price_entry(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  CodeOfConduct? sse_decode_opt_box_autoadd_code_of_conduct(SseDeserializer deserializer);
+
+  @protected
+  Conflict? sse_decode_opt_box_autoadd_conflict(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  Location? sse_decode_opt_box_autoadd_location(SseDeserializer deserializer);
+
+  @protected
+  MedianReference? sse_decode_opt_box_autoadd_median_reference(SseDeserializer deserializer);
+
+  @protected
+  PriceDeviation? sse_decode_opt_box_autoadd_price_deviation(SseDeserializer deserializer);
+
+  @protected
+  Profile? sse_decode_opt_box_autoadd_profile(SseDeserializer deserializer);
+
+  @protected
+  ReferenceData? sse_decode_opt_box_autoadd_reference_data(SseDeserializer deserializer);
+
+  @protected
+  RequiredAction? sse_decode_opt_box_autoadd_required_action(SseDeserializer deserializer);
+
+  @protected
+  SdkException? sse_decode_opt_box_autoadd_sdk_exception(SseDeserializer deserializer);
+
+  @protected
+  ServerStatus? sse_decode_opt_box_autoadd_server_status(SseDeserializer deserializer);
+
+  @protected
+  Session? sse_decode_opt_box_autoadd_session(SseDeserializer deserializer);
+
+  @protected
+  TaskDetail? sse_decode_opt_box_autoadd_task_detail(SseDeserializer deserializer);
+
+  @protected
+  TaskList? sse_decode_opt_box_autoadd_task_list(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  PhotoState sse_decode_photo_state(SseDeserializer deserializer);
+
+  @protected
+  PriceDeviation sse_decode_price_deviation(SseDeserializer deserializer);
+
+  @protected
+  PriceType sse_decode_price_type(SseDeserializer deserializer);
+
+  @protected
+  Profile sse_decode_profile(SseDeserializer deserializer);
+
+  @protected
+  QueuedEntry sse_decode_queued_entry(SseDeserializer deserializer);
+
+  @protected
+  ReferenceData sse_decode_reference_data(SseDeserializer deserializer);
+
+  @protected
+  RequiredAction sse_decode_required_action(SseDeserializer deserializer);
+
+  @protected
+  SavedPrice sse_decode_saved_price(SseDeserializer deserializer);
+
+  @protected
   SdkException sse_decode_sdk_exception(SseDeserializer deserializer);
+
+  @protected
+  ServerStatus sse_decode_server_status(SseDeserializer deserializer);
+
+  @protected
+  Session sse_decode_session(SseDeserializer deserializer);
+
+  @protected
+  SyncOutcome sse_decode_sync_outcome(SseDeserializer deserializer);
+
+  @protected
+  SyncOverview sse_decode_sync_overview(SseDeserializer deserializer);
+
+  @protected
+  SyncSummary sse_decode_sync_summary(SseDeserializer deserializer);
+
+  @protected
+  SyncTrigger sse_decode_sync_trigger(SseDeserializer deserializer);
+
+  @protected
+  Task sse_decode_task(SseDeserializer deserializer);
+
+  @protected
+  TaskDetail sse_decode_task_detail(SseDeserializer deserializer);
+
+  @protected
+  TaskItem sse_decode_task_item(SseDeserializer deserializer);
+
+  @protected
+  TaskItemState sse_decode_task_item_state(SseDeserializer deserializer);
+
+  @protected
+  TaskList sse_decode_task_list(SseDeserializer deserializer);
+
+  @protected
+  TaskStatus sse_decode_task_status(SseDeserializer deserializer);
+
+  @protected
+  TwoFactorConfirmation sse_decode_two_factor_confirmation(SseDeserializer deserializer);
+
+  @protected
+  TwoFactorSetup sse_decode_two_factor_setup(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -116,10 +612,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
+  void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  VaultAnswer sse_decode_vault_answer(SseDeserializer deserializer);
+
+  @protected
+  void sse_encode_AnyhowException(AnyhowException self, SseSerializer serializer);
 
   @protected
   void sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
@@ -134,13 +636,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String, String?) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_DartOpaque(Object self, SseSerializer serializer);
+
+  @protected
   void sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
     Sdk self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_StreamSink_app_event_Sse(RustStreamSink<AppEvent> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_sync_overview_Sse(RustStreamSink<SyncOverview> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_app_event(AppEvent self, SseSerializer serializer);
 
   @protected
   void sse_encode_app_version_status(AppVersionStatus self, SseSerializer serializer);
@@ -149,22 +675,244 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_code_of_conduct(CodeOfConduct self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_conflict(Conflict self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_location(Location self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_median_reference(MedianReference self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_new_price_entry(NewPriceEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_price_deviation(PriceDeviation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_reference_data(ReferenceData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_required_action(RequiredAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_sdk_exception(SdkException self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_server_status(ServerStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_session(Session self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_task_detail(TaskDetail self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_task_list(TaskList self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_code_of_conduct(CodeOfConduct self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_code_of_conduct_point(CodeOfConductPoint self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_commodity(Commodity self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_conflict(Conflict self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_deviation_level(DeviationLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_entry_state(EntryState self, SseSerializer serializer);
 
   @protected
   void sse_encode_error_action(ErrorAction self, SseSerializer serializer);
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_code_of_conduct_point(List<CodeOfConductPoint> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_commodity(List<Commodity> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_market(List<Market> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_strict(Uint8List self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_queued_entry(List<QueuedEntry> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_task(List<Task> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_task_item(List<TaskItem> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_location(Location self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_location_source(LocationSource self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_market(Market self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_market_distance(MarketDistance self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_median_reference(MedianReference self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_new_price_entry(NewPriceEntry self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_code_of_conduct(CodeOfConduct? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_conflict(Conflict? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(PlatformInt64? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_location(Location? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_median_reference(MedianReference? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_price_deviation(PriceDeviation? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_profile(Profile? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_reference_data(ReferenceData? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_required_action(RequiredAction? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_sdk_exception(SdkException? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_server_status(ServerStatus? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_session(Session? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_task_detail(TaskDetail? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_task_list(TaskList? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_photo_state(PhotoState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_price_deviation(PriceDeviation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_price_type(PriceType self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_profile(Profile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_queued_entry(QueuedEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_reference_data(ReferenceData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_required_action(RequiredAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_saved_price(SavedPrice self, SseSerializer serializer);
+
+  @protected
   void sse_encode_sdk_exception(SdkException self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_server_status(ServerStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_session(Session self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sync_outcome(SyncOutcome self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sync_overview(SyncOverview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sync_summary(SyncSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sync_trigger(SyncTrigger self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task(Task self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_detail(TaskDetail self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_item(TaskItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_item_state(TaskItemState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_list(TaskList self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_task_status(TaskStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_two_factor_confirmation(TwoFactorConfirmation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_two_factor_setup(TwoFactorSetup self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
@@ -173,10 +921,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
+  void sse_encode_vault_answer(VaultAnswer self, SseSerializer serializer);
 }
 
 // Section: wire_class

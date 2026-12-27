@@ -3,31 +3,186 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../dart_token_vault.dart';
 import '../frb_generated.dart';
+import 'auth.dart';
+import 'code_of_conduct.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+import 'price.dart';
+import 'reference_data.dart';
+import 'sync.dart';
+import 'tasks.dart';
+part 'sdk.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`, `fmt`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Sdk>>
 abstract class Sdk implements RustOpaqueInterface {
+  /// Works offline; sent before any price.
+  Future<void> acceptCodeOfConduct({required String version});
+
+  Future<Session?> activateAccount({required String invitationToken, required String password});
+
+  /// Keeps the price and explains to the validator why it differs.
+  Future<QueuedEntry> addConflictNote({required String localId, required String note});
+
+  /// `None` when no code of conduct is in force, or none was loaded yet.
+  Future<CodeOfConduct?> cachedCodeOfConduct();
+
+  /// What is on the phone, without asking the server.
+  Future<ReferenceData?> cachedReferenceData();
+
+  Future<TaskDetail?> cachedTaskDetail({required String taskId});
+
+  /// `None` when the tasks were never loaded.
+  Future<TaskList?> cachedTasks();
+
+  void cancelTwoFactor();
+
+  Future<Session> changePassword({required String currentPassword, required String newPassword});
+
+  /// Changes a price that was not decided yet. Without a signal, only the last change is sent later.
+  Future<QueuedEntry> changePrice({
+    required String localId,
+    required PlatformInt64 price,
+    required String reason,
+  });
+
+  /// Uses the last answer while offline.
   Future<AppVersionStatus> checkAppVersion();
 
+  /// Removes photo files left behind when the app died while saving. Runs once at start.
+  Future<void> cleanUpPhotos();
+
+  /// Works offline; sent after all prices of the task.
+  Future<void> completeTask({required String taskId});
+
+  Future<TwoFactorConfirmation> confirmTwoFactor({required String code});
+
+  /// From the data that was loaded last, so it can run on every key press.
+  MedianReference? findMedian({
+    required String marketId,
+    required String commodityId,
+    required PriceType priceType,
+  });
+
+  AppVersionStatus lastAppVersionStatus();
+
+  Future<String?> lastEmail();
+
+  Future<CodeOfConduct?> loadCodeOfConduct();
+
+  Future<Profile?> loadProfile();
+
+  /// Asks the server at most once every 15 minutes.
+  Future<ReferenceData> loadReferenceData();
+
+  Future<TaskDetail> loadTaskDetail({required String taskId});
+
+  Future<TaskList> loadTasks();
+
   /// `folder` is the app's private folder. Later calls in the same process keep the settings of the first one.
-  static Sdk open({required String baseUrl, required String folder, required String appVersion}) =>
-      RustLib.instance.api.crateApiSdkSdkOpen(baseUrl: baseUrl, folder: folder, appVersion: appVersion);
+  static Sdk open({
+    required String baseUrl,
+    required String folder,
+    required String appVersion,
+    String? deviceName,
+    required FutureOr<VaultAnswer> Function(String) readVault,
+    required FutureOr<VaultAnswer> Function(String, String?) writeVault,
+  }) => RustLib.instance.api.crateApiSdkSdkOpen(
+    baseUrl: baseUrl,
+    folder: folder,
+    appVersion: appVersion,
+    deviceName: deviceName,
+    readVault: readVault,
+    writeVault: writeVault,
+  );
+
+  /// Fetches an entry that is only on the server, so it can be changed here.
+  Future<QueuedEntry> openServerEntry({required String serverId});
+
+  void postponeUpdate({required String version});
+
+  Future<void> requestPasswordReset({required String email});
+
+  /// `link_token` comes from the link in the email.
+  Future<void> resetPassword({required String linkToken, required String password});
+
+  /// Session on this phone, also offline. `None` means sign in.
+  Future<Session?> restoreSession();
+
+  /// Tells the server about sessions that were signed out offline.
+  Future<void> revokePendingSessions();
+
+  /// Never waits for the network. An error with the screen `kode-etik` means it must be accepted first.
+  Future<SavedPrice> savePrice({required NewPriceEntry entry});
+
+  Future<void> setAutomaticSync({required bool isAutomatic});
+
+  Future<void> setPhotosNeedWifi({required bool isNeeded});
+
+  Future<TwoFactorSetup> setUpTwoFactor();
+
+  /// `None` means that [`Self::verify_two_factor`] comes next.
+  Future<Session?> signIn({required String email, required String password});
+
+  /// Works offline. Call [`Self::revoke_pending_sessions`] afterwards. `discard_queue` deletes what was not sent.
+  Future<void> signOut({required bool discardQueue});
+
+  /// Needs a signal; without it nothing is deleted either.
+  Future<void> signOutEverywhere({required bool discardQueue});
+
+  /// Screens and background tasks both call this; there is never more than one round at a time.
+  Future<SyncSummary> syncNow({
+    required SyncTrigger trigger,
+    required bool isOnWifi,
+    PlatformInt64? timeLimitMs,
+  });
+
+  Future<SyncOverview> syncOverview();
+
+  Future<Session?> verifyTwoFactor({required String code, required bool isBackupCode});
+
+  Stream<AppEvent> watchEvents();
+
+  /// The overview now and after every change, at most four times a second. Ends with the session.
+  Stream<SyncOverview> watchSyncQueue();
+}
+
+@freezed
+sealed class AppEvent with _$AppEvent {
+  const AppEvent._();
+
+  const factory AppEvent.updateRequired() = AppEvent_UpdateRequired;
+
+  /// Sign in again. The queue stays.
+  const factory AppEvent.sessionEnded() = AppEvent_SessionEnded;
+  const factory AppEvent.actionRequired(RequiredAction field0) = AppEvent_ActionRequired;
+
+  /// The old data on this phone could not be read any more, so a new store was made.
+  const factory AppEvent.localDataLost() = AppEvent_LocalDataLost;
+
+  /// Whether `api-mobile` answers.
+  const factory AppEvent.connectionChanged(bool field0) = AppEvent_ConnectionChanged;
 }
 
 class AppVersionStatus {
   final bool isUpdateRequired;
 
+  /// A newer version that was not postponed yet.
+  final String? offeredVersion;
+
   /// `None` while the app is not in the store.
   final String? storeUrl;
+  final String? message;
 
-  const AppVersionStatus({required this.isUpdateRequired, this.storeUrl});
+  const AppVersionStatus({required this.isUpdateRequired, this.offeredVersion, this.storeUrl, this.message});
 
   @override
-  int get hashCode => isUpdateRequired.hashCode ^ storeUrl.hashCode;
+  int get hashCode =>
+      isUpdateRequired.hashCode ^ offeredVersion.hashCode ^ storeUrl.hashCode ^ message.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -35,5 +190,7 @@ class AppVersionStatus {
       other is AppVersionStatus &&
           runtimeType == other.runtimeType &&
           isUpdateRequired == other.isUpdateRequired &&
-          storeUrl == other.storeUrl;
+          offeredVersion == other.offeredVersion &&
+          storeUrl == other.storeUrl &&
+          message == other.message;
 }

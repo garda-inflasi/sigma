@@ -46,3 +46,6 @@ app.*.map.json
 
 # Built by `make app/build/android`
 /android/app/src/main/jniLibs/
+
+# Pictures of failed golden tests
+failures/

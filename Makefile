@@ -82,9 +82,15 @@ mobile/alur: ## Uji alur petugas terhadap citra (IMAGE_TAG) dengan basis data da
 mobile/beban: ## Ukur citra (IMAGE_TAG) di bawah beban: harga satuan, sinkron serentak, foto
 	python3 scripts/uji/beban_mobile.py
 
-.PHONY: app/check app/contract app/bridge app/build/android app/build/ios
+.PHONY: app/gallery app/goldens app/check app/contract app/bridge app/build/android app/build/ios
 app/check: ## Semua pemeriksaan aplikasi dan SDK: arsitektur, format, tipe kontrak, clippy, dependensi, tes
 	scripts/app/check.sh
+
+app/test/server: ## SDK terhadap api-mobile di kontainer uji, koneksi diputus-putus (IMAGE_TAG=...)
+	scripts/uji/sdk_mobile.py
+
+app/test/simulator: ## Alur utama aplikasi di simulator iOS terhadap api-mobile di kontainer uji (IMAGE_TAG=...)
+	scripts/uji/app_mobile.py
 
 app/contract: ## Tulis ulang tipe dan peta galat SDK dari openapi/mobile.json
 	cd mobile/sdk && cargo run -q -p contract-codegen && cargo fmt --all
@@ -92,11 +98,17 @@ app/contract: ## Tulis ulang tipe dan peta galat SDK dari openapi/mobile.json
 app/bridge: ## Buat ulang jembatan Dart dari mobile/sdk/crates/garda-sdk-ffi
 	cd mobile/app && flutter_rust_bridge_codegen generate
 
-app/build/android: ## APK rilis arm64 dan armv7, lengkap dengan SDK
-	scripts/app/build.sh android
+app/gallery: ## Galeri semua komponen di simulator atau ponsel yang tersambung (rasa dev)
+	cd mobile/app && flutter run --flavor dev -t lib/main_gallery.dart
 
-app/build/ios: ## Aplikasi iOS rilis tanpa tanda tangan, lengkap dengan SDK
-	scripts/app/build.sh ios
+app/goldens: ## Perbarui gambar golden; hanya di macOS, lalu periksa perbedaannya sebelum commit
+	cd mobile/app && TOOLCHAINS=com.apple.dt.toolchain.XcodeDefault flutter test --tags golden --update-goldens
+
+app/build/android: ## APK rilis arm64 dan armv7, lengkap dengan SDK (FLAVOR=dev|staging|prod)
+	scripts/app/build.sh android $(FLAVOR)
+
+app/build/ios: ## Aplikasi iOS rilis tanpa tanda tangan, lengkap dengan SDK (FLAVOR=dev|staging|prod)
+	scripts/app/build.sh ios $(FLAVOR)
 
 mobile/rilis: ## Catat kontrak sekarang sebagai yang dirilis; sesudah ini perubahan yang merusak menggagalkan mobile/periksa
 	python3 scripts/uji/kontrak_mobile.py rilis

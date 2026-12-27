@@ -3,10 +3,17 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/auth.dart';
+import 'api/code_of_conduct.dart';
 import 'api/error.dart';
+import 'api/price.dart';
+import 'api/reference_data.dart';
 import 'api/sdk.dart';
+import 'api/sync.dart';
+import 'api/tasks.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart_token_vault.dart';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -61,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1699711032;
+  int get rustContentHash => 1157581614;
 
   static const kDefaultExternalLibraryLoaderConfig = ExternalLibraryLoaderConfig(
     stem: 'garda_sdk_ffi',
@@ -72,9 +79,142 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiSdkSdkAcceptCodeOfConduct({required Sdk that, required String version});
+
+  Future<Session?> crateApiSdkSdkActivateAccount({
+    required Sdk that,
+    required String invitationToken,
+    required String password,
+  });
+
+  Future<QueuedEntry> crateApiSdkSdkAddConflictNote({
+    required Sdk that,
+    required String localId,
+    required String note,
+  });
+
+  Future<CodeOfConduct?> crateApiSdkSdkCachedCodeOfConduct({required Sdk that});
+
+  Future<ReferenceData?> crateApiSdkSdkCachedReferenceData({required Sdk that});
+
+  Future<TaskDetail?> crateApiSdkSdkCachedTaskDetail({required Sdk that, required String taskId});
+
+  Future<TaskList?> crateApiSdkSdkCachedTasks({required Sdk that});
+
+  void crateApiSdkSdkCancelTwoFactor({required Sdk that});
+
+  Future<Session> crateApiSdkSdkChangePassword({
+    required Sdk that,
+    required String currentPassword,
+    required String newPassword,
+  });
+
+  Future<QueuedEntry> crateApiSdkSdkChangePrice({
+    required Sdk that,
+    required String localId,
+    required PlatformInt64 price,
+    required String reason,
+  });
+
   Future<AppVersionStatus> crateApiSdkSdkCheckAppVersion({required Sdk that});
 
-  Sdk crateApiSdkSdkOpen({required String baseUrl, required String folder, required String appVersion});
+  Future<void> crateApiSdkSdkCleanUpPhotos({required Sdk that});
+
+  Future<void> crateApiSdkSdkCompleteTask({required Sdk that, required String taskId});
+
+  Future<TwoFactorConfirmation> crateApiSdkSdkConfirmTwoFactor({required Sdk that, required String code});
+
+  MedianReference? crateApiSdkSdkFindMedian({
+    required Sdk that,
+    required String marketId,
+    required String commodityId,
+    required PriceType priceType,
+  });
+
+  AppVersionStatus crateApiSdkSdkLastAppVersionStatus({required Sdk that});
+
+  Future<String?> crateApiSdkSdkLastEmail({required Sdk that});
+
+  Future<CodeOfConduct?> crateApiSdkSdkLoadCodeOfConduct({required Sdk that});
+
+  Future<Profile?> crateApiSdkSdkLoadProfile({required Sdk that});
+
+  Future<ReferenceData> crateApiSdkSdkLoadReferenceData({required Sdk that});
+
+  Future<TaskDetail> crateApiSdkSdkLoadTaskDetail({required Sdk that, required String taskId});
+
+  Future<TaskList> crateApiSdkSdkLoadTasks({required Sdk that});
+
+  Sdk crateApiSdkSdkOpen({
+    required String baseUrl,
+    required String folder,
+    required String appVersion,
+    String? deviceName,
+    required FutureOr<VaultAnswer> Function(String) readVault,
+    required FutureOr<VaultAnswer> Function(String, String?) writeVault,
+  });
+
+  Future<QueuedEntry> crateApiSdkSdkOpenServerEntry({required Sdk that, required String serverId});
+
+  void crateApiSdkSdkPostponeUpdate({required Sdk that, required String version});
+
+  Future<void> crateApiSdkSdkRequestPasswordReset({required Sdk that, required String email});
+
+  Future<void> crateApiSdkSdkResetPassword({
+    required Sdk that,
+    required String linkToken,
+    required String password,
+  });
+
+  Future<Session?> crateApiSdkSdkRestoreSession({required Sdk that});
+
+  Future<void> crateApiSdkSdkRevokePendingSessions({required Sdk that});
+
+  Future<SavedPrice> crateApiSdkSdkSavePrice({required Sdk that, required NewPriceEntry entry});
+
+  Future<void> crateApiSdkSdkSetAutomaticSync({required Sdk that, required bool isAutomatic});
+
+  Future<void> crateApiSdkSdkSetPhotosNeedWifi({required Sdk that, required bool isNeeded});
+
+  Future<TwoFactorSetup> crateApiSdkSdkSetUpTwoFactor({required Sdk that});
+
+  Future<Session?> crateApiSdkSdkSignIn({required Sdk that, required String email, required String password});
+
+  Future<void> crateApiSdkSdkSignOut({required Sdk that, required bool discardQueue});
+
+  Future<void> crateApiSdkSdkSignOutEverywhere({required Sdk that, required bool discardQueue});
+
+  Future<SyncSummary> crateApiSdkSdkSyncNow({
+    required Sdk that,
+    required SyncTrigger trigger,
+    required bool isOnWifi,
+    PlatformInt64? timeLimitMs,
+  });
+
+  Future<SyncOverview> crateApiSdkSdkSyncOverview({required Sdk that});
+
+  Future<Session?> crateApiSdkSdkVerifyTwoFactor({
+    required Sdk that,
+    required String code,
+    required bool isBackupCode,
+  });
+
+  Stream<AppEvent> crateApiSdkSdkWatchEvents({required Sdk that});
+
+  Stream<SyncOverview> crateApiSdkSdkWatchSyncQueue({required Sdk that});
+
+  PriceDeviation? crateApiReferenceDataCompareWithMedian({
+    required PlatformInt64 price,
+    required PlatformInt64 median,
+  });
+
+  MarketDistance crateApiReferenceDataMeasureDistance({
+    required double latitude,
+    required double longitude,
+    required double marketLatitude,
+    required double marketLongitude,
+    required int radiusMeters,
+  });
 
   RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Sdk;
 
@@ -92,6 +232,289 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiSdkSdkAcceptCodeOfConduct({required Sdk that, required String version}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(version, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkAcceptCodeOfConductConstMeta,
+        argValues: [that, version],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkAcceptCodeOfConductConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_accept_code_of_conduct", argNames: ["that", "version"]);
+
+  @override
+  Future<Session?> crateApiSdkSdkActivateAccount({
+    required Sdk that,
+    required String invitationToken,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(invitationToken, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_session,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkActivateAccountConstMeta,
+        argValues: [that, invitationToken, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkActivateAccountConstMeta => const TaskConstMeta(
+    debugName: "Sdk_activate_account",
+    argNames: ["that", "invitationToken", "password"],
+  );
+
+  @override
+  Future<QueuedEntry> crateApiSdkSdkAddConflictNote({
+    required Sdk that,
+    required String localId,
+    required String note,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(localId, serializer);
+          sse_encode_String(note, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_queued_entry,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkAddConflictNoteConstMeta,
+        argValues: [that, localId, note],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkAddConflictNoteConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_add_conflict_note", argNames: ["that", "localId", "note"]);
+
+  @override
+  Future<CodeOfConduct?> crateApiSdkSdkCachedCodeOfConduct({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_code_of_conduct,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkCachedCodeOfConductConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCachedCodeOfConductConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_cached_code_of_conduct", argNames: ["that"]);
+
+  @override
+  Future<ReferenceData?> crateApiSdkSdkCachedReferenceData({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_reference_data,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkCachedReferenceDataConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCachedReferenceDataConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_cached_reference_data", argNames: ["that"]);
+
+  @override
+  Future<TaskDetail?> crateApiSdkSdkCachedTaskDetail({required Sdk that, required String taskId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(taskId, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_task_detail,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkCachedTaskDetailConstMeta,
+        argValues: [that, taskId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCachedTaskDetailConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_cached_task_detail", argNames: ["that", "taskId"]);
+
+  @override
+  Future<TaskList?> crateApiSdkSdkCachedTasks({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_task_list,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkCachedTasksConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCachedTasksConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_cached_tasks", argNames: ["that"]);
+
+  @override
+  void crateApiSdkSdkCancelTwoFactor({required Sdk that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
+        constMeta: kCrateApiSdkSdkCancelTwoFactorConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCancelTwoFactorConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_cancel_two_factor", argNames: ["that"]);
+
+  @override
+  Future<Session> crateApiSdkSdkChangePassword({
+    required Sdk that,
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(currentPassword, serializer);
+          sse_encode_String(newPassword, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_session, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkChangePasswordConstMeta,
+        argValues: [that, currentPassword, newPassword],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkChangePasswordConstMeta => const TaskConstMeta(
+    debugName: "Sdk_change_password",
+    argNames: ["that", "currentPassword", "newPassword"],
+  );
+
+  @override
+  Future<QueuedEntry> crateApiSdkSdkChangePrice({
+    required Sdk that,
+    required String localId,
+    required PlatformInt64 price,
+    required String reason,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(localId, serializer);
+          sse_encode_i_64(price, serializer);
+          sse_encode_String(reason, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_queued_entry,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkChangePriceConstMeta,
+        argValues: [that, localId, price, reason],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkChangePriceConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_change_price", argNames: ["that", "localId", "price", "reason"]);
+
+  @override
   Future<AppVersionStatus> crateApiSdkSdkCheckAppVersion({required Sdk that}) {
     return handler.executeNormal(
       NormalTask(
@@ -101,12 +524,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1, port: port_);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11, port: port_);
         },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_app_version_status,
-          decodeErrorData: sse_decode_sdk_exception,
-        ),
+        codec: SseCodec(decodeSuccessData: sse_decode_app_version_status, decodeErrorData: null),
         constMeta: kCrateApiSdkSdkCheckAppVersionConstMeta,
         argValues: [that],
         apiImpl: this,
@@ -118,7 +538,295 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Sdk_check_app_version", argNames: ["that"]);
 
   @override
-  Sdk crateApiSdkSdkOpen({required String baseUrl, required String folder, required String appVersion}) {
+  Future<void> crateApiSdkSdkCleanUpPhotos({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkCleanUpPhotosConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCleanUpPhotosConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_clean_up_photos", argNames: ["that"]);
+
+  @override
+  Future<void> crateApiSdkSdkCompleteTask({required Sdk that, required String taskId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(taskId, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkCompleteTaskConstMeta,
+        argValues: [that, taskId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkCompleteTaskConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_complete_task", argNames: ["that", "taskId"]);
+
+  @override
+  Future<TwoFactorConfirmation> crateApiSdkSdkConfirmTwoFactor({required Sdk that, required String code}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_two_factor_confirmation,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkConfirmTwoFactorConstMeta,
+        argValues: [that, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkConfirmTwoFactorConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_confirm_two_factor", argNames: ["that", "code"]);
+
+  @override
+  MedianReference? crateApiSdkSdkFindMedian({
+    required Sdk that,
+    required String marketId,
+    required String commodityId,
+    required PriceType priceType,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(marketId, serializer);
+          sse_encode_String(commodityId, serializer);
+          sse_encode_price_type(priceType, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_median_reference,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSdkSdkFindMedianConstMeta,
+        argValues: [that, marketId, commodityId, priceType],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkFindMedianConstMeta => const TaskConstMeta(
+    debugName: "Sdk_find_median",
+    argNames: ["that", "marketId", "commodityId", "priceType"],
+  );
+
+  @override
+  AppVersionStatus crateApiSdkSdkLastAppVersionStatus({required Sdk that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_app_version_status, decodeErrorData: null),
+        constMeta: kCrateApiSdkSdkLastAppVersionStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLastAppVersionStatusConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_last_app_version_status", argNames: ["that"]);
+
+  @override
+  Future<String?> crateApiSdkSdkLastEmail({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_opt_String, decodeErrorData: null),
+        constMeta: kCrateApiSdkSdkLastEmailConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLastEmailConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_last_email", argNames: ["that"]);
+
+  @override
+  Future<CodeOfConduct?> crateApiSdkSdkLoadCodeOfConduct({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_code_of_conduct,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkLoadCodeOfConductConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLoadCodeOfConductConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_load_code_of_conduct", argNames: ["that"]);
+
+  @override
+  Future<Profile?> crateApiSdkSdkLoadProfile({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_profile,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkLoadProfileConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLoadProfileConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_load_profile", argNames: ["that"]);
+
+  @override
+  Future<ReferenceData> crateApiSdkSdkLoadReferenceData({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_reference_data,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkLoadReferenceDataConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLoadReferenceDataConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_load_reference_data", argNames: ["that"]);
+
+  @override
+  Future<TaskDetail> crateApiSdkSdkLoadTaskDetail({required Sdk that, required String taskId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(taskId, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_task_detail, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkLoadTaskDetailConstMeta,
+        argValues: [that, taskId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLoadTaskDetailConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_load_task_detail", argNames: ["that", "taskId"]);
+
+  @override
+  Future<TaskList> crateApiSdkSdkLoadTasks({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_task_list, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkLoadTasksConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkLoadTasksConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_load_tasks", argNames: ["that"]);
+
+  @override
+  Sdk crateApiSdkSdkOpen({
+    required String baseUrl,
+    required String folder,
+    required String appVersion,
+    String? deviceName,
+    required FutureOr<VaultAnswer> Function(String) readVault,
+    required FutureOr<VaultAnswer> Function(String, String?) writeVault,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -126,7 +834,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(baseUrl, serializer);
           sse_encode_String(folder, serializer);
           sse_encode_String(appVersion, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+          sse_encode_opt_String(deviceName, serializer);
+          sse_encode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(readVault, serializer);
+          sse_encode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(
+            writeVault,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -134,20 +848,632 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_sdk_exception,
         ),
         constMeta: kCrateApiSdkSdkOpenConstMeta,
-        argValues: [baseUrl, folder, appVersion],
+        argValues: [baseUrl, folder, appVersion, deviceName, readVault, writeVault],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiSdkSdkOpenConstMeta =>
-      const TaskConstMeta(debugName: "Sdk_open", argNames: ["baseUrl", "folder", "appVersion"]);
+  TaskConstMeta get kCrateApiSdkSdkOpenConstMeta => const TaskConstMeta(
+    debugName: "Sdk_open",
+    argNames: ["baseUrl", "folder", "appVersion", "deviceName", "readVault", "writeVault"],
+  );
+
+  @override
+  Future<QueuedEntry> crateApiSdkSdkOpenServerEntry({required Sdk that, required String serverId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(serverId, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_queued_entry,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkOpenServerEntryConstMeta,
+        argValues: [that, serverId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkOpenServerEntryConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_open_server_entry", argNames: ["that", "serverId"]);
+
+  @override
+  void crateApiSdkSdkPostponeUpdate({required Sdk that, required String version}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(version, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkPostponeUpdateConstMeta,
+        argValues: [that, version],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkPostponeUpdateConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_postpone_update", argNames: ["that", "version"]);
+
+  @override
+  Future<void> crateApiSdkSdkRequestPasswordReset({required Sdk that, required String email}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(email, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkRequestPasswordResetConstMeta,
+        argValues: [that, email],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkRequestPasswordResetConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_request_password_reset", argNames: ["that", "email"]);
+
+  @override
+  Future<void> crateApiSdkSdkResetPassword({
+    required Sdk that,
+    required String linkToken,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(linkToken, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkResetPasswordConstMeta,
+        argValues: [that, linkToken, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkResetPasswordConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_reset_password", argNames: ["that", "linkToken", "password"]);
+
+  @override
+  Future<Session?> crateApiSdkSdkRestoreSession({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_opt_box_autoadd_session, decodeErrorData: null),
+        constMeta: kCrateApiSdkSdkRestoreSessionConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkRestoreSessionConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_restore_session", argNames: ["that"]);
+
+  @override
+  Future<void> crateApiSdkSdkRevokePendingSessions({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
+        constMeta: kCrateApiSdkSdkRevokePendingSessionsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkRevokePendingSessionsConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_revoke_pending_sessions", argNames: ["that"]);
+
+  @override
+  Future<SavedPrice> crateApiSdkSdkSavePrice({required Sdk that, required NewPriceEntry entry}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_new_price_entry(entry, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_saved_price, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkSavePriceConstMeta,
+        argValues: [that, entry],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSavePriceConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_save_price", argNames: ["that", "entry"]);
+
+  @override
+  Future<void> crateApiSdkSdkSetAutomaticSync({required Sdk that, required bool isAutomatic}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_bool(isAutomatic, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkSetAutomaticSyncConstMeta,
+        argValues: [that, isAutomatic],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSetAutomaticSyncConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_set_automatic_sync", argNames: ["that", "isAutomatic"]);
+
+  @override
+  Future<void> crateApiSdkSdkSetPhotosNeedWifi({required Sdk that, required bool isNeeded}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_bool(isNeeded, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkSetPhotosNeedWifiConstMeta,
+        argValues: [that, isNeeded],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSetPhotosNeedWifiConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_set_photos_need_wifi", argNames: ["that", "isNeeded"]);
+
+  @override
+  Future<TwoFactorSetup> crateApiSdkSdkSetUpTwoFactor({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_two_factor_setup,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkSetUpTwoFactorConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSetUpTwoFactorConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_set_up_two_factor", argNames: ["that"]);
+
+  @override
+  Future<Session?> crateApiSdkSdkSignIn({
+    required Sdk that,
+    required String email,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(email, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_session,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkSignInConstMeta,
+        argValues: [that, email, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSignInConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_sign_in", argNames: ["that", "email", "password"]);
+
+  @override
+  Future<void> crateApiSdkSdkSignOut({required Sdk that, required bool discardQueue}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_bool(discardQueue, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkSignOutConstMeta,
+        argValues: [that, discardQueue],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSignOutConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_sign_out", argNames: ["that", "discardQueue"]);
+
+  @override
+  Future<void> crateApiSdkSdkSignOutEverywhere({required Sdk that, required bool discardQueue}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_bool(discardQueue, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_sdk_exception),
+        constMeta: kCrateApiSdkSdkSignOutEverywhereConstMeta,
+        argValues: [that, discardQueue],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSignOutEverywhereConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_sign_out_everywhere", argNames: ["that", "discardQueue"]);
+
+  @override
+  Future<SyncSummary> crateApiSdkSdkSyncNow({
+    required Sdk that,
+    required SyncTrigger trigger,
+    required bool isOnWifi,
+    PlatformInt64? timeLimitMs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_sync_trigger(trigger, serializer);
+          sse_encode_bool(isOnWifi, serializer);
+          sse_encode_opt_box_autoadd_i_64(timeLimitMs, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sync_summary,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkSyncNowConstMeta,
+        argValues: [that, trigger, isOnWifi, timeLimitMs],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSyncNowConstMeta => const TaskConstMeta(
+    debugName: "Sdk_sync_now",
+    argNames: ["that", "trigger", "isOnWifi", "timeLimitMs"],
+  );
+
+  @override
+  Future<SyncOverview> crateApiSdkSdkSyncOverview({required Sdk that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sync_overview,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkSyncOverviewConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkSyncOverviewConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_sync_overview", argNames: ["that"]);
+
+  @override
+  Future<Session?> crateApiSdkSdkVerifyTwoFactor({
+    required Sdk that,
+    required String code,
+    required bool isBackupCode,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          sse_encode_bool(isBackupCode, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_session,
+          decodeErrorData: sse_decode_sdk_exception,
+        ),
+        constMeta: kCrateApiSdkSdkVerifyTwoFactorConstMeta,
+        argValues: [that, code, isBackupCode],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkVerifyTwoFactorConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_verify_two_factor", argNames: ["that", "code", "isBackupCode"]);
+
+  @override
+  Stream<AppEvent> crateApiSdkSdkWatchEvents({required Sdk that}) {
+    final sink = RustStreamSink<AppEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+              that,
+              serializer,
+            );
+            sse_encode_StreamSink_app_event_Sse(sink, serializer);
+            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40, port: port_);
+          },
+          codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
+          constMeta: kCrateApiSdkSdkWatchEventsConstMeta,
+          argValues: [that, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkWatchEventsConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_watch_events", argNames: ["that", "sink"]);
+
+  @override
+  Stream<SyncOverview> crateApiSdkSdkWatchSyncQueue({required Sdk that}) {
+    final sink = RustStreamSink<SyncOverview>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
+              that,
+              serializer,
+            );
+            sse_encode_StreamSink_sync_overview_Sse(sink, serializer);
+            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41, port: port_);
+          },
+          codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
+          constMeta: kCrateApiSdkSdkWatchSyncQueueConstMeta,
+          argValues: [that, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiSdkSdkWatchSyncQueueConstMeta =>
+      const TaskConstMeta(debugName: "Sdk_watch_sync_queue", argNames: ["that", "sink"]);
+
+  @override
+  PriceDeviation? crateApiReferenceDataCompareWithMedian({
+    required PlatformInt64 price,
+    required PlatformInt64 median,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(price, serializer);
+          sse_encode_i_64(median, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_opt_box_autoadd_price_deviation, decodeErrorData: null),
+        constMeta: kCrateApiReferenceDataCompareWithMedianConstMeta,
+        argValues: [price, median],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiReferenceDataCompareWithMedianConstMeta =>
+      const TaskConstMeta(debugName: "compare_with_median", argNames: ["price", "median"]);
+
+  @override
+  MarketDistance crateApiReferenceDataMeasureDistance({
+    required double latitude,
+    required double longitude,
+    required double marketLatitude,
+    required double marketLongitude,
+    required int radiusMeters,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_f_64(latitude, serializer);
+          sse_encode_f_64(longitude, serializer);
+          sse_encode_f_64(marketLatitude, serializer);
+          sse_encode_f_64(marketLongitude, serializer);
+          sse_encode_i_32(radiusMeters, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_market_distance, decodeErrorData: null),
+        constMeta: kCrateApiReferenceDataMeasureDistanceConstMeta,
+        argValues: [latitude, longitude, marketLatitude, marketLongitude, radiusMeters],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiReferenceDataMeasureDistanceConstMeta => const TaskConstMeta(
+    debugName: "measure_distance",
+    argNames: ["latitude", "longitude", "marketLatitude", "marketLongitude", "radiusMeters"],
+  );
+
+  Future<void> Function(int, dynamic) encode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String) raw,
+  ) {
+    return (callId, rawArg0) async {
+      final arg0 = dco_decode_String(rawArg0);
+
+      Box<VaultAnswer>? rawOutput;
+      Box<AnyhowException>? rawError;
+      try {
+        rawOutput = Box(await raw(arg0));
+      } catch (e, s) {
+        rawError = Box(AnyhowException("$e\n\n$s"));
+      }
+
+      final serializer = SseSerializer(generalizedFrbRustBinding);
+      assert((rawOutput != null) ^ (rawError != null));
+      if (rawOutput != null) {
+        serializer.buffer.putUint8(0);
+        sse_encode_vault_answer(rawOutput.value, serializer);
+      } else {
+        serializer.buffer.putUint8(1);
+        sse_encode_AnyhowException(rawError!.value, serializer);
+      }
+      final output = serializer.intoRaw();
+
+      generalizedFrbRustBinding.dartFnDeliverOutput(
+        callId: callId,
+        ptr: output.ptr,
+        rustVecLen: output.rustVecLen,
+        dataLen: output.dataLen,
+      );
+    };
+  }
+
+  Future<void> Function(int, dynamic, dynamic)
+  encode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String, String?) raw,
+  ) {
+    return (callId, rawArg0, rawArg1) async {
+      final arg0 = dco_decode_String(rawArg0);
+      final arg1 = dco_decode_opt_String(rawArg1);
+
+      Box<VaultAnswer>? rawOutput;
+      Box<AnyhowException>? rawError;
+      try {
+        rawOutput = Box(await raw(arg0, arg1));
+      } catch (e, s) {
+        rawError = Box(AnyhowException("$e\n\n$s"));
+      }
+
+      final serializer = SseSerializer(generalizedFrbRustBinding);
+      assert((rawOutput != null) ^ (rawError != null));
+      if (rawOutput != null) {
+        serializer.buffer.putUint8(0);
+        sse_encode_vault_answer(rawOutput.value, serializer);
+      } else {
+        serializer.buffer.putUint8(1);
+        sse_encode_AnyhowException(rawError!.value, serializer);
+      }
+      final output = serializer.intoRaw();
+
+      generalizedFrbRustBinding.dartFnDeliverOutput(
+        callId: callId,
+        ptr: output.ptr,
+        rustVecLen: output.rustVecLen,
+        dataLen: output.dataLen,
+      );
+    };
+  }
 
   RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Sdk =>
       wire.rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk;
 
   RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Sdk =>
       wire.rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk;
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
 
   @protected
   Sdk dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(dynamic raw) {
@@ -162,9 +1488,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FutureOr<VaultAnswer> Function(String) dco_decode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError('');
+  }
+
+  @protected
+  FutureOr<VaultAnswer> Function(String, String?)
+  dco_decode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError('');
+  }
+
+  @protected
+  Object dco_decode_DartOpaque(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return decodeDartOpaque(raw, generalizedFrbRustBinding);
+  }
+
+  @protected
   Sdk dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return SdkImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<AppEvent> dco_decode_StreamSink_app_event_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  RustStreamSink<SyncOverview> dco_decode_StreamSink_sync_overview_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -174,13 +1533,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppEvent dco_decode_app_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return AppEvent_UpdateRequired();
+      case 1:
+        return AppEvent_SessionEnded();
+      case 2:
+        return AppEvent_ActionRequired(dco_decode_required_action(raw[1]));
+      case 3:
+        return AppEvent_LocalDataLost();
+      case 4:
+        return AppEvent_ConnectionChanged(dco_decode_bool(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   AppVersionStatus dco_decode_app_version_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return AppVersionStatus(
       isUpdateRequired: dco_decode_bool(arr[0]),
-      storeUrl: dco_decode_opt_String(arr[1]),
+      offeredVersion: dco_decode_opt_String(arr[1]),
+      storeUrl: dco_decode_opt_String(arr[2]),
+      message: dco_decode_opt_String(arr[3]),
     );
   }
 
@@ -191,9 +1571,157 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CodeOfConduct dco_decode_box_autoadd_code_of_conduct(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_code_of_conduct(raw);
+  }
+
+  @protected
+  Conflict dco_decode_box_autoadd_conflict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_conflict(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
+  }
+
+  @protected
+  Location dco_decode_box_autoadd_location(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_location(raw);
+  }
+
+  @protected
+  MedianReference dco_decode_box_autoadd_median_reference(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_median_reference(raw);
+  }
+
+  @protected
+  NewPriceEntry dco_decode_box_autoadd_new_price_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_new_price_entry(raw);
+  }
+
+  @protected
+  PriceDeviation dco_decode_box_autoadd_price_deviation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_price_deviation(raw);
+  }
+
+  @protected
+  Profile dco_decode_box_autoadd_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_profile(raw);
+  }
+
+  @protected
+  ReferenceData dco_decode_box_autoadd_reference_data(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_reference_data(raw);
+  }
+
+  @protected
+  RequiredAction dco_decode_box_autoadd_required_action(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_required_action(raw);
+  }
+
+  @protected
+  SdkException dco_decode_box_autoadd_sdk_exception(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sdk_exception(raw);
+  }
+
+  @protected
+  ServerStatus dco_decode_box_autoadd_server_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_server_status(raw);
+  }
+
+  @protected
+  Session dco_decode_box_autoadd_session(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_session(raw);
+  }
+
+  @protected
+  TaskDetail dco_decode_box_autoadd_task_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_task_detail(raw);
+  }
+
+  @protected
+  TaskList dco_decode_box_autoadd_task_list(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_task_list(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  CodeOfConduct dco_decode_code_of_conduct(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return CodeOfConduct(
+      version: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      points: dco_decode_list_code_of_conduct_point(arr[2]),
+      acceptedAt: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  CodeOfConductPoint dco_decode_code_of_conduct_point(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return CodeOfConductPoint(title: dco_decode_opt_String(arr[0]), text: dco_decode_String(arr[1]));
+  }
+
+  @protected
+  Commodity dco_decode_commodity(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Commodity(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      unit: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  Conflict dco_decode_conflict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return Conflict(
+      otherPrice: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      otherRecordedAt: dco_decode_opt_box_autoadd_i_64(arr[1]),
+      median: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      acceptsNote: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  DeviationLevel dco_decode_deviation_level(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DeviationLevel.values[raw as int];
+  }
+
+  @protected
+  EntryState dco_decode_entry_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return EntryState.values[raw as int];
   }
 
   @protected
@@ -214,9 +1742,146 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_isize(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<CodeOfConductPoint> dco_decode_list_code_of_conduct_point(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_code_of_conduct_point).toList();
+  }
+
+  @protected
+  List<Commodity> dco_decode_list_commodity(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_commodity).toList();
+  }
+
+  @protected
+  List<Market> dco_decode_list_market(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_market).toList();
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<QueuedEntry> dco_decode_list_queued_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_queued_entry).toList();
+  }
+
+  @protected
+  List<Task> dco_decode_list_task(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_task).toList();
+  }
+
+  @protected
+  List<TaskItem> dco_decode_list_task_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_task_item).toList();
+  }
+
+  @protected
+  Location dco_decode_location(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return Location(
+      latitude: dco_decode_f_64(arr[0]),
+      longitude: dco_decode_f_64(arr[1]),
+      accuracyMeters: dco_decode_f_64(arr[2]),
+      source: dco_decode_location_source(arr[3]),
+    );
+  }
+
+  @protected
+  LocationSource dco_decode_location_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LocationSource.values[raw as int];
+  }
+
+  @protected
+  Market dco_decode_market(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6) throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return Market(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      regencyCode: dco_decode_String(arr[2]),
+      latitude: dco_decode_f_64(arr[3]),
+      longitude: dco_decode_f_64(arr[4]),
+      radiusMeters: dco_decode_i_32(arr[5]),
+    );
+  }
+
+  @protected
+  MarketDistance dco_decode_market_distance(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MarketDistance(meters: dco_decode_f_64(arr[0]), isWithinRadius: dco_decode_bool(arr[1]));
+  }
+
+  @protected
+  MedianReference dco_decode_median_reference(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MedianReference(
+      median: dco_decode_i_64(arr[0]),
+      isRegency: dco_decode_bool(arr[1]),
+      sampleCount: dco_decode_i_64(arr[2]),
+    );
+  }
+
+  @protected
+  NewPriceEntry dco_decode_new_price_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8) throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return NewPriceEntry(
+      marketId: dco_decode_String(arr[0]),
+      commodityId: dco_decode_String(arr[1]),
+      priceType: dco_decode_price_type(arr[2]),
+      price: dco_decode_i_64(arr[3]),
+      location: dco_decode_opt_box_autoadd_location(arr[4]),
+      taskId: dco_decode_opt_String(arr[5]),
+      photoPath: dco_decode_opt_String(arr[6]),
+      replaces: dco_decode_opt_String(arr[7]),
+    );
   }
 
   @protected
@@ -226,23 +1891,363 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CodeOfConduct? dco_decode_opt_box_autoadd_code_of_conduct(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_code_of_conduct(raw);
+  }
+
+  @protected
+  Conflict? dco_decode_opt_box_autoadd_conflict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_conflict(raw);
+  }
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+  }
+
+  @protected
+  Location? dco_decode_opt_box_autoadd_location(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_location(raw);
+  }
+
+  @protected
+  MedianReference? dco_decode_opt_box_autoadd_median_reference(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_median_reference(raw);
+  }
+
+  @protected
+  PriceDeviation? dco_decode_opt_box_autoadd_price_deviation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_price_deviation(raw);
+  }
+
+  @protected
+  Profile? dco_decode_opt_box_autoadd_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_profile(raw);
+  }
+
+  @protected
+  ReferenceData? dco_decode_opt_box_autoadd_reference_data(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_reference_data(raw);
+  }
+
+  @protected
+  RequiredAction? dco_decode_opt_box_autoadd_required_action(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_required_action(raw);
+  }
+
+  @protected
+  SdkException? dco_decode_opt_box_autoadd_sdk_exception(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_sdk_exception(raw);
+  }
+
+  @protected
+  ServerStatus? dco_decode_opt_box_autoadd_server_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_server_status(raw);
+  }
+
+  @protected
+  Session? dco_decode_opt_box_autoadd_session(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_session(raw);
+  }
+
+  @protected
+  TaskDetail? dco_decode_opt_box_autoadd_task_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_task_detail(raw);
+  }
+
+  @protected
+  TaskList? dco_decode_opt_box_autoadd_task_list(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_task_list(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
   }
 
   @protected
+  PhotoState dco_decode_photo_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PhotoState.values[raw as int];
+  }
+
+  @protected
+  PriceDeviation dco_decode_price_deviation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PriceDeviation(
+      percent: dco_decode_f_64(arr[0]),
+      level: dco_decode_deviation_level(arr[1]),
+      isFar: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  PriceType dco_decode_price_type(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PriceType.values[raw as int];
+  }
+
+  @protected
+  Profile dco_decode_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Profile(
+      name: dco_decode_String(arr[0]),
+      regencyCode: dco_decode_opt_String(arr[1]),
+      regencyName: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  QueuedEntry dco_decode_queued_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 18) throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    return QueuedEntry(
+      localId: dco_decode_String(arr[0]),
+      serverId: dco_decode_opt_String(arr[1]),
+      marketId: dco_decode_String(arr[2]),
+      marketName: dco_decode_String(arr[3]),
+      commodityId: dco_decode_String(arr[4]),
+      commodityName: dco_decode_String(arr[5]),
+      unit: dco_decode_String(arr[6]),
+      priceType: dco_decode_price_type(arr[7]),
+      price: dco_decode_i_64(arr[8]),
+      recordedAt: dco_decode_i_64(arr[9]),
+      location: dco_decode_opt_box_autoadd_location(arr[10]),
+      taskId: dco_decode_opt_String(arr[11]),
+      state: dco_decode_entry_state(arr[12]),
+      photoState: dco_decode_photo_state(arr[13]),
+      photoPath: dco_decode_opt_String(arr[14]),
+      serverStatus: dco_decode_opt_box_autoadd_server_status(arr[15]),
+      conflict: dco_decode_opt_box_autoadd_conflict(arr[16]),
+      problem: dco_decode_opt_String(arr[17]),
+    );
+  }
+
+  @protected
+  ReferenceData dco_decode_reference_data(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ReferenceData(
+      markets: dco_decode_list_market(arr[0]),
+      commodities: dco_decode_list_commodity(arr[1]),
+      serverTime: dco_decode_i_64(arr[2]),
+      isFromCache: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  RequiredAction dco_decode_required_action(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return RequiredAction.values[raw as int];
+  }
+
+  @protected
+  SavedPrice dco_decode_saved_price(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SavedPrice(entry: dco_decode_queued_entry(arr[0]), isClockAhead: dco_decode_bool(arr[1]));
+  }
+
+  @protected
   SdkException dco_decode_sdk_exception(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5) throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6) throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return SdkException(
       action: dco_decode_error_action(arr[0]),
       message: dco_decode_String(arr[1]),
       code: dco_decode_opt_String(arr[2]),
       requestId: dco_decode_opt_String(arr[3]),
       retryAfterSeconds: dco_decode_opt_box_autoadd_u_32(arr[4]),
+      isOffline: dco_decode_bool(arr[5]),
     );
+  }
+
+  @protected
+  ServerStatus dco_decode_server_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ServerStatus.values[raw as int];
+  }
+
+  @protected
+  Session dco_decode_session(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Session(
+      accountId: dco_decode_String(arr[0]),
+      accountName: dco_decode_opt_String(arr[1]),
+      requiredAction: dco_decode_opt_box_autoadd_required_action(arr[2]),
+    );
+  }
+
+  @protected
+  SyncOutcome dco_decode_sync_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SyncOutcome.values[raw as int];
+  }
+
+  @protected
+  SyncOverview dco_decode_sync_overview(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11) throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return SyncOverview(
+      entries: dco_decode_list_queued_entry(arr[0]),
+      isRunning: dco_decode_bool(arr[1]),
+      sent: dco_decode_u_32(arr[2]),
+      total: dco_decode_u_32(arr[3]),
+      unsentCount: dco_decode_u_32(arr[4]),
+      waitingJobCount: dco_decode_u_32(arr[5]),
+      conflictCount: dco_decode_u_32(arr[6]),
+      lastSyncedAt: dco_decode_opt_box_autoadd_i_64(arr[7]),
+      isAutomatic: dco_decode_bool(arr[8]),
+      doPhotosNeedWifi: dco_decode_bool(arr[9]),
+      isAcceptanceRequired: dco_decode_bool(arr[10]),
+    );
+  }
+
+  @protected
+  SyncSummary dco_decode_sync_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6) throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return SyncSummary(
+      outcome: dco_decode_sync_outcome(arr[0]),
+      sentPrices: dco_decode_u_32(arr[1]),
+      sentPhotos: dco_decode_u_32(arr[2]),
+      error: dco_decode_opt_box_autoadd_sdk_exception(arr[3]),
+      retryAfterMs: dco_decode_opt_box_autoadd_i_64(arr[4]),
+      notices: dco_decode_list_String(arr[5]),
+    );
+  }
+
+  @protected
+  SyncTrigger dco_decode_sync_trigger(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SyncTrigger.values[raw as int];
+  }
+
+  @protected
+  Task dco_decode_task(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11) throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return Task(
+      id: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      code: dco_decode_opt_String(arr[2]),
+      marketId: dco_decode_String(arr[3]),
+      marketName: dco_decode_String(arr[4]),
+      priceType: dco_decode_price_type(arr[5]),
+      status: dco_decode_task_status(arr[6]),
+      completedCount: dco_decode_u_32(arr[7]),
+      target: dco_decode_u_32(arr[8]),
+      dueAt: dco_decode_i_64(arr[9]),
+      isCompletionQueued: dco_decode_bool(arr[10]),
+    );
+  }
+
+  @protected
+  TaskDetail dco_decode_task_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TaskDetail(task: dco_decode_task(arr[0]), items: dco_decode_list_task_item(arr[1]));
+  }
+
+  @protected
+  TaskItem dco_decode_task_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7) throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TaskItem(
+      commodityId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      unit: dco_decode_String(arr[2]),
+      state: dco_decode_task_item_state(arr[3]),
+      price: dco_decode_opt_box_autoadd_i_64(arr[4]),
+      localId: dco_decode_opt_String(arr[5]),
+      serverId: dco_decode_opt_String(arr[6]),
+    );
+  }
+
+  @protected
+  TaskItemState dco_decode_task_item_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return TaskItemState_NotFilled();
+      case 1:
+        return TaskItemState_Rejected();
+      case 2:
+        return TaskItemState_OnPhone();
+      case 3:
+        return TaskItemState_PhotoPending();
+      case 4:
+        return TaskItemState_OnServer(dco_decode_server_status(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  TaskList dco_decode_task_list(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return TaskList(
+      tasks: dco_decode_list_task(arr[0]),
+      serverTime: dco_decode_i_64(arr[1]),
+      isFromCache: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  TaskStatus dco_decode_task_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TaskStatus.values[raw as int];
+  }
+
+  @protected
+  TwoFactorConfirmation dco_decode_two_factor_confirmation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TwoFactorConfirmation(
+      session: dco_decode_session(arr[0]),
+      backupCodes: dco_decode_list_String(arr[1]),
+    );
+  }
+
+  @protected
+  TwoFactorSetup dco_decode_two_factor_setup(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TwoFactorSetup(secret: dco_decode_String(arr[0]), otpauthUrl: dco_decode_String(arr[1]));
   }
 
   @protected
@@ -258,9 +2263,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void dco_decode_unit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return;
+  }
+
+  @protected
   BigInt dco_decode_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeU64(raw);
+  }
+
+  @protected
+  VaultAnswer dco_decode_vault_answer(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return VaultAnswer_Done(dco_decode_opt_String(raw[1]));
+      case 1:
+        return VaultAnswer_Failed();
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
   }
 
   @protected
@@ -280,11 +2311,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Object sse_decode_DartOpaque(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_isize(deserializer);
+    return decodeDartOpaque(inner, generalizedFrbRustBinding);
+  }
+
+  @protected
   Sdk sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return SdkImpl.frbInternalSseDecode(sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  RustStreamSink<AppEvent> sse_decode_StreamSink_app_event_Sse(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<SyncOverview> sse_decode_StreamSink_sync_overview_Sse(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -295,11 +2345,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppEvent sse_decode_app_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return AppEvent_UpdateRequired();
+      case 1:
+        return AppEvent_SessionEnded();
+      case 2:
+        var var_field0 = sse_decode_required_action(deserializer);
+        return AppEvent_ActionRequired(var_field0);
+      case 3:
+        return AppEvent_LocalDataLost();
+      case 4:
+        var var_field0 = sse_decode_bool(deserializer);
+        return AppEvent_ConnectionChanged(var_field0);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
   AppVersionStatus sse_decode_app_version_status(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_isUpdateRequired = sse_decode_bool(deserializer);
+    var var_offeredVersion = sse_decode_opt_String(deserializer);
     var var_storeUrl = sse_decode_opt_String(deserializer);
-    return AppVersionStatus(isUpdateRequired: var_isUpdateRequired, storeUrl: var_storeUrl);
+    var var_message = sse_decode_opt_String(deserializer);
+    return AppVersionStatus(
+      isUpdateRequired: var_isUpdateRequired,
+      offeredVersion: var_offeredVersion,
+      storeUrl: var_storeUrl,
+      message: var_message,
+    );
   }
 
   @protected
@@ -309,9 +2389,160 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CodeOfConduct sse_decode_box_autoadd_code_of_conduct(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_code_of_conduct(deserializer));
+  }
+
+  @protected
+  Conflict sse_decode_box_autoadd_conflict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_conflict(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
+  Location sse_decode_box_autoadd_location(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_location(deserializer));
+  }
+
+  @protected
+  MedianReference sse_decode_box_autoadd_median_reference(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_median_reference(deserializer));
+  }
+
+  @protected
+  NewPriceEntry sse_decode_box_autoadd_new_price_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_new_price_entry(deserializer));
+  }
+
+  @protected
+  PriceDeviation sse_decode_box_autoadd_price_deviation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_price_deviation(deserializer));
+  }
+
+  @protected
+  Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_profile(deserializer));
+  }
+
+  @protected
+  ReferenceData sse_decode_box_autoadd_reference_data(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_reference_data(deserializer));
+  }
+
+  @protected
+  RequiredAction sse_decode_box_autoadd_required_action(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_required_action(deserializer));
+  }
+
+  @protected
+  SdkException sse_decode_box_autoadd_sdk_exception(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sdk_exception(deserializer));
+  }
+
+  @protected
+  ServerStatus sse_decode_box_autoadd_server_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_server_status(deserializer));
+  }
+
+  @protected
+  Session sse_decode_box_autoadd_session(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_session(deserializer));
+  }
+
+  @protected
+  TaskDetail sse_decode_box_autoadd_task_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_task_detail(deserializer));
+  }
+
+  @protected
+  TaskList sse_decode_box_autoadd_task_list(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_task_list(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  CodeOfConduct sse_decode_code_of_conduct(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_version = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_points = sse_decode_list_code_of_conduct_point(deserializer);
+    var var_acceptedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return CodeOfConduct(
+      version: var_version,
+      title: var_title,
+      points: var_points,
+      acceptedAt: var_acceptedAt,
+    );
+  }
+
+  @protected
+  CodeOfConductPoint sse_decode_code_of_conduct_point(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    return CodeOfConductPoint(title: var_title, text: var_text);
+  }
+
+  @protected
+  Commodity sse_decode_commodity(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_unit = sse_decode_String(deserializer);
+    return Commodity(id: var_id, name: var_name, unit: var_unit);
+  }
+
+  @protected
+  Conflict sse_decode_conflict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_otherPrice = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_otherRecordedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_median = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_acceptsNote = sse_decode_bool(deserializer);
+    return Conflict(
+      otherPrice: var_otherPrice,
+      otherRecordedAt: var_otherRecordedAt,
+      median: var_median,
+      acceptsNote: var_acceptsNote,
+    );
+  }
+
+  @protected
+  DeviationLevel sse_decode_deviation_level(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return DeviationLevel.values[inner];
+  }
+
+  @protected
+  EntryState sse_decode_entry_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return EntryState.values[inner];
   }
 
   @protected
@@ -335,10 +2566,199 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
+  }
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  PlatformInt64 sse_decode_isize(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CodeOfConductPoint> sse_decode_list_code_of_conduct_point(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CodeOfConductPoint>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_code_of_conduct_point(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Commodity> sse_decode_list_commodity(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Commodity>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_commodity(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Market> sse_decode_list_market(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Market>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_market(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<QueuedEntry> sse_decode_list_queued_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <QueuedEntry>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_queued_entry(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Task> sse_decode_list_task(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Task>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_task(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<TaskItem> sse_decode_list_task_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TaskItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_task_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  Location sse_decode_location(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_latitude = sse_decode_f_64(deserializer);
+    var var_longitude = sse_decode_f_64(deserializer);
+    var var_accuracyMeters = sse_decode_f_64(deserializer);
+    var var_source = sse_decode_location_source(deserializer);
+    return Location(
+      latitude: var_latitude,
+      longitude: var_longitude,
+      accuracyMeters: var_accuracyMeters,
+      source: var_source,
+    );
+  }
+
+  @protected
+  LocationSource sse_decode_location_source(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LocationSource.values[inner];
+  }
+
+  @protected
+  Market sse_decode_market(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_regencyCode = sse_decode_String(deserializer);
+    var var_latitude = sse_decode_f_64(deserializer);
+    var var_longitude = sse_decode_f_64(deserializer);
+    var var_radiusMeters = sse_decode_i_32(deserializer);
+    return Market(
+      id: var_id,
+      name: var_name,
+      regencyCode: var_regencyCode,
+      latitude: var_latitude,
+      longitude: var_longitude,
+      radiusMeters: var_radiusMeters,
+    );
+  }
+
+  @protected
+  MarketDistance sse_decode_market_distance(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_meters = sse_decode_f_64(deserializer);
+    var var_isWithinRadius = sse_decode_bool(deserializer);
+    return MarketDistance(meters: var_meters, isWithinRadius: var_isWithinRadius);
+  }
+
+  @protected
+  MedianReference sse_decode_median_reference(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_median = sse_decode_i_64(deserializer);
+    var var_isRegency = sse_decode_bool(deserializer);
+    var var_sampleCount = sse_decode_i_64(deserializer);
+    return MedianReference(median: var_median, isRegency: var_isRegency, sampleCount: var_sampleCount);
+  }
+
+  @protected
+  NewPriceEntry sse_decode_new_price_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_marketId = sse_decode_String(deserializer);
+    var var_commodityId = sse_decode_String(deserializer);
+    var var_priceType = sse_decode_price_type(deserializer);
+    var var_price = sse_decode_i_64(deserializer);
+    var var_location = sse_decode_opt_box_autoadd_location(deserializer);
+    var var_taskId = sse_decode_opt_String(deserializer);
+    var var_photoPath = sse_decode_opt_String(deserializer);
+    var var_replaces = sse_decode_opt_String(deserializer);
+    return NewPriceEntry(
+      marketId: var_marketId,
+      commodityId: var_commodityId,
+      priceType: var_priceType,
+      price: var_price,
+      location: var_location,
+      taskId: var_taskId,
+      photoPath: var_photoPath,
+      replaces: var_replaces,
+    );
   }
 
   @protected
@@ -347,6 +2767,160 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  CodeOfConduct? sse_decode_opt_box_autoadd_code_of_conduct(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_code_of_conduct(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Conflict? sse_decode_opt_box_autoadd_conflict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_conflict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Location? sse_decode_opt_box_autoadd_location(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_location(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  MedianReference? sse_decode_opt_box_autoadd_median_reference(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_median_reference(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PriceDeviation? sse_decode_opt_box_autoadd_price_deviation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_price_deviation(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Profile? sse_decode_opt_box_autoadd_profile(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_profile(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ReferenceData? sse_decode_opt_box_autoadd_reference_data(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_reference_data(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  RequiredAction? sse_decode_opt_box_autoadd_required_action(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_required_action(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SdkException? sse_decode_opt_box_autoadd_sdk_exception(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_sdk_exception(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ServerStatus? sse_decode_opt_box_autoadd_server_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_server_status(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Session? sse_decode_opt_box_autoadd_session(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_session(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TaskDetail? sse_decode_opt_box_autoadd_task_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_task_detail(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TaskList? sse_decode_opt_box_autoadd_task_list(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_task_list(deserializer));
     } else {
       return null;
     }
@@ -364,6 +2938,111 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PhotoState sse_decode_photo_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PhotoState.values[inner];
+  }
+
+  @protected
+  PriceDeviation sse_decode_price_deviation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_percent = sse_decode_f_64(deserializer);
+    var var_level = sse_decode_deviation_level(deserializer);
+    var var_isFar = sse_decode_bool(deserializer);
+    return PriceDeviation(percent: var_percent, level: var_level, isFar: var_isFar);
+  }
+
+  @protected
+  PriceType sse_decode_price_type(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PriceType.values[inner];
+  }
+
+  @protected
+  Profile sse_decode_profile(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_regencyCode = sse_decode_opt_String(deserializer);
+    var var_regencyName = sse_decode_opt_String(deserializer);
+    return Profile(name: var_name, regencyCode: var_regencyCode, regencyName: var_regencyName);
+  }
+
+  @protected
+  QueuedEntry sse_decode_queued_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_localId = sse_decode_String(deserializer);
+    var var_serverId = sse_decode_opt_String(deserializer);
+    var var_marketId = sse_decode_String(deserializer);
+    var var_marketName = sse_decode_String(deserializer);
+    var var_commodityId = sse_decode_String(deserializer);
+    var var_commodityName = sse_decode_String(deserializer);
+    var var_unit = sse_decode_String(deserializer);
+    var var_priceType = sse_decode_price_type(deserializer);
+    var var_price = sse_decode_i_64(deserializer);
+    var var_recordedAt = sse_decode_i_64(deserializer);
+    var var_location = sse_decode_opt_box_autoadd_location(deserializer);
+    var var_taskId = sse_decode_opt_String(deserializer);
+    var var_state = sse_decode_entry_state(deserializer);
+    var var_photoState = sse_decode_photo_state(deserializer);
+    var var_photoPath = sse_decode_opt_String(deserializer);
+    var var_serverStatus = sse_decode_opt_box_autoadd_server_status(deserializer);
+    var var_conflict = sse_decode_opt_box_autoadd_conflict(deserializer);
+    var var_problem = sse_decode_opt_String(deserializer);
+    return QueuedEntry(
+      localId: var_localId,
+      serverId: var_serverId,
+      marketId: var_marketId,
+      marketName: var_marketName,
+      commodityId: var_commodityId,
+      commodityName: var_commodityName,
+      unit: var_unit,
+      priceType: var_priceType,
+      price: var_price,
+      recordedAt: var_recordedAt,
+      location: var_location,
+      taskId: var_taskId,
+      state: var_state,
+      photoState: var_photoState,
+      photoPath: var_photoPath,
+      serverStatus: var_serverStatus,
+      conflict: var_conflict,
+      problem: var_problem,
+    );
+  }
+
+  @protected
+  ReferenceData sse_decode_reference_data(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_markets = sse_decode_list_market(deserializer);
+    var var_commodities = sse_decode_list_commodity(deserializer);
+    var var_serverTime = sse_decode_i_64(deserializer);
+    var var_isFromCache = sse_decode_bool(deserializer);
+    return ReferenceData(
+      markets: var_markets,
+      commodities: var_commodities,
+      serverTime: var_serverTime,
+      isFromCache: var_isFromCache,
+    );
+  }
+
+  @protected
+  RequiredAction sse_decode_required_action(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return RequiredAction.values[inner];
+  }
+
+  @protected
+  SavedPrice sse_decode_saved_price(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entry = sse_decode_queued_entry(deserializer);
+    var var_isClockAhead = sse_decode_bool(deserializer);
+    return SavedPrice(entry: var_entry, isClockAhead: var_isClockAhead);
+  }
+
+  @protected
   SdkException sse_decode_sdk_exception(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_action = sse_decode_error_action(deserializer);
@@ -371,13 +3050,209 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_code = sse_decode_opt_String(deserializer);
     var var_requestId = sse_decode_opt_String(deserializer);
     var var_retryAfterSeconds = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_isOffline = sse_decode_bool(deserializer);
     return SdkException(
       action: var_action,
       message: var_message,
       code: var_code,
       requestId: var_requestId,
       retryAfterSeconds: var_retryAfterSeconds,
+      isOffline: var_isOffline,
     );
+  }
+
+  @protected
+  ServerStatus sse_decode_server_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ServerStatus.values[inner];
+  }
+
+  @protected
+  Session sse_decode_session(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_accountId = sse_decode_String(deserializer);
+    var var_accountName = sse_decode_opt_String(deserializer);
+    var var_requiredAction = sse_decode_opt_box_autoadd_required_action(deserializer);
+    return Session(
+      accountId: var_accountId,
+      accountName: var_accountName,
+      requiredAction: var_requiredAction,
+    );
+  }
+
+  @protected
+  SyncOutcome sse_decode_sync_outcome(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SyncOutcome.values[inner];
+  }
+
+  @protected
+  SyncOverview sse_decode_sync_overview(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entries = sse_decode_list_queued_entry(deserializer);
+    var var_isRunning = sse_decode_bool(deserializer);
+    var var_sent = sse_decode_u_32(deserializer);
+    var var_total = sse_decode_u_32(deserializer);
+    var var_unsentCount = sse_decode_u_32(deserializer);
+    var var_waitingJobCount = sse_decode_u_32(deserializer);
+    var var_conflictCount = sse_decode_u_32(deserializer);
+    var var_lastSyncedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_isAutomatic = sse_decode_bool(deserializer);
+    var var_doPhotosNeedWifi = sse_decode_bool(deserializer);
+    var var_isAcceptanceRequired = sse_decode_bool(deserializer);
+    return SyncOverview(
+      entries: var_entries,
+      isRunning: var_isRunning,
+      sent: var_sent,
+      total: var_total,
+      unsentCount: var_unsentCount,
+      waitingJobCount: var_waitingJobCount,
+      conflictCount: var_conflictCount,
+      lastSyncedAt: var_lastSyncedAt,
+      isAutomatic: var_isAutomatic,
+      doPhotosNeedWifi: var_doPhotosNeedWifi,
+      isAcceptanceRequired: var_isAcceptanceRequired,
+    );
+  }
+
+  @protected
+  SyncSummary sse_decode_sync_summary(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_outcome = sse_decode_sync_outcome(deserializer);
+    var var_sentPrices = sse_decode_u_32(deserializer);
+    var var_sentPhotos = sse_decode_u_32(deserializer);
+    var var_error = sse_decode_opt_box_autoadd_sdk_exception(deserializer);
+    var var_retryAfterMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_notices = sse_decode_list_String(deserializer);
+    return SyncSummary(
+      outcome: var_outcome,
+      sentPrices: var_sentPrices,
+      sentPhotos: var_sentPhotos,
+      error: var_error,
+      retryAfterMs: var_retryAfterMs,
+      notices: var_notices,
+    );
+  }
+
+  @protected
+  SyncTrigger sse_decode_sync_trigger(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SyncTrigger.values[inner];
+  }
+
+  @protected
+  Task sse_decode_task(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_code = sse_decode_opt_String(deserializer);
+    var var_marketId = sse_decode_String(deserializer);
+    var var_marketName = sse_decode_String(deserializer);
+    var var_priceType = sse_decode_price_type(deserializer);
+    var var_status = sse_decode_task_status(deserializer);
+    var var_completedCount = sse_decode_u_32(deserializer);
+    var var_target = sse_decode_u_32(deserializer);
+    var var_dueAt = sse_decode_i_64(deserializer);
+    var var_isCompletionQueued = sse_decode_bool(deserializer);
+    return Task(
+      id: var_id,
+      title: var_title,
+      code: var_code,
+      marketId: var_marketId,
+      marketName: var_marketName,
+      priceType: var_priceType,
+      status: var_status,
+      completedCount: var_completedCount,
+      target: var_target,
+      dueAt: var_dueAt,
+      isCompletionQueued: var_isCompletionQueued,
+    );
+  }
+
+  @protected
+  TaskDetail sse_decode_task_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_task = sse_decode_task(deserializer);
+    var var_items = sse_decode_list_task_item(deserializer);
+    return TaskDetail(task: var_task, items: var_items);
+  }
+
+  @protected
+  TaskItem sse_decode_task_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_commodityId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_unit = sse_decode_String(deserializer);
+    var var_state = sse_decode_task_item_state(deserializer);
+    var var_price = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_localId = sse_decode_opt_String(deserializer);
+    var var_serverId = sse_decode_opt_String(deserializer);
+    return TaskItem(
+      commodityId: var_commodityId,
+      name: var_name,
+      unit: var_unit,
+      state: var_state,
+      price: var_price,
+      localId: var_localId,
+      serverId: var_serverId,
+    );
+  }
+
+  @protected
+  TaskItemState sse_decode_task_item_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return TaskItemState_NotFilled();
+      case 1:
+        return TaskItemState_Rejected();
+      case 2:
+        return TaskItemState_OnPhone();
+      case 3:
+        return TaskItemState_PhotoPending();
+      case 4:
+        var var_field0 = sse_decode_server_status(deserializer);
+        return TaskItemState_OnServer(var_field0);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  TaskList sse_decode_task_list(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tasks = sse_decode_list_task(deserializer);
+    var var_serverTime = sse_decode_i_64(deserializer);
+    var var_isFromCache = sse_decode_bool(deserializer);
+    return TaskList(tasks: var_tasks, serverTime: var_serverTime, isFromCache: var_isFromCache);
+  }
+
+  @protected
+  TaskStatus sse_decode_task_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TaskStatus.values[inner];
+  }
+
+  @protected
+  TwoFactorConfirmation sse_decode_two_factor_confirmation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_session = sse_decode_session(deserializer);
+    var var_backupCodes = sse_decode_list_String(deserializer);
+    return TwoFactorConfirmation(session: var_session, backupCodes: var_backupCodes);
+  }
+
+  @protected
+  TwoFactorSetup sse_decode_two_factor_setup(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_secret = sse_decode_String(deserializer);
+    var var_otpauthUrl = sse_decode_String(deserializer);
+    return TwoFactorSetup(secret: var_secret, otpauthUrl: var_otpauthUrl);
   }
 
   @protected
@@ -393,15 +3268,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_decode_unit(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
   }
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
+  VaultAnswer sse_decode_vault_answer(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_field0 = sse_decode_opt_String(deserializer);
+        return VaultAnswer_Done(var_field0);
+      case 1:
+        return VaultAnswer_Failed();
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  void sse_encode_AnyhowException(AnyhowException self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.message, serializer);
   }
 
   @protected
@@ -423,6 +3319,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_DartOpaque(encode_DartFn_Inputs_String_Output_vault_answer_AnyhowException(self), serializer);
+  }
+
+  @protected
+  void sse_encode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(
+    FutureOr<VaultAnswer> Function(String, String?) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_DartOpaque(
+      encode_DartFn_Inputs_String_opt_String_Output_vault_answer_AnyhowException(self),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_DartOpaque(Object self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_isize(
+      PlatformPointerUtil.ptrToPlatformInt64(
+        encodeDartOpaque(self, portManager.dartHandlerPort, generalizedFrbRustBinding),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSdk(
     Sdk self,
     SseSerializer serializer,
@@ -432,16 +3360,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_StreamSink_app_event_Sse(RustStreamSink<AppEvent> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(decodeSuccessData: sse_decode_app_event, decodeErrorData: sse_decode_AnyhowException),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_sync_overview_Sse(RustStreamSink<SyncOverview> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sync_overview,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
   }
 
   @protected
+  void sse_encode_app_event(AppEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case AppEvent_UpdateRequired():
+        sse_encode_i_32(0, serializer);
+      case AppEvent_SessionEnded():
+        sse_encode_i_32(1, serializer);
+      case AppEvent_ActionRequired(field0: final field0):
+        sse_encode_i_32(2, serializer);
+        sse_encode_required_action(field0, serializer);
+      case AppEvent_LocalDataLost():
+        sse_encode_i_32(3, serializer);
+      case AppEvent_ConnectionChanged(field0: final field0):
+        sse_encode_i_32(4, serializer);
+        sse_encode_bool(field0, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_app_version_status(AppVersionStatus self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.isUpdateRequired, serializer);
+    sse_encode_opt_String(self.offeredVersion, serializer);
     sse_encode_opt_String(self.storeUrl, serializer);
+    sse_encode_opt_String(self.message, serializer);
   }
 
   @protected
@@ -451,9 +3425,144 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_code_of_conduct(CodeOfConduct self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_code_of_conduct(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_conflict(Conflict self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_conflict(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_location(Location self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_location(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_median_reference(MedianReference self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_median_reference(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_new_price_entry(NewPriceEntry self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_new_price_entry(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_price_deviation(PriceDeviation self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_price_deviation(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_profile(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_reference_data(ReferenceData self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_reference_data(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_required_action(RequiredAction self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_required_action(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sdk_exception(SdkException self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sdk_exception(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_server_status(ServerStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_server_status(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_session(Session self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_session(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_task_detail(TaskDetail self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_task_detail(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_task_list(TaskList self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_task_list(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_code_of_conduct(CodeOfConduct self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.version, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_list_code_of_conduct_point(self.points, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.acceptedAt, serializer);
+  }
+
+  @protected
+  void sse_encode_code_of_conduct_point(CodeOfConductPoint self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_String(self.text, serializer);
+  }
+
+  @protected
+  void sse_encode_commodity(Commodity self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.unit, serializer);
+  }
+
+  @protected
+  void sse_encode_conflict(Conflict self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.otherPrice, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.otherRecordedAt, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.median, serializer);
+    sse_encode_bool(self.acceptsNote, serializer);
+  }
+
+  @protected
+  void sse_encode_deviation_level(DeviationLevel self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_entry_state(EntryState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -473,10 +3582,151 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_isize(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_code_of_conduct_point(List<CodeOfConductPoint> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_code_of_conduct_point(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_commodity(List<Commodity> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_commodity(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_market(List<Market> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_market(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(Uint8List self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_queued_entry(List<QueuedEntry> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_queued_entry(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_task(List<Task> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_task(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_task_item(List<TaskItem> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_task_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_location(Location self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.latitude, serializer);
+    sse_encode_f_64(self.longitude, serializer);
+    sse_encode_f_64(self.accuracyMeters, serializer);
+    sse_encode_location_source(self.source, serializer);
+  }
+
+  @protected
+  void sse_encode_location_source(LocationSource self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_market(Market self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.regencyCode, serializer);
+    sse_encode_f_64(self.latitude, serializer);
+    sse_encode_f_64(self.longitude, serializer);
+    sse_encode_i_32(self.radiusMeters, serializer);
+  }
+
+  @protected
+  void sse_encode_market_distance(MarketDistance self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.meters, serializer);
+    sse_encode_bool(self.isWithinRadius, serializer);
+  }
+
+  @protected
+  void sse_encode_median_reference(MedianReference self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.median, serializer);
+    sse_encode_bool(self.isRegency, serializer);
+    sse_encode_i_64(self.sampleCount, serializer);
+  }
+
+  @protected
+  void sse_encode_new_price_entry(NewPriceEntry self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.marketId, serializer);
+    sse_encode_String(self.commodityId, serializer);
+    sse_encode_price_type(self.priceType, serializer);
+    sse_encode_i_64(self.price, serializer);
+    sse_encode_opt_box_autoadd_location(self.location, serializer);
+    sse_encode_opt_String(self.taskId, serializer);
+    sse_encode_opt_String(self.photoPath, serializer);
+    sse_encode_opt_String(self.replaces, serializer);
   }
 
   @protected
@@ -486,6 +3736,146 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_code_of_conduct(CodeOfConduct? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_code_of_conduct(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_conflict(Conflict? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_conflict(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(PlatformInt64? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_location(Location? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_location(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_median_reference(MedianReference? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_median_reference(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_price_deviation(PriceDeviation? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_price_deviation(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_profile(Profile? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_profile(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_reference_data(ReferenceData? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_reference_data(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_required_action(RequiredAction? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_required_action(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_sdk_exception(SdkException? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_sdk_exception(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_server_status(ServerStatus? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_server_status(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_session(Session? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_session(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_task_detail(TaskDetail? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_task_detail(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_task_list(TaskList? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_task_list(self, serializer);
     }
   }
 
@@ -500,6 +3890,79 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_photo_state(PhotoState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_price_deviation(PriceDeviation self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self.percent, serializer);
+    sse_encode_deviation_level(self.level, serializer);
+    sse_encode_bool(self.isFar, serializer);
+  }
+
+  @protected
+  void sse_encode_price_type(PriceType self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_profile(Profile self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.regencyCode, serializer);
+    sse_encode_opt_String(self.regencyName, serializer);
+  }
+
+  @protected
+  void sse_encode_queued_entry(QueuedEntry self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.localId, serializer);
+    sse_encode_opt_String(self.serverId, serializer);
+    sse_encode_String(self.marketId, serializer);
+    sse_encode_String(self.marketName, serializer);
+    sse_encode_String(self.commodityId, serializer);
+    sse_encode_String(self.commodityName, serializer);
+    sse_encode_String(self.unit, serializer);
+    sse_encode_price_type(self.priceType, serializer);
+    sse_encode_i_64(self.price, serializer);
+    sse_encode_i_64(self.recordedAt, serializer);
+    sse_encode_opt_box_autoadd_location(self.location, serializer);
+    sse_encode_opt_String(self.taskId, serializer);
+    sse_encode_entry_state(self.state, serializer);
+    sse_encode_photo_state(self.photoState, serializer);
+    sse_encode_opt_String(self.photoPath, serializer);
+    sse_encode_opt_box_autoadd_server_status(self.serverStatus, serializer);
+    sse_encode_opt_box_autoadd_conflict(self.conflict, serializer);
+    sse_encode_opt_String(self.problem, serializer);
+  }
+
+  @protected
+  void sse_encode_reference_data(ReferenceData self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_market(self.markets, serializer);
+    sse_encode_list_commodity(self.commodities, serializer);
+    sse_encode_i_64(self.serverTime, serializer);
+    sse_encode_bool(self.isFromCache, serializer);
+  }
+
+  @protected
+  void sse_encode_required_action(RequiredAction self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_saved_price(SavedPrice self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_queued_entry(self.entry, serializer);
+    sse_encode_bool(self.isClockAhead, serializer);
+  }
+
+  @protected
   void sse_encode_sdk_exception(SdkException self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_error_action(self.action, serializer);
@@ -507,6 +3970,141 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.code, serializer);
     sse_encode_opt_String(self.requestId, serializer);
     sse_encode_opt_box_autoadd_u_32(self.retryAfterSeconds, serializer);
+    sse_encode_bool(self.isOffline, serializer);
+  }
+
+  @protected
+  void sse_encode_server_status(ServerStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_session(Session self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.accountId, serializer);
+    sse_encode_opt_String(self.accountName, serializer);
+    sse_encode_opt_box_autoadd_required_action(self.requiredAction, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_outcome(SyncOutcome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_overview(SyncOverview self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_queued_entry(self.entries, serializer);
+    sse_encode_bool(self.isRunning, serializer);
+    sse_encode_u_32(self.sent, serializer);
+    sse_encode_u_32(self.total, serializer);
+    sse_encode_u_32(self.unsentCount, serializer);
+    sse_encode_u_32(self.waitingJobCount, serializer);
+    sse_encode_u_32(self.conflictCount, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.lastSyncedAt, serializer);
+    sse_encode_bool(self.isAutomatic, serializer);
+    sse_encode_bool(self.doPhotosNeedWifi, serializer);
+    sse_encode_bool(self.isAcceptanceRequired, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_summary(SyncSummary self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sync_outcome(self.outcome, serializer);
+    sse_encode_u_32(self.sentPrices, serializer);
+    sse_encode_u_32(self.sentPhotos, serializer);
+    sse_encode_opt_box_autoadd_sdk_exception(self.error, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.retryAfterMs, serializer);
+    sse_encode_list_String(self.notices, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_trigger(SyncTrigger self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_task(Task self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_String(self.code, serializer);
+    sse_encode_String(self.marketId, serializer);
+    sse_encode_String(self.marketName, serializer);
+    sse_encode_price_type(self.priceType, serializer);
+    sse_encode_task_status(self.status, serializer);
+    sse_encode_u_32(self.completedCount, serializer);
+    sse_encode_u_32(self.target, serializer);
+    sse_encode_i_64(self.dueAt, serializer);
+    sse_encode_bool(self.isCompletionQueued, serializer);
+  }
+
+  @protected
+  void sse_encode_task_detail(TaskDetail self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_task(self.task, serializer);
+    sse_encode_list_task_item(self.items, serializer);
+  }
+
+  @protected
+  void sse_encode_task_item(TaskItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.commodityId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.unit, serializer);
+    sse_encode_task_item_state(self.state, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.price, serializer);
+    sse_encode_opt_String(self.localId, serializer);
+    sse_encode_opt_String(self.serverId, serializer);
+  }
+
+  @protected
+  void sse_encode_task_item_state(TaskItemState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case TaskItemState_NotFilled():
+        sse_encode_i_32(0, serializer);
+      case TaskItemState_Rejected():
+        sse_encode_i_32(1, serializer);
+      case TaskItemState_OnPhone():
+        sse_encode_i_32(2, serializer);
+      case TaskItemState_PhotoPending():
+        sse_encode_i_32(3, serializer);
+      case TaskItemState_OnServer(field0: final field0):
+        sse_encode_i_32(4, serializer);
+        sse_encode_server_status(field0, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_task_list(TaskList self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_task(self.tasks, serializer);
+    sse_encode_i_64(self.serverTime, serializer);
+    sse_encode_bool(self.isFromCache, serializer);
+  }
+
+  @protected
+  void sse_encode_task_status(TaskStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_two_factor_confirmation(TwoFactorConfirmation self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_session(self.session, serializer);
+    sse_encode_list_String(self.backupCodes, serializer);
+  }
+
+  @protected
+  void sse_encode_two_factor_setup(TwoFactorSetup self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.secret, serializer);
+    sse_encode_String(self.otpauthUrl, serializer);
   }
 
   @protected
@@ -522,15 +4120,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_unit(void self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
   }
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
+  void sse_encode_vault_answer(VaultAnswer self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
+    switch (self) {
+      case VaultAnswer_Done(field0: final field0):
+        sse_encode_i_32(0, serializer);
+        sse_encode_opt_String(field0, serializer);
+      case VaultAnswer_Failed():
+        sse_encode_i_32(1, serializer);
+    }
   }
 }
 
@@ -549,6 +4158,161 @@ class SdkImpl extends RustOpaque implements Sdk {
     rustArcDecrementStrongCountPtr: RustLib.instance.api.rust_arc_decrement_strong_count_SdkPtr,
   );
 
+  /// Works offline; sent before any price.
+  Future<void> acceptCodeOfConduct({required String version}) =>
+      RustLib.instance.api.crateApiSdkSdkAcceptCodeOfConduct(that: this, version: version);
+
+  Future<Session?> activateAccount({required String invitationToken, required String password}) => RustLib
+      .instance
+      .api
+      .crateApiSdkSdkActivateAccount(that: this, invitationToken: invitationToken, password: password);
+
+  /// Keeps the price and explains to the validator why it differs.
+  Future<QueuedEntry> addConflictNote({required String localId, required String note}) =>
+      RustLib.instance.api.crateApiSdkSdkAddConflictNote(that: this, localId: localId, note: note);
+
+  /// `None` when no code of conduct is in force, or none was loaded yet.
+  Future<CodeOfConduct?> cachedCodeOfConduct() =>
+      RustLib.instance.api.crateApiSdkSdkCachedCodeOfConduct(that: this);
+
+  /// What is on the phone, without asking the server.
+  Future<ReferenceData?> cachedReferenceData() =>
+      RustLib.instance.api.crateApiSdkSdkCachedReferenceData(that: this);
+
+  Future<TaskDetail?> cachedTaskDetail({required String taskId}) =>
+      RustLib.instance.api.crateApiSdkSdkCachedTaskDetail(that: this, taskId: taskId);
+
+  /// `None` when the tasks were never loaded.
+  Future<TaskList?> cachedTasks() => RustLib.instance.api.crateApiSdkSdkCachedTasks(that: this);
+
+  void cancelTwoFactor() => RustLib.instance.api.crateApiSdkSdkCancelTwoFactor(that: this);
+
+  Future<Session> changePassword({required String currentPassword, required String newPassword}) => RustLib
+      .instance
+      .api
+      .crateApiSdkSdkChangePassword(that: this, currentPassword: currentPassword, newPassword: newPassword);
+
+  /// Changes a price that was not decided yet. Without a signal, only the last change is sent later.
+  Future<QueuedEntry> changePrice({
+    required String localId,
+    required PlatformInt64 price,
+    required String reason,
+  }) => RustLib.instance.api.crateApiSdkSdkChangePrice(
+    that: this,
+    localId: localId,
+    price: price,
+    reason: reason,
+  );
+
+  /// Uses the last answer while offline.
   Future<AppVersionStatus> checkAppVersion() =>
       RustLib.instance.api.crateApiSdkSdkCheckAppVersion(that: this);
+
+  /// Removes photo files left behind when the app died while saving. Runs once at start.
+  Future<void> cleanUpPhotos() => RustLib.instance.api.crateApiSdkSdkCleanUpPhotos(that: this);
+
+  /// Works offline; sent after all prices of the task.
+  Future<void> completeTask({required String taskId}) =>
+      RustLib.instance.api.crateApiSdkSdkCompleteTask(that: this, taskId: taskId);
+
+  Future<TwoFactorConfirmation> confirmTwoFactor({required String code}) =>
+      RustLib.instance.api.crateApiSdkSdkConfirmTwoFactor(that: this, code: code);
+
+  /// From the data that was loaded last, so it can run on every key press.
+  MedianReference? findMedian({
+    required String marketId,
+    required String commodityId,
+    required PriceType priceType,
+  }) => RustLib.instance.api.crateApiSdkSdkFindMedian(
+    that: this,
+    marketId: marketId,
+    commodityId: commodityId,
+    priceType: priceType,
+  );
+
+  AppVersionStatus lastAppVersionStatus() =>
+      RustLib.instance.api.crateApiSdkSdkLastAppVersionStatus(that: this);
+
+  Future<String?> lastEmail() => RustLib.instance.api.crateApiSdkSdkLastEmail(that: this);
+
+  Future<CodeOfConduct?> loadCodeOfConduct() =>
+      RustLib.instance.api.crateApiSdkSdkLoadCodeOfConduct(that: this);
+
+  Future<Profile?> loadProfile() => RustLib.instance.api.crateApiSdkSdkLoadProfile(that: this);
+
+  /// Asks the server at most once every 15 minutes.
+  Future<ReferenceData> loadReferenceData() =>
+      RustLib.instance.api.crateApiSdkSdkLoadReferenceData(that: this);
+
+  Future<TaskDetail> loadTaskDetail({required String taskId}) =>
+      RustLib.instance.api.crateApiSdkSdkLoadTaskDetail(that: this, taskId: taskId);
+
+  Future<TaskList> loadTasks() => RustLib.instance.api.crateApiSdkSdkLoadTasks(that: this);
+
+  /// Fetches an entry that is only on the server, so it can be changed here.
+  Future<QueuedEntry> openServerEntry({required String serverId}) =>
+      RustLib.instance.api.crateApiSdkSdkOpenServerEntry(that: this, serverId: serverId);
+
+  void postponeUpdate({required String version}) =>
+      RustLib.instance.api.crateApiSdkSdkPostponeUpdate(that: this, version: version);
+
+  Future<void> requestPasswordReset({required String email}) =>
+      RustLib.instance.api.crateApiSdkSdkRequestPasswordReset(that: this, email: email);
+
+  /// `link_token` comes from the link in the email.
+  Future<void> resetPassword({required String linkToken, required String password}) =>
+      RustLib.instance.api.crateApiSdkSdkResetPassword(that: this, linkToken: linkToken, password: password);
+
+  /// Session on this phone, also offline. `None` means sign in.
+  Future<Session?> restoreSession() => RustLib.instance.api.crateApiSdkSdkRestoreSession(that: this);
+
+  /// Tells the server about sessions that were signed out offline.
+  Future<void> revokePendingSessions() =>
+      RustLib.instance.api.crateApiSdkSdkRevokePendingSessions(that: this);
+
+  /// Never waits for the network. An error with the screen `kode-etik` means it must be accepted first.
+  Future<SavedPrice> savePrice({required NewPriceEntry entry}) =>
+      RustLib.instance.api.crateApiSdkSdkSavePrice(that: this, entry: entry);
+
+  Future<void> setAutomaticSync({required bool isAutomatic}) =>
+      RustLib.instance.api.crateApiSdkSdkSetAutomaticSync(that: this, isAutomatic: isAutomatic);
+
+  Future<void> setPhotosNeedWifi({required bool isNeeded}) =>
+      RustLib.instance.api.crateApiSdkSdkSetPhotosNeedWifi(that: this, isNeeded: isNeeded);
+
+  Future<TwoFactorSetup> setUpTwoFactor() => RustLib.instance.api.crateApiSdkSdkSetUpTwoFactor(that: this);
+
+  /// `None` means that [`Self::verify_two_factor`] comes next.
+  Future<Session?> signIn({required String email, required String password}) =>
+      RustLib.instance.api.crateApiSdkSdkSignIn(that: this, email: email, password: password);
+
+  /// Works offline. Call [`Self::revoke_pending_sessions`] afterwards. `discard_queue` deletes what was not sent.
+  Future<void> signOut({required bool discardQueue}) =>
+      RustLib.instance.api.crateApiSdkSdkSignOut(that: this, discardQueue: discardQueue);
+
+  /// Needs a signal; without it nothing is deleted either.
+  Future<void> signOutEverywhere({required bool discardQueue}) =>
+      RustLib.instance.api.crateApiSdkSdkSignOutEverywhere(that: this, discardQueue: discardQueue);
+
+  /// Screens and background tasks both call this; there is never more than one round at a time.
+  Future<SyncSummary> syncNow({
+    required SyncTrigger trigger,
+    required bool isOnWifi,
+    PlatformInt64? timeLimitMs,
+  }) => RustLib.instance.api.crateApiSdkSdkSyncNow(
+    that: this,
+    trigger: trigger,
+    isOnWifi: isOnWifi,
+    timeLimitMs: timeLimitMs,
+  );
+
+  Future<SyncOverview> syncOverview() => RustLib.instance.api.crateApiSdkSdkSyncOverview(that: this);
+
+  Future<Session?> verifyTwoFactor({required String code, required bool isBackupCode}) =>
+      RustLib.instance.api.crateApiSdkSdkVerifyTwoFactor(that: this, code: code, isBackupCode: isBackupCode);
+
+  Stream<AppEvent> watchEvents() => RustLib.instance.api.crateApiSdkSdkWatchEvents(that: this);
+
+  /// The overview now and after every change, at most four times a second. Ends with the session.
+  Stream<SyncOverview> watchSyncQueue() => RustLib.instance.api.crateApiSdkSdkWatchSyncQueue(that: this);
 }

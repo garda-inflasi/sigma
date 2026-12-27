@@ -33,17 +33,26 @@ class SdkException implements FrbException {
   final String? requestId;
   final int? retryAfterSeconds;
 
+  /// The server was not reached at all.
+  final bool isOffline;
+
   const SdkException({
     required this.action,
     required this.message,
     this.code,
     this.requestId,
     this.retryAfterSeconds,
+    required this.isOffline,
   });
 
   @override
   int get hashCode =>
-      action.hashCode ^ message.hashCode ^ code.hashCode ^ requestId.hashCode ^ retryAfterSeconds.hashCode;
+      action.hashCode ^
+      message.hashCode ^
+      code.hashCode ^
+      requestId.hashCode ^
+      retryAfterSeconds.hashCode ^
+      isOffline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -54,5 +63,6 @@ class SdkException implements FrbException {
           message == other.message &&
           code == other.code &&
           requestId == other.requestId &&
-          retryAfterSeconds == other.retryAfterSeconds;
+          retryAfterSeconds == other.retryAfterSeconds &&
+          isOffline == other.isOffline;
 }

@@ -118,10 +118,10 @@ Berlaku untuk 02–14; file fitur hanya menulis isi khususnya.
 
 ## 8. Status
 
-Semuanya ada di `feat/api-mobile`, sudah di-commit lokal, belum di-push, dan belum dipasang di dev atau staging. Migrasi `000162` sampai `000166` harus
+Semuanya ada di `feat/api-mobile`, sudah di-commit lokal, belum di-push. Staging sudah memakainya sejak 2026-12-27; dev belum. Migrasi `000162` sampai `000166` harus
 jalan lebih dulu, lalu `worker`, baru `api` dan `api-mobile`; langkahnya di [15](15-uji-dan-rilis.md#pemasangan-di-staging).
 
-Yang tersisa: pemasangan di staging, uji dari ponsel nyata, dan pengiriman push sungguhan (butuh proyek Firebase).
+Yang tersisa: host publik (`MOBILE_HOST`), uji dari ponsel nyata, dan pengiriman push sungguhan (butuh proyek Firebase).
 
 | File | Status             | File | Status  |
 | ---- | ------------------ | ---- | ------- |
@@ -132,4 +132,4 @@ Yang tersisa: pemasangan di staging, uji dari ponsel nyata, dan pengiriman push 
 | 04   | Selesai            | 12   | Selesai |
 | 05   | Selesai            | 13   | Selesai |
 | 06   | Selesai            | 14   | Selesai |
-| 07   | Selesai            | 15   | Lokal selesai; staging menunggu izin |
+| 07   | Selesai            | 15   | Terpasang di staging; menunggu host publik |

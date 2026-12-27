@@ -26,7 +26,10 @@ Skrip membuat PostgreSQL, Redis, penyimpanan foto, `api`, dan `worker` sendiri, 
 ## Beban dan ketahanan
 
 `scripts/uji/beban_mobile.py` (± 1 menit). Hasil 26 Des 2026 di MacBook (Docker 12 inti), 516.142 entri, 200 petugas, 200 pasar,
-kontainer 256 MB. Angka staging bisa berbeda dan masih harus diukur.
+kontainer 256 MB. Angka staging bisa berbeda dan diukur terpisah.
+
+Staging, 2026-12-27, 2 inti, satu pengirim berurutan, tabel entri nyaris kosong: p95 di server ≤ 10 ms untuk `POST /lapangan/harga`
+(60 permintaan) dan ≤ 5 ms untuk acuan, tugas, dan riwayat (masing-masing 40). Beban bersamaan belum diukur di staging.
 
 | Beban                                    | Hasil                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -65,21 +68,26 @@ lalu dihitung per proses, pencabutan sesi dibaca dari basis data, dan pencabutan
 
 Setiap langkah menunggu persetujuan pemilik proyek.
 
-- [ ] Backup basis data, lalu buktikan bisa dipulihkan.
-- [ ] Urutan: migrasi (lewat `api`) → `worker` → `api` → `api-mobile`. Worker mendahului pengirim peristiwa (task 14).
+- [x] Backup basis data, lalu buktikan bisa dipulihkan. 2026-12-27: `verify-restore.sh`, 136 tabel tanpa selisih, pulih dalam 33 detik.
+- [x] Urutan: migrasi (lewat `api`) → `worker` → `api` → `api-mobile`. Worker mendahului pengirim peristiwa (task 14).
       `make deploy` kini menjalankan urutan itu sendiri dan berhenti bila worker baru tidak sehat (`make deploy/uji`).
+      2026-12-27, rilis `v20261227-015230`: migrasi 162–166, `worker` menyala 14 detik sebelum `api` dan `api-mobile`.
 - [x] `KONFLIK` tidak bisa dihapus dari enum. Rollback berarti kembali ke image lama; uji bahwa image lama membaca entri `KONFLIK`
       tanpa galat. Dicoba lokal dengan `CITRA_API_LAMA` dan `CITRA_MOBILE_LAMA` di `alur_mobile.py`.
 - [ ] Env baru: versi app, FCM, Google mobile, `PUSH_JAM_TENANG`, `FOTO_RETENSI_HARI`, batas laju. Periksa `env.example`, compose, dan VM sama.
+      Terpasang di staging: versi minimum `0.9.0` dan retensi 365 hari; batas laju dan jam tenang memakai bawaan. Menunggu FCM, Google,
+      tautan toko, dan ID paket.
 - [ ] Host publik: DNS, `MOBILE_HOST`, dan tantangan peramban Cloudflare dimatikan untuk host itu.
-- [ ] Uji asap dari ponsel nyata di jaringan operator.
+- [ ] Uji asap dari ponsel nyata di jaringan operator. Sisi server sudah diuji lewat tunnel SSH ke staging: foto ke S3 di bawah
+      `lapangan/foto/`, foto miring, tolak > 5 MB, konflik dua petugas, sinkron ulang, 2FA, dan ETag. Median harga belum, karena
+      belum ada harga tervalidasi. Caddy dan Cloudflare belum dilalui.
 
 ## Siap dipakai tim Flutter
 
 - [x] `openapi/mobile.json` memuat 45 endpoint (dengan pengganti Google di D7), contoh, dan semua `code` galat.
 - [x] Setiap `code` punya teks UI dan aksi klien: ulangi, refresh, buka layar, atau tampilkan. Ada di
       `components.x-kode-galat`; tes gagal bila kode di sumber dan daftarnya berbeda.
-- [ ] Akun uji per peran di staging dan data tugas contoh.
+- [x] Akun uji per peran di staging dan data tugas contoh: `scripts/uji/akun-staging.sh naik` (dan `turun` setelah selesai).
 - [x] Pemeriksa kompatibilitas: setelah rilis pertama, menghapus atau mengubah arti field di `openapi/mobile.json` menggagalkan
       `make mobile/periksa`. Jalankan `make mobile/rilis` saat rilis pertama; sebelum itu tidak ada pembandingnya. Arti field yang
       berubah tanpa mengubah tipenya tidak bisa terdeteksi.

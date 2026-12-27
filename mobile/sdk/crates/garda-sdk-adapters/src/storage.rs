@@ -2,13 +2,15 @@
 
 mod installation;
 mod migrations;
+mod queue;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use garda_sdk::application::ports::{CacheEntry, LocalStorage, StorageFactory};
+use garda_sdk::application::ports::{CacheEntry, LocalStorage, StorageChange, StorageFactory};
 use garda_sdk::domain::error::{ErrorKind, SdkError};
+use garda_sdk::domain::queued_entry::{QueuedEntry, QueuedJob};
 use garda_sdk::domain::secret::Secret;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use uuid::Uuid;
@@ -23,7 +25,18 @@ fn storage_error(error: &rusqlite::Error) -> SdkError {
     })
 }
 
-pub struct SqliteStorage(Mutex<Connection>);
+pub(crate) fn file_error(error: &std::io::Error) -> SdkError {
+    SdkError::local(if error.kind() == std::io::ErrorKind::StorageFull {
+        ErrorKind::StorageFull
+    } else {
+        ErrorKind::Storage
+    })
+}
+
+pub struct SqliteStorage {
+    db: Mutex<Connection>,
+    photo_folder: PathBuf,
+}
 
 impl std::fmt::Debug for SqliteStorage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -32,7 +45,7 @@ impl std::fmt::Debug for SqliteStorage {
 }
 
 impl SqliteStorage {
-    fn open(path: &Path, key: &Secret) -> Result<Self, SdkError> {
+    fn open(path: &Path, photo_folder: PathBuf, key: &Secret) -> Result<Self, SdkError> {
         let hex_key = key.expose();
         if hex_key.len() != 64 || !hex_key.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(SdkError::local(ErrorKind::StorageKeyLost));
@@ -53,12 +66,15 @@ impl SqliteStorage {
             return Err(SdkError::local(ErrorKind::Storage));
         }
         migrations::migrate(&mut db, migrations::MIGRATIONS)?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            db: Mutex::new(db),
+            photo_folder,
+        })
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
         // Every write is one statement or transaction, so the data is intact even if the previous lock holder failed.
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -96,6 +112,48 @@ impl LocalStorage for SqliteStorage {
         );
         result.map(|_| ()).map_err(|e| storage_error(&e))
     }
+
+    fn entries(&self) -> Result<Vec<QueuedEntry>, SdkError> {
+        queue::read_all(
+            &self.db(),
+            "SELECT body FROM queued_entries ORDER BY recorded_at, rowid",
+        )
+    }
+
+    fn jobs(&self) -> Result<Vec<QueuedJob>, SdkError> {
+        queue::read_all(
+            &self.db(),
+            "SELECT body FROM queued_jobs ORDER BY created_at, rowid",
+        )
+    }
+
+    fn read_value(&self, key: &'static str) -> Result<Option<String>, SdkError> {
+        queue::read_value(&self.db(), key)
+    }
+
+    fn commit(&self, changes: &[StorageChange]) -> Result<(), SdkError> {
+        queue::commit(&mut self.db(), changes)
+    }
+
+    fn import_photo(&self, source: &Path, name: &str) -> Result<(), SdkError> {
+        queue::import_photo(&self.photo_folder, source, name)
+    }
+
+    fn read_photo(&self, name: &str) -> Result<Option<Vec<u8>>, SdkError> {
+        queue::read_photo(&self.photo_folder, name)
+    }
+
+    fn delete_photo(&self, name: &str) -> Result<(), SdkError> {
+        queue::delete_photo(&self.photo_folder, name)
+    }
+
+    fn photo_names(&self) -> Result<Vec<String>, SdkError> {
+        queue::photo_names(&self.photo_folder)
+    }
+
+    fn photo_path(&self, name: &str) -> String {
+        self.photo_folder.join(name).display().to_string()
+    }
 }
 
 /// Private app folder that holds the file of every account.
@@ -113,21 +171,45 @@ impl StorageFactory for SqliteStorageFactory {
         self.path(account_id).exists()
     }
 
+    fn set_aside(&self, account_id: Uuid) -> Result<(), SdkError> {
+        let path = self.path(account_id);
+        for suffix in ["", "-wal", "-shm"] {
+            let from = PathBuf::from(format!("{}{suffix}", path.display()));
+            let to = PathBuf::from(format!("{}.unreadable{suffix}", path.display()));
+            match std::fs::rename(from, to) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(file_error(&e)),
+                _ => {}
+            }
+        }
+        // Nothing refers to these photos any more, so the next clean-up would delete them.
+        let photos = self.0.join(format!("photos-{account_id}"));
+        let _ = std::fs::rename(&photos, photos.with_extension("unreadable"));
+        Ok(())
+    }
+
     fn open(&self, account_id: Uuid, key: &Secret) -> Result<Arc<dyn LocalStorage>, SdkError> {
-        std::fs::create_dir_all(&self.0).map_err(|_| SdkError::local(ErrorKind::Storage))?;
-        Ok(Arc::new(SqliteStorage::open(&self.path(account_id), key)?))
+        std::fs::create_dir_all(&self.0).map_err(|e| file_error(&e))?;
+        let photo_folder = self.0.join(format!("photos-{account_id}"));
+        Ok(Arc::new(SqliteStorage::open(
+            &self.path(account_id),
+            photo_folder,
+            key,
+        )?))
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::system::SystemRandom;
     use chrono::Utc;
     use garda_sdk::application::ports::RandomSource;
+    use garda_sdk::domain::price::{PriceAmount, PriceType};
+    use garda_sdk::domain::queued_entry::JobKind;
+    use garda_sdk::domain::sync_queue::{EntryState, PhotoState};
 
     /// Temporary folder, removed on drop.
-    pub(super) struct TempDir(pub PathBuf);
+    pub(crate) struct TempDir(pub PathBuf);
     impl TempDir {
         pub fn new() -> Self {
             let path = std::env::temp_dir().join(format!("garda-sdk-{}", Uuid::new_v4()));
@@ -207,5 +289,140 @@ mod tests {
                 .unwrap(),
             None
         );
+    }
+
+    fn entry(id: u128, photo_file: Option<&str>) -> QueuedEntry {
+        QueuedEntry {
+            local_id: Uuid::from_u128(id),
+            market_id: "BNA-PNY".into(),
+            market_name: "CANARY-MARKET".into(),
+            commodity_id: "CBM-KRT".into(),
+            commodity_name: "Cabai".into(),
+            unit: "kg".into(),
+            price_type: PriceType::Retail,
+            price: PriceAmount::new(68_000).unwrap(),
+            recorded_at: Utc::now(),
+            location: None,
+            task_id: None,
+            state: EntryState::Pending,
+            photo_state: PhotoState::None,
+            photo_file: photo_file.map(str::to_owned),
+            may_be_stored: false,
+            is_photo_announced: false,
+            server: None,
+            resolution: None,
+            unanswered: None,
+            conflict: None,
+            problem: None,
+        }
+    }
+
+    /// L1: twenty prices with photos, and the app is killed without closing anything.
+    #[test]
+    fn the_queue_survives_a_kill_and_stays_unreadable() {
+        let dir = TempDir::new();
+        let factory = SqliteStorageFactory(dir.0.join("data"));
+        let (account_id, key) = (Uuid::from_u128(1), SystemRandom.generate_key().unwrap());
+        let storage = factory.open(account_id, &key).unwrap();
+        let source = dir.0.join("camera.jpg");
+        std::fs::write(&source, b"photo").unwrap();
+        for id in 1..=20 {
+            let name = format!("{id}.jpg");
+            storage.import_photo(&source, &name).unwrap();
+            let entry = entry(id, Some(&name));
+            storage
+                .commit(&[StorageChange::PutEntry(Box::new(entry))])
+                .unwrap();
+        }
+        // The process dies: no destructor runs, and the files are what the next start finds.
+        std::mem::forget(storage);
+        let storage = SqliteStorageFactory(dir.0.join("data"))
+            .open(account_id, &key)
+            .unwrap();
+        let entries = storage.entries().unwrap();
+        assert_eq!(entries.len(), 20);
+        for entry in entries {
+            let photo = storage.read_photo(&entry.photo_file.unwrap()).unwrap();
+            assert_eq!(photo.as_deref(), Some(&b"photo"[..]));
+        }
+        for file in std::fs::read_dir(dir.0.join("data")).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_file() {
+                let bytes = std::fs::read(path).unwrap();
+                assert!(!bytes.windows(13).any(|window| window == b"CANARY-MARKET"));
+            }
+        }
+    }
+
+    #[test]
+    fn changes_are_written_together_or_not_at_all() {
+        let dir = TempDir::new();
+        let key = SystemRandom.generate_key().unwrap();
+        let path = dir.0.join("a.db");
+        let storage = SqliteStorage::open(&path, dir.0.join("photos"), &key).unwrap();
+        // A full disk, in the middle of the second change.
+        let pages: i64 = storage
+            .db()
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        storage
+            .db()
+            .query_row(&format!("PRAGMA max_page_count = {}", pages + 2), [], |_| Ok(()))
+            .unwrap();
+        let mut large = entry(2, None);
+        large.market_name = "x".repeat(100_000);
+        let changes = [
+            StorageChange::PutEntry(Box::new(entry(1, None))),
+            StorageChange::PutEntry(Box::new(large)),
+        ];
+        assert_eq!(storage.commit(&changes).unwrap_err().kind, ErrorKind::StorageFull);
+        assert_eq!(storage.entries().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn jobs_values_and_removals_are_kept() {
+        let dir = TempDir::new();
+        let factory = SqliteStorageFactory(dir.0.clone());
+        let key = SystemRandom.generate_key().unwrap();
+        let storage = factory.open(Uuid::from_u128(1), &key).unwrap();
+        let job = QueuedJob {
+            id: Uuid::from_u128(9),
+            kind: JobKind::AcceptCodeOfConduct {
+                version: "v1.0".into(),
+            },
+            created_at: Utc::now(),
+        };
+        storage
+            .commit(&[
+                StorageChange::PutEntry(Box::new(entry(1, None))),
+                StorageChange::PutJob(job.clone()),
+                StorageChange::SetValue("a", Some("1".into())),
+            ])
+            .unwrap();
+        assert_eq!(storage.jobs().unwrap(), std::slice::from_ref(&job));
+        assert_eq!(storage.read_value("a").unwrap().as_deref(), Some("1"));
+        storage
+            .commit(&[
+                StorageChange::RemoveEntry(Uuid::from_u128(1)),
+                StorageChange::RemoveJob(job.id),
+                StorageChange::SetValue("a", None),
+            ])
+            .unwrap();
+        assert!(storage.entries().unwrap().is_empty() && storage.jobs().unwrap().is_empty());
+        assert_eq!(storage.read_value("a").unwrap(), None);
+    }
+
+    #[test]
+    fn a_photo_name_cannot_leave_its_folder() {
+        let dir = TempDir::new();
+        let factory = SqliteStorageFactory(dir.0.clone());
+        let key = SystemRandom.generate_key().unwrap();
+        let storage = factory.open(Uuid::from_u128(1), &key).unwrap();
+        for name in ["../a.jpg", "a/b.jpg", "", ".hidden", "a\\b"] {
+            assert!(storage.import_photo(&dir.0, name).is_err(), "{name}");
+            assert!(storage.read_photo(name).is_err() && storage.delete_photo(name).is_err());
+        }
+        assert_eq!(storage.read_photo("missing.jpg").unwrap(), None);
+        storage.delete_photo("missing.jpg").unwrap();
     }
 }

@@ -50,7 +50,7 @@ async fn every_request_carries_the_required_headers() {
         query: vec![("tanggal", "a b&c".into())],
         idempotency_key: Some("k-1".into()),
         entry_version: Some(4),
-        json: Some(b"{}".to_vec()),
+        json: Some(b"{}".to_vec().into()),
         access_token: Some(Secret::new("t")),
         ..ApiRequest::new(HttpMethod::Post, "/v1/x")
     };
@@ -75,9 +75,32 @@ async fn every_request_carries_the_required_headers() {
         "x-device-id: 00000000-0000-0000-0000-000000000007",
         "accept-language: id",
         "idempotency-key: k-1",
-        "if-match: 4",
+        "if-match: \"4\"",
         "authorization: bearer t",
         "content-type: application/json",
+    ] {
+        assert!(head.contains(required), "{required} missing in {head}");
+    }
+}
+
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_photo_goes_in_the_field_the_contract_names() {
+    let (base_url, received) = spawn_server(http_reply("{}", "")).await;
+    let transport = HttpTransport::new(&config(base_url)).unwrap();
+    let request = ApiRequest {
+        idempotency_key: Some("id:foto".into()),
+        photo: Some(garda_sdk::application::ports::PhotoUpload {
+            bytes: Arc::new(b"JPEG-BYTES".to_vec()),
+        }),
+        ..ApiRequest::new(HttpMethod::Post, "/v1/lapangan/harga/1/foto")
+    };
+    transport.send(&request).await.unwrap();
+    let head = received.lock().unwrap().to_ascii_lowercase();
+    for required in [
+        "content-type: multipart/form-data; boundary=",
+        "idempotency-key: id:foto",
+        "content-length: ",
     ] {
         assert!(head.contains(required), "{required} missing in {head}");
     }

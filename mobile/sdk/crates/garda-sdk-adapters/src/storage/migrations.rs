@@ -4,12 +4,29 @@ use rusqlite::Connection;
 use super::storage_error;
 
 /// One entry per schema version. Never change a released entry; append the next change.
-pub const MIGRATIONS: &[&str] = &["CREATE TABLE cache (
+pub const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE cache (
        source TEXT PRIMARY KEY,
        body BLOB NOT NULL,
        etag TEXT,
        server_time INTEGER NOT NULL
-     ) STRICT;"];
+     ) STRICT;",
+    "CREATE TABLE queued_entries (
+       local_id TEXT PRIMARY KEY,
+       recorded_at INTEGER NOT NULL,
+       body TEXT NOT NULL
+     ) STRICT;
+     CREATE INDEX queued_entries_by_time ON queued_entries (recorded_at);
+     CREATE TABLE queued_jobs (
+       id TEXT PRIMARY KEY,
+       created_at INTEGER NOT NULL,
+       body TEXT NOT NULL
+     ) STRICT;
+     CREATE TABLE settings (
+       name TEXT PRIMARY KEY,
+       content TEXT NOT NULL
+     ) STRICT;",
+];
 
 /// Runs all missing steps in one transaction: either all succeed, or the old file stays as it was.
 pub fn migrate(db: &mut Connection, steps: &[&str]) -> Result<(), SdkError> {

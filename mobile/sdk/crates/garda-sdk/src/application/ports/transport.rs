@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use zeroize::Zeroizing;
 
 use crate::domain::error::ErrorKind;
 use crate::domain::secret::Secret;
@@ -18,6 +21,18 @@ pub enum TimeoutPolicy {
     PhotoUpload,
 }
 
+/// Sent as `multipart/form-data` in the field `foto`.
+#[derive(Clone)]
+pub struct PhotoUpload {
+    pub bytes: Arc<Vec<u8>>,
+}
+
+impl std::fmt::Debug for PhotoUpload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PhotoUpload({} bytes)", self.bytes.len())
+    }
+}
+
 /// `Debug` shows only the method and path.
 #[derive(Clone)]
 pub struct ApiRequest {
@@ -29,7 +44,11 @@ pub struct ApiRequest {
     pub idempotency_key: Option<String>,
     pub etag: Option<String>,
     pub entry_version: Option<i32>,
-    pub json: Option<Vec<u8>>,
+    /// Wiped from memory on drop: it may hold a password.
+    pub json: Option<Zeroizing<Vec<u8>>>,
+    pub photo: Option<PhotoUpload>,
+    /// Repeating it changes nothing on the server, although it is not a `GET`.
+    pub is_repeatable: bool,
     pub timeout_policy: TimeoutPolicy,
     pub max_response_bytes: usize,
 }

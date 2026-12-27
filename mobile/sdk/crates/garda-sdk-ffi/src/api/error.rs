@@ -18,6 +18,8 @@ pub struct SdkException {
     pub code: Option<String>,
     pub request_id: Option<String>,
     pub retry_after_seconds: Option<u32>,
+    /// The server was not reached at all.
+    pub is_offline: bool,
 }
 
 impl std::fmt::Debug for SdkException {
@@ -34,6 +36,7 @@ impl From<SdkError> for SdkException {
             RecoveryAction::OpenScreen(screen) => ErrorAction::OpenScreen(screen.contract_name().into()),
             RecoveryAction::ShowMessage => ErrorAction::ShowMessage,
         };
+        let is_offline = error.kind == ErrorKind::Network;
         let code = match error.kind {
             ErrorKind::Server { code, .. } => Some(code),
             _ => None,
@@ -44,6 +47,7 @@ impl From<SdkError> for SdkException {
             code,
             request_id: error.request_id,
             retry_after_seconds: error.retry_after_seconds,
+            is_offline,
         }
     }
 }

@@ -28,6 +28,7 @@ struct Dependensi {
 const IZIN: &[(&str, &[&str])] = &[(
     "garda-sdk",
     &[
+        "async-lock",
         "async-trait",
         "chrono",
         "json-serde",

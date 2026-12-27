@@ -1,14 +1,19 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use async_lock::Mutex;
 use uuid::Uuid;
 
 use crate::application::ports::{LocalStorage, RandomSource, StorageFactory, TokenVault};
 use crate::domain::error::{ErrorKind, SdkError};
 
-/// Opens the storage of an account with the key from the vault. The key is created on the phone, one per account.
+/// Opens the storage of an account with the key from the vault, once per process. The key is created on the phone, one per
+/// account.
 pub struct OpenStorage {
-    pub factory: Arc<dyn StorageFactory>,
-    pub random: Arc<dyn RandomSource>,
+    factory: Arc<dyn StorageFactory>,
+    random: Arc<dyn RandomSource>,
+    /// Held while opening, so two callers never create two keys.
+    opened: Mutex<HashMap<Uuid, Arc<dyn LocalStorage>>>,
 }
 
 impl std::fmt::Debug for OpenStorage {
@@ -18,11 +23,23 @@ impl std::fmt::Debug for OpenStorage {
 }
 
 impl OpenStorage {
+    pub fn new(factory: Arc<dyn StorageFactory>, random: Arc<dyn RandomSource>) -> Self {
+        Self {
+            factory,
+            random,
+            opened: Mutex::default(),
+        }
+    }
+
     pub async fn execute(
         &self,
         vault: &dyn TokenVault,
         account_id: Uuid,
     ) -> Result<Arc<dyn LocalStorage>, SdkError> {
+        let mut opened = self.opened.lock().await;
+        if let Some(storage) = opened.get(&account_id) {
+            return Ok(storage.clone());
+        }
         let name = format!("database_key.{account_id}");
         let key = match vault.read(&name).await? {
             Some(key) => key,
@@ -36,7 +53,25 @@ impl OpenStorage {
                 key
             }
         };
-        self.factory.open(account_id, &key)
+        let storage = self.factory.open(account_id, &key)?;
+        opened.insert(account_id, storage.clone());
+        Ok(storage)
+    }
+
+    /// For signing in: a file whose key is gone would lock the officer out forever, so it is set aside. The second value
+    /// tells whether that happened.
+    pub async fn execute_or_start_over(
+        &self,
+        vault: &dyn TokenVault,
+        account_id: Uuid,
+    ) -> Result<(Arc<dyn LocalStorage>, bool), SdkError> {
+        match self.execute(vault, account_id).await {
+            Err(error) if error.kind == ErrorKind::StorageKeyLost => {
+                self.factory.set_aside(account_id)?;
+                Ok((self.execute(vault, account_id).await?, true))
+            }
+            result => Ok((result?, false)),
+        }
     }
 }
 
@@ -46,10 +81,7 @@ mod tests {
     use crate::application::testing::{FakeRandomSource, FakeStorageFactory, FakeTokenVault};
 
     fn use_case(factory: &Arc<FakeStorageFactory>) -> OpenStorage {
-        OpenStorage {
-            factory: factory.clone(),
-            random: Arc::new(FakeRandomSource),
-        }
+        OpenStorage::new(factory.clone(), Arc::new(FakeRandomSource))
     }
 
     #[tokio::test]

@@ -41,6 +41,8 @@ pub enum ErrorKind {
     StorageKeyLost,
     Storage,
     Vault,
+    /// What the user entered is not possible; the message says why.
+    InvalidInput,
 }
 
 /// `Debug` leaves out message and details on purpose: both can hold prices or user input.
@@ -79,6 +81,7 @@ impl SdkError {
                 RecoveryAction::OpenScreen(AppScreen::SignIn),
                 "Data di ponsel ini tidak bisa dibuka. Masuk lagi.",
             ),
+            ErrorKind::InvalidInput => (RecoveryAction::ShowMessage, "Isian belum benar."),
             ErrorKind::ResponseTooLarge
             | ErrorKind::AddressRejected
             | ErrorKind::Storage
@@ -94,6 +97,21 @@ impl SdkError {
             details: Box::default(),
             request_id: None,
             retry_after_seconds: None,
+        }
+    }
+
+    pub fn invalid_input(message: &str) -> Self {
+        Self {
+            message: message.into(),
+            ..Self::local(ErrorKind::InvalidInput)
+        }
+    }
+
+    /// Code of the server, if it answered with one.
+    pub fn code(&self) -> Option<&str> {
+        match &self.kind {
+            ErrorKind::Server { code, .. } => Some(code),
+            _ => None,
         }
     }
 

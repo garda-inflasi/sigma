@@ -26,6 +26,7 @@ todo = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
+async-lock = "3"
 async-trait = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
 flutter_rust_bridge = "=2.13.0"

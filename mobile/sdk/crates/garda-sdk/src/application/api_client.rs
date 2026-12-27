@@ -1,15 +1,19 @@
 //! The single path of every request: retries, opens the envelope and turns errors into actions.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 use crate::application::ports::{
-    ApiRequest, ApiResponse, Clock, HttpMethod, RandomSource, TimeoutPolicy, Transport,
+    ApiRequest, ApiResponse, Clock, EventPublisher, HttpMethod, RandomSource, SdkEvent, TimeoutPolicy,
+    Transport,
 };
+use crate::contract::AppScreen;
 use crate::domain::error::{ErrorKind, RecoveryAction, SdkError};
 
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -29,14 +33,26 @@ impl ApiRequest {
             etag: None,
             entry_version: None,
             json: None,
+            photo: None,
+            is_repeatable: false,
             timeout_policy: TimeoutPolicy::Standard,
             max_response_bytes: MAX_RESPONSE_BYTES,
         }
     }
 
+    pub fn with_json(self, body: &impl Serialize) -> Result<Self, SdkError> {
+        // Large enough for every body with a secret, so growing leaves no copy behind.
+        let mut json = Zeroizing::new(Vec::with_capacity(4096));
+        serde_json::to_writer(&mut *json, body).map_err(|_| SdkError::local(ErrorKind::Storage))?;
+        Ok(Self {
+            json: Some(json),
+            ..self
+        })
+    }
+
     /// Sending it again duplicates nothing on the server.
     fn is_safe_to_repeat(&self) -> bool {
-        self.method == HttpMethod::Get || self.idempotency_key.is_some()
+        self.method == HttpMethod::Get || self.idempotency_key.is_some() || self.is_repeatable
     }
 }
 
@@ -72,6 +88,8 @@ pub struct ApiClient {
     transport: Arc<dyn Transport>,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
+    events: Arc<dyn EventPublisher>,
+    is_online: AtomicBool,
 }
 
 impl std::fmt::Debug for ApiClient {
@@ -81,11 +99,29 @@ impl std::fmt::Debug for ApiClient {
 }
 
 impl ApiClient {
-    pub fn new(transport: Arc<dyn Transport>, clock: Arc<dyn Clock>, random: Arc<dyn RandomSource>) -> Self {
+    pub fn new(
+        transport: Arc<dyn Transport>,
+        clock: Arc<dyn Clock>,
+        random: Arc<dyn RandomSource>,
+        events: Arc<dyn EventPublisher>,
+    ) -> Self {
         Self {
             transport,
             clock,
             random,
+            events,
+            is_online: AtomicBool::new(true),
+        }
+    }
+
+    /// Whether the last request reached `api-mobile`.
+    pub fn is_online(&self) -> bool {
+        self.is_online.load(Ordering::Relaxed)
+    }
+
+    fn note_connection(&self, is_online: bool) {
+        if self.is_online.swap(is_online, Ordering::Relaxed) != is_online {
+            self.events.publish(SdkEvent::ConnectionChanged { is_online });
         }
     }
 
@@ -98,6 +134,15 @@ impl ApiClient {
                 Err(kind) => Err(SdkError::local(kind)),
             };
             let elapsed_ms = (self.clock.now() - started_at).num_milliseconds();
+            let is_answer = matches!(
+                &result,
+                Ok(_)
+                    | Err(SdkError {
+                        kind: ErrorKind::Server { .. },
+                        ..
+                    })
+            );
+            self.note_connection(is_answer);
             let error = match result {
                 Ok(payload) => {
                     tracing::debug!(request = ?request, status = payload.status, elapsed_ms, request_id = ?payload.request_id, "request finished");
@@ -106,6 +151,9 @@ impl ApiClient {
                 Err(error) => error,
             };
             tracing::warn!(request = ?request, attempt, elapsed_ms, error = ?error, "request failed");
+            if error.action == RecoveryAction::OpenScreen(AppScreen::UpdateApp) {
+                self.events.publish(SdkEvent::UpdateRequired);
+            }
             let delay = self.delay(attempt, error.retry_after_seconds);
             if error.action != RecoveryAction::Retry
                 || !request.is_safe_to_repeat()
@@ -335,6 +383,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn any_request_can_reveal_that_the_app_is_too_old() {
+        for reply in [error(426, "VERSI_KEDALUWARSA"), error(426, "MADE_UP_CODE")] {
+            let env = TestEnvironment::new([Ok(reply)]);
+            env.client.request(&submit_price()).await.unwrap_err();
+            assert_eq!(env.events.all(), [SdkEvent::UpdateRequired]);
+        }
+    }
+
+    #[tokio::test]
     async fn a_bad_certificate_is_never_retried() {
         let env = TestEnvironment::new([Err(ErrorKind::Certificate)]);
         assert_eq!(
@@ -342,5 +399,26 @@ mod tests {
             ErrorKind::Certificate
         );
         assert_eq!(env.transport.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn online_means_that_our_server_answers() {
+        let login_page = ApiResponse {
+            body: b"<html>login wifi</html>".to_vec(),
+            ..response(200, &json!(null))
+        };
+        let env = TestEnvironment::new([
+            Ok(error(404, "TIDAK_DITEMUKAN")),
+            Ok(login_page),
+            Err(ErrorKind::Certificate),
+            Ok(response(200, &json!({"data": 1}))),
+        ]);
+        for _ in 0..4 {
+            let _ = env
+                .client
+                .request(&ApiRequest::new(HttpMethod::Get, "/v1/x"))
+                .await;
+        }
+        assert_eq!(env.events.connections(), [false, true]);
     }
 }

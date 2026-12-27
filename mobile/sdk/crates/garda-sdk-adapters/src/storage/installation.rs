@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use garda_sdk::domain::error::{ErrorKind, SdkError};
+use garda_sdk::domain::error::SdkError;
 use uuid::Uuid;
 
 /// Random UUID per install, sent as `X-Device-Id`. Kept in the app folder and not in the vault, because Keychain items
@@ -15,14 +15,7 @@ pub fn installation_id(folder: &Path) -> Result<Uuid, SdkError> {
     }
     let new_id = Uuid::new_v4();
     let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&path, new_id.to_string()));
-    written.map(|()| new_id).map_err(|e| {
-        let is_full = e.kind() == std::io::ErrorKind::StorageFull;
-        SdkError::local(if is_full {
-            ErrorKind::StorageFull
-        } else {
-            ErrorKind::Storage
-        })
-    })
+    written.map(|()| new_id).map_err(|e| super::file_error(&e))
 }
 
 #[cfg(test)]

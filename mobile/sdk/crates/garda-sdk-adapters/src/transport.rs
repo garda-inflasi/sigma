@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use garda_sdk::application::ports::{ApiRequest, ApiResponse, HttpMethod, TimeoutPolicy, Transport};
 use garda_sdk::domain::error::{ErrorKind, SdkError};
 use reqwest::header::{self, HeaderMap, HeaderValue};
+use reqwest::multipart::{Form, Part};
 use reqwest::{Client, Method, Response, Url, redirect};
 use uuid::Uuid;
 
@@ -138,12 +139,20 @@ impl HttpTransport {
             builder = builder.header(header::IF_NONE_MATCH, etag);
         }
         if let Some(version) = request.entry_version {
-            builder = builder.header(header::IF_MATCH, version.to_string());
+            builder = builder.header(header::IF_MATCH, format!("\"{version}\""));
         }
         if let Some(json) = &request.json {
             builder = builder
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(json.clone());
+                .body(json.to_vec());
+        }
+        if let Some(photo) = &request.photo {
+            // The server judges the content, not this name or type.
+            let part = Part::bytes(photo.bytes.to_vec())
+                .file_name("foto.jpg")
+                .mime_str("image/jpeg")
+                .map_err(|_| ErrorKind::AddressRejected)?;
+            builder = builder.multipart(Form::new().part("foto", part));
         }
         Ok(builder)
     }

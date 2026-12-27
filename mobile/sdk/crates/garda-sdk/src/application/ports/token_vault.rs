@@ -9,4 +9,6 @@ pub trait TokenVault: Send + Sync {
     /// `Ok(None)` when it was never written.
     async fn read(&self, key: &str) -> Result<Option<Secret>, SdkError>;
     async fn write(&self, key: &str, value: &Secret) -> Result<(), SdkError>;
+    /// Succeeds when there is nothing to delete.
+    async fn delete(&self, key: &str) -> Result<(), SdkError>;
 }

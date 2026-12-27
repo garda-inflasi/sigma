@@ -88,6 +88,9 @@ coverage.out
 # Rust build artifacts (built inside Linux container)
 **/target
 
+# Aplikasi Flutter dan SDK-nya tidak ikut ke citra server
+mobile
+
 # Rahasia lokal (kunci SSH deploy, catatan akun)
 secrets
 docs/accounts.md

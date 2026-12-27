@@ -82,6 +82,13 @@ mobile/alur: ## Uji alur petugas terhadap citra (IMAGE_TAG) dengan basis data da
 mobile/beban: ## Ukur citra (IMAGE_TAG) di bawah beban: harga satuan, sinkron serentak, foto
 	python3 scripts/uji/beban_mobile.py
 
+.PHONY: app/periksa app/kontrak
+app/periksa: ## Semua pemeriksaan SDK aplikasi: arsitektur, format, tipe kontrak, clippy, dependensi, tes
+	scripts/uji/periksa-app.sh
+
+app/kontrak: ## Tulis ulang tipe dan peta galat SDK dari openapi/mobile.json
+	cd mobile/rust && cargo run -q -p kontrak && cargo fmt --all
+
 mobile/rilis: ## Catat kontrak sekarang sebagai yang dirilis; sesudah ini perubahan yang merusak menggagalkan mobile/periksa
 	python3 scripts/uji/kontrak_mobile.py rilis
 

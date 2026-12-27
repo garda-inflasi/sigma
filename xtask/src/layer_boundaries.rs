@@ -425,6 +425,7 @@ pub fn run_check() -> Result<(), String> {
     violations.extend(aturan);
     let akar = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     violations.extend(crate::sql_bintang::periksa(&akar)?);
+    violations.extend(crate::mobile::periksa(&akar)?);
     if violations.is_empty() {
         println!("check-arch: SEMUA BATAS ARSITEKTUR LULUS");
         Ok(())

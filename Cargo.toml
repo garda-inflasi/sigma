@@ -64,6 +64,8 @@ members = [
     "crates/ml/ml-memory",
     "crates/ml/ml-tsfm",
 ]
+# SDK aplikasi punya workspace, toolchain, dan Cargo.lock sendiri (docs/arch/api-mobile.md).
+exclude = ["mobile"]
 
 [workspace.package]
 version = "0.2.0"

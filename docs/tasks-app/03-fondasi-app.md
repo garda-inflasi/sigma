@@ -6,7 +6,7 @@
 
 | Layar | Aksi | Fungsi SDK | Saat luring |
 | ----- | ---- | ---------- | ----------- |
-| Splash | Siapkan SDK, pulihkan sesi, cek versi | `mulai` (`GET /v1/app/version`, `POST /v1/auth/refresh`) | Pakai hasil terakhir |
+| Splash | Siapkan SDK, pulihkan sesi, cek versi | `start` (`GET /v1/app/version`, `POST /v1/auth/refresh`) | Pakai hasil terakhir |
 | Perbarui Aplikasi | Tombol ke toko bila `store_url` ada | — | Tetap memblokir |
 | Tawaran perbarui | "Nanti" atau "Perbarui" | — | — |
 
@@ -19,18 +19,32 @@ flowchart LR
   K -- "tidak ada" --> M["Masuk"]
 ```
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| App: config | `app_config.dart` | `AppConfig` |
+| App: routing | `routing/router.dart`, `routes.dart` | `routerProvider`, `Routes` |
+| App: service | `services/sdk/sdk_service.dart`, `services/device/token_vault_service.dart` | `sdkProvider`, `TokenVaultService` |
+| App: repository | `app_version/app_version_repository.dart` | `AppVersionRepository` |
+| App: layar | `ui/startup/widgets/startup_screen.dart`, `update_required_screen.dart`; `view_models/startup_viewmodel.dart` | `StartupScreen`, `UpdateRequiredScreen`, `StartupViewModel` |
+
+`AppConfig`, `sdkProvider`, `AppVersionRepository`, `StartupScreen`, dan `StartupViewModel` sudah ada.
+
 ## Task
 
-- [ ] Struktur `inti/`, `data/`, `fitur/`, `native/`, dan pemeriksaan impor untuk aturan R1–R3 di PRD §14.3.
-- [ ] Rasa `dev`, `staging`, `prod` dengan ID paket berbeda dan alamat API dari build. Sampai K9 dijawab, pakai ID sementara dan jangan
+Kerangka sudah ada di `mobile/app`: proyek Android dan iOS, jembatan ke `mobile/sdk`, dan layar awal yang memanggil cek versi.
+
+- [ ] Struktur `lib/` dan penamaan sesuai PRD §14.2, dan pemeriksaan impor untuk aturan R1–R3 di PRD §14.3.
+- [ ] Rasa `dev`, `staging`, `prod` dengan ID paket berbeda dan alamat API dari build. Sampai K9 dijawab, pakai `id.gardainflasi.lapangan` dan jangan
       unggah ke toko; ID di toko tidak bisa diganti.
-- [ ] Pemetaan `Aksi` ke layar di satu tempat: `perbarui-aplikasi`, `masuk`, `ganti-sandi`, `aktifkan-2fa`, `kode-etik`, `selesaikan-konflik`.
-- [ ] Implementasi `BrankasToken` di atas Keychain dan Keystore, plus kunci DB acak 256 bit per akun.
+- [ ] Pemetaan `ErrorAction` ke layar di satu tempat: `perbarui-aplikasi`, `masuk`, `ganti-sandi`, `aktifkan-2fa`, `kode-etik`, `selesaikan-konflik`.
+- [ ] Implementasi `TokenVault` di atas Keychain dan Keystore, plus kunci DB acak 256 bit per akun.
 - [ ] Router sesuai PRD §14.5: tab dengan `StatefulShellRoute`, push di atas nav, penjaga sesi. Tautan asing jatuh ke layar awal.
 - [ ] Splash, Perbarui Aplikasi, dan tawaran perbarui belum ada desainnya (KD26); isi minimumnya di PRD §7.17.
 - [ ] Android: `allowBackup=false`, aturan ekstraksi data, HTTP diblokir, `targetSdk` 36. iOS: berkas data dikecualikan dari iCloud, tanpa
       pengecualian ATS.
-- [ ] Lint, `flutter analyze`, dan tes masuk `make app/periksa`.
+- [x] Lint, `flutter analyze`, dan tes masuk `make app/check`.
 
 ## Kriteria terima
 

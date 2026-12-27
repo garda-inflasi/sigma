@@ -19,13 +19,22 @@
 
 Semua butuh jaringan. Tombol Google baru muncul di [12](12-push-tautan-dan-google.md).
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/session.rs` | `Session`, `SignInResult`, `RequiredAction` |
+| SDK: use case | `sign_in.rs`, `verify_two_factor.rs`, `request_password_reset.rs`, `reset_password.rs`, `activate_account.rs`, `change_password.rs`, `restore_session.rs`, `sign_out.rs` | Nama berkas dalam `UpperCamelCase` |
+| App: repository | `auth/auth_repository.dart` | `AuthRepository` |
+| App: layar | `ui/auth/`: `sign_in`, `two_factor`, `forgot_password`, `reset_password`, `activation`, `required_password`, `required_two_factor`, masing-masing `_screen.dart` dan `_viewmodel.dart`; `widgets/sign_out_sheet.dart` | `SignInScreen`, `SignInViewModel`, …, `SignOutSheet` |
+
 ## Task
 
 **SDK**
 
-- [ ] Use case `Masuk`, `VerifikasiMfa`, `MintaReset`, `ResetSandi`, `Aktivasi`, `GantiSandi`, `Keluar`, `PulihkanSesi`.
-- [ ] `HasilMasuk`: `Sesi`, `PerluMfa`, atau `PerluTindakan` (ganti sandi, aktifkan 2FA). Dua yang terakhir membatasi layar lain.
-- [ ] Refresh satu jalur sesuai PRD §14.8. Token baru masuk brankas sebelum dipakai; `refresh_token: null` di balasan berarti token lama tetap dipakai.
+- [ ] Use case `SignIn`, `VerifyTwoFactor`, `RequestPasswordReset`, `ResetPassword`, `ActivateAccount`, `ChangePassword`, `SignOut`, `RestoreSession`.
+- [ ] `SignInResult`: `SignedIn`, `TwoFactorRequired`, atau `ActionRequired` (ganti sandi, aktifkan 2FA). Dua yang terakhir membatasi layar lain.
+- [ ] Refresh satu jalur sesuai PRD §14.8. Token baru masuk `TokenVault` sebelum dipakai; `refresh_token: null` di balasan berarti token lama tetap dipakai.
 - [ ] `mfa_token` hanya di memori, dengan batas waktu dari `expires_in`.
 - [ ] Keluar bekerja tanpa jaringan: token lokal dihapus, pencabutan dikirim saat ada sinyal. Antrean tetap, kecuali petugas memilih "Keluar tanpa sinkron" (KD5).
 - [ ] Sandi dan kode dikosongkan dari memori Rust setelah dipakai.

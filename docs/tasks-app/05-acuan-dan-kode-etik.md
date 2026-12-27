@@ -11,13 +11,22 @@
 | Sinkron awal | Unduh acuan, tugas, kode etik | `GET /v1/lapangan/acuan`, `GET /v1/lapangan/tugas/saya`, `GET /v1/lapangan/kode-etik` | Lewati bila cache ada |
 | Kode Etik | Baca dan setuju | `POST /v1/lapangan/kode-etik/setuju` | Masuk antrean |
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/geofence.rs`, `domain/median.rs` | `distance_meters`, `is_within_radius`; `MedianReference`, `MedianScope`, `PriceDeviation` |
+| SDK: use case | `load_reference_data.rs`, `load_code_of_conduct.rs`, `accept_code_of_conduct.rs` | `LoadReferenceData`, `LoadCodeOfConduct`, `AcceptCodeOfConduct` |
+| App: repository | `reference_data/reference_data_repository.dart`, `code_of_conduct/code_of_conduct_repository.dart` | `ReferenceDataRepository`, `CodeOfConductRepository` |
+| App: layar | `ui/startup/widgets/initial_sync_screen.dart`; `ui/code_of_conduct/widgets/code_of_conduct_screen.dart`, `code_of_conduct_sheet.dart` | `InitialSyncScreen`, `CodeOfConductScreen`, `CodeOfConductSheet` |
+
 ## Task
 
 **SDK**
 
 - [ ] Ambil dengan `If-None-Match`; `ETag` disimpan dan dikirim kembali apa adanya, karena proxy bisa menambah akhiran.
-- [ ] Domain `jarak` dan `dalam_radius`, diuji dengan titik uji yang sama seperti server (deskripsi OpenAPI dan `testing.rs`).
-- [ ] Domain `pembanding`: cari median pasar, komoditas, dan tipe; sertakan `cakupan` (`PASAR` atau `KABUPATEN`) dan `sampel`.
+- [ ] Domain `distance_meters` dan `is_within_radius`, diuji dengan titik uji yang sama seperti server (deskripsi OpenAPI dan `testing.rs`).
+- [ ] Domain `MedianReference`: cari median pasar, komoditas, dan tipe; sertakan `scope` (kontrak: `cakupan`, `PASAR` atau `KABUPATEN`) dan `sample_count` (kontrak: `sampel`).
 - [ ] Batas nada −8, −3, +3, +7, +12% sebagai fungsi murni, batas atas termasuk: +3,0% masih "Stabil".
 - [ ] Persetujuan kode etik masuk antrean sebagai pekerjaan tersendiri dengan `Idempotency-Key`.
 - [ ] 404 kode etik berarti tidak ada yang aktif: pencatatan tetap boleh.

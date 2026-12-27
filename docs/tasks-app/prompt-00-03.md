@@ -18,7 +18,7 @@ Kerjakan docs/tasks-app/00-kontrak-galat-server.md, lalu docs/tasks-app/01-pembu
 Jangan mulai task 02.
 
 TUJUAN
-Aplikasi Garda Lapangan adalah Flutter yang menanam SDK Rust (mobile/rust, lewat flutter_rust_bridge). Hanya SDK yang memanggil
+Aplikasi Garda Lapangan adalah Flutter yang menanam SDK Rust (mobile/sdk, lewat flutter_rust_bridge). Hanya SDK yang memanggil
 api-mobile; Flutter menampilkan data dari SDK. Task 00 merapikan kontrak galat yang dipakai SDK. Task 01 membuktikan bahwa susunan
 ini layak di ponsel nyata sebelum fondasinya dibangun.
 
@@ -44,8 +44,8 @@ TASK 00 (server)
 - Tidak ada deploy.
 
 TASK 01 (pembuktian)
-- Susun mobile/app dan mobile/rust. Kode pembuktian boleh dibuang, tetapi aturan keamanan di bawah tetap berlaku.
-- Jalur minimum: masuk → refresh satu jalur → simpan_harga ke SQLite terenkripsi → sinkronkan() dari tugas latar → harga diterima server.
+- Susun mobile/app dan mobile/sdk. Kode pembuktian boleh dibuang, tetapi aturan keamanan di bawah tetap berlaku.
+- Jalur minimum: masuk → refresh satu jalur → save_price ke SQLite terenkripsi → syncNow() dari tugas latar → harga diterima server.
 - Jalankan B1–B9. Untuk setiap nomor tulis: cara, perangkat, versi OS, angka atau bukti mentah, dan lulus/gagal/belum diuji.
 - Bangun APK rilis per arsitektur untuk B8 dan B9, ditandatangani kunci uji sementara di luar repo. AAB baru dipakai saat rilis ke Play.
 - B6: beri saya langkah memasang CA di ponsel, lalu tunggu. Uji juga bahwa permintaan berhasil TANPA proxy, supaya "ditolak" berarti sesuatu.
@@ -87,7 +87,7 @@ HASIL TINJAUAN TASK 01: <disetujui / disetujui dengan catatan: …>
 
 TUJUAN
 Fondasi yang dipakai semua fitur berikutnya: SDK Rust tiga crate dengan arah dependensi yang dijaga compiler, lalu aplikasi Flutter yang
-menanamnya, dengan splash, cek versi, router, dan brankas. Hasil akhirnya APK rasa dev dan staging yang bisa dipasang di ponsel.
+menanamnya, dengan splash, cek versi, router, dan `TokenVault`. Hasil akhirnya APK rasa dev dan staging yang bisa dipasang di ponsel.
 
 BACA DULU
 - docs/tasks-app/README.md, 02, 03, 03b (supaya tidak mendahuluinya), dan bagian "Hasil" di 01
@@ -100,11 +100,11 @@ TASK 02 (SDK)
 - Tipe dan peta tindakan galat dihasilkan dari openapi/mobile.json. Tidak ada tipe kontrak yang ditulis tangan.
 - Setiap port punya tiruan. Alur sesi dan galat dites dengan cargo test tanpa ponsel, lalu diuji terhadap api-mobile sungguhan di lingkungan
   sementara (lihat scripts/uji/mobile_lingkungan.py), bukan staging.
-- Buat `make app/periksa`: format, clippy, deny, tes, dan pemeriksaan tipe hasil generate. xtask check-arch ikut menjaga batas mobile/.
+- Buat `make app/check`: format, clippy, deny, tes, dan pemeriksaan tipe hasil generate. xtask check-arch ikut menjaga batas mobile/.
 
 TASK 03 (aplikasi)
-- Struktur inti/, data/, fitur/, native/ dengan pemeriksaan impor R1–R3. View tidak memanggil repository, SDK, atau plugin native.
-- Rasa dev, staging, prod dengan alamat API dari build. ID paket sementara sampai K9 dijawab.
+- Struktur lib/ dan penamaan sesuai PRD §14.2, dengan pemeriksaan impor R1–R3. View tidak memanggil repository, SDK, atau plugin native.
+- Rasa dev, staging, prod dengan alamat API dari build. ID paket `id.gardainflasi.lapangan` sampai K9 dijawab.
 - Router sesuai PRD §14.5. Tab dan halaman yang belum dikerjakan diisi halaman kosong bernama, tanpa gaya; FloatingNav dan token lengkap dibuat di 03b.
 - Splash, Perbarui Aplikasi, dan tawaran perbarui belum punya desain (KD26): ikuti isi minimum PRD §7.17, warna dan huruf dari PRD §4, tanpa
   gaya karangan. Nilai visual ditulis di satu berkas tema, karena 03b akan menggantinya.
@@ -114,7 +114,7 @@ KEAMANAN: penuhi dan beri bukti untuk kontrol ini
 | Kontrol | Yang harus terbukti |
 | STORAGE-1, CRYPTO-1, CRYPTO-2 | Folder aplikasi disalin dari perangkat uji: token dan isi DB tidak terbaca; tanpa kunci, DB tidak terbuka |
 | STORAGE-2 | Tes nilai penanda di log SDK dan aplikasi; allowBackup=false; berkas dikecualikan dari iCloud |
-| AUTH-1 | 20 permintaan bersamaan dengan token kedaluwarsa menghasilkan satu refresh; token baru masuk brankas sebelum dipakai |
+| AUTH-1 | 20 permintaan bersamaan dengan token kedaluwarsa menghasilkan satu refresh; token baru masuk `TokenVault` sebelum dipakai |
 | NETWORK-1 | http:// ditolak di build rilis; HTTP diblokir di manifest; tanpa pengecualian ATS |
 | PLATFORM-1, PLATFORM-2 | Hanya aktivitas utama yang diekspor, tanpa skema khusus, tanpa WebView |
 | CODE-1, CODE-2 | targetSdk 36, Android 9 dan iOS 15 minimum; 426 memblokir layar dan antrean tetap utuh |
@@ -134,7 +134,7 @@ BATAS
 SELESAI BILA
 - D1–D6 dan U1–U6 masing-masing punya tes yang namanya menyebut perilakunya, atau catatan uji ponsel (model dan versi OS).
   Untuk D1, D2, dan U5 tunjukkan bahwa pelanggaran buatan memang menggagalkan pemeriksaan.
-- make app/periksa lulus; make mobile/periksa juga bila server disentuh.
+- make app/check lulus; make mobile/periksa juga bila server disentuh.
 - APK staging terpasang dan terbuka di ponsel Android; build iOS jalan di iPhone, atau tertulis "belum diuji" dengan alasannya.
 - Kotak task dicentang hanya bila benar-benar selesai; status di README diperbarui.
 Laporkan: berkas utama, hasil nyata setiap perintah, tabel bukti keamanan, ukuran APK per arsitektur, asumsi, dan sisanya. Lalu berhenti.

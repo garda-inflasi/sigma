@@ -19,9 +19,18 @@
 
 Hanya Profil yang terbaca saat luring.
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: use case | `load_profile.rs`, `update_profile.rs`, `set_up_two_factor.rs`, `confirm_two_factor.rs`, `disable_two_factor.rs`, `create_backup_codes.rs`, `load_sessions.rs`, `revoke_session.rs`, `revoke_other_sessions.rs`, `sign_out_everywhere.rs`, `load_sign_in_history.rs`, `load_activity.rs`, `erase_local_data.rs` | Nama berkas dalam `UpperCamelCase` |
+| App: repository | `profile/profile_repository.dart`, `security/two_factor_repository.dart`, `security/session_repository.dart` | `ProfileRepository`, `TwoFactorRepository`, `SessionRepository` |
+| App: service | `services/device/biometric_service.dart`, `clipboard_service.dart` | `BiometricService`, `ClipboardService` |
+| App: layar | `ui/profile/widgets/edit_profile_screen.dart`; `ui/security/widgets/`: `change_password`, `two_factor`, `two_factor_setup`, `devices`, `sign_in_history`, `activity`, `app_lock`, masing-masing `_screen.dart` dengan `_viewmodel.dart` | `EditProfileScreen`, `ChangePasswordScreen`, `DevicesScreen`, `AppLockScreen`, … |
+
 ## Task
 
-- [ ] SDK: `mfa/verify` mengembalikan sesi baru; token lama diganti di brankas sebelum layar berikutnya.
+- [ ] SDK: `mfa/verify` mengembalikan sesi baru; token lama diganti di `TokenVault` sebelum layar berikutnya.
 - [ ] Aplikasi: 2FA di ponsel yang sama tidak bisa memindai QR. Tawarkan buka aplikasi autentikator lewat `otpauth_url` dan salin rahasia
       dengan penanda isi sensitif; papan klip dikosongkan setelah 60 detik bila isinya masih sama. "Salin semua" kode cadangan sama (KD9).
 - [ ] Aplikasi: QR digambar dari `otpauth_url`; `qr_svg` tidak dipakai.

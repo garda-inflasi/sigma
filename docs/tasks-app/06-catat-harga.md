@@ -10,20 +10,30 @@ Di sini harga dan foto sampai ke penyimpanan ponsel. Pengirimannya di [07](07-an
 
 | Layar | Aksi | Fungsi SDK |
 | ----- | ---- | ---------- |
-| Input | Isi harga dengan keypad, lihat selisih median | `acuan`, `bandingkan` |
-| Sheet Pilih komoditas | Ganti pasar dan komoditas | `acuan` |
-| Sheet Lokasi | Ambil GPS, lihat jarak ke pasar | `nilai_lokasi` |
+| Input | Isi harga dengan keypad, lihat selisih median | `reference_data`, `compare_with_median` |
+| Sheet Pilih komoditas | Ganti pasar dan komoditas | `reference_data` |
+| Sheet Lokasi | Ambil GPS, lihat jarak ke pasar | `evaluate_location` |
 | Sheet Foto bukti | Ambil foto, unggah galeri, ambil ulang, hapus | — |
-| Input | Simpan | `simpan_harga` |
+| Input | Simpan | `save_price` |
+
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/price.rs`, `domain/location.rs` | `PriceAmount`, `PriceType`, `Location`, `LocationSource` |
+| SDK: use case | `save_price.rs` | `SavePrice`; masukan `NewPriceEntry`, hasil `QueuedEntry` |
+| App: repository | `price/price_repository.dart` | `PriceRepository` |
+| App: service | `services/device/location_service.dart`, `photo_service.dart` | `LocationService`, `PhotoService` |
+| App: layar | `ui/price_entry/widgets/price_entry_screen.dart`, `commodity_sheet.dart`, `location_sheet.dart`, `photo_sheet.dart`; `view_models/price_entry_viewmodel.dart` | `PriceEntryScreen`, `CommoditySheet`, `LocationSheet`, `PhotoSheet`, `PriceEntryViewModel` |
 
 ## Task
 
 **SDK**
 
-- [ ] Tipe domain `HargaRupiah` (1–100.000.000), `Lokasi` (berpasangan, dengan akurasi dan sumber), `TipeHarga` (`ECERAN`, `PRODUSEN`).
-- [ ] `simpan_harga` membuat `local_id` (UUID) dan menulis entri beserta path foto dalam satu transaksi. Tidak menunggu jaringan.
+- [ ] Tipe domain `PriceAmount` (1–100.000.000), `Location` (berpasangan, dengan akurasi dan sumber), `PriceType` (`Retail`, `Producer`; kontrak: `ECERAN`, `PRODUSEN`).
+- [ ] `save_price` membuat `local_id` (UUID) dan menulis entri beserta path foto dalam satu transaksi. Tidak menunggu jaringan.
 - [ ] `dicatat_pada` memakai jam ponsel dengan offset. Selisih terhadap header `Date` server disimpan; bila ponsel lebih cepat dari
-      5 menit, `simpan_harga` mengembalikan peringatan.
+      5 menit, `save_price` mengembalikan peringatan.
 - [ ] Foto pindah ke folder akun sebelum entri ditulis. Berkas tanpa entri dibersihkan saat aplikasi mulai.
 
 **Aplikasi**

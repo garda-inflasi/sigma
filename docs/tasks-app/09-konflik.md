@@ -13,9 +13,18 @@
 | Selesaikan Konflik | Saya salah: ubah harga | `PATCH /v1/lapangan/harga/{id}` | Masuk antrean |
 | Riwayat | Ubah harga yang belum divalidasi | `PATCH /v1/lapangan/harga/{id}` | Masuk antrean |
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/conflict.rs` | `Conflict`, `ConflictResolution` |
+| SDK: use case | `change_price.rs`, `add_conflict_note.rs` | `ChangePrice`, `AddConflictNote` |
+| App: repository | `conflict/conflict_repository.dart` | `ConflictRepository` |
+| App: layar | `ui/conflict/widgets/conflict_screen.dart`, `view_models/conflict_viewmodel.dart` | `ConflictScreen`, `ConflictViewModel` |
+
 ## Task
 
-- [ ] SDK: `ubah_harga` dengan `If-Match: "<versi>"` dan alasan 3–500 karakter; `beri_catatan` 1–500 karakter dengan `Idempotency-Key`.
+- [ ] SDK: `change_price` dengan `If-Match: "<versi>"` dan alasan 3–500 karakter; `add_conflict_note` 1–500 karakter dengan `Idempotency-Key`.
 - [ ] SDK: beberapa perubahan luring untuk entri yang sama digabung menjadi perubahan terakhir.
 - [ ] SDK: harga yang diubah sebelum entri pertama kali terkirim mengubah entri lokal saja, tanpa `PATCH`.
 - [ ] SDK: `VERSI_BERUBAH` mengambil versi terbaru dan menanyakan petugas lagi, tidak menimpa diam-diam. `BUKAN_KONFLIK` dan

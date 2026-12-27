@@ -24,13 +24,23 @@ Endpoint itu dicatat sebagai pengecualian di tes cakupan kontrak.
 
 | `status_http` | Kode | Keadaan antrean |
 | ------------- | ---- | --------------- |
-| 201, 200 | — | Tersimpan; FotoMenunggu bila ada foto, selain itu Selesai |
-| 409 | `HARGA_KONFLIK` | Konflik, dengan `harga_id` dan rinciannya |
-| 422 | `KODE_ETIK_BELUM` | Menunggu, layar kode etik |
-| 422 | `ACUAN_TIDAK_AKTIF`, `TUGAS_TIDAK_COCOK`, `WAKTU_MASA_DEPAN`, `KOORDINAT_DI_LUAR_ACEH` | Ditolak, bisa diperbaiki |
-| 422 | `KUNCI_DIPAKAI_ULANG` | Ditolak; catat ulang membuat `local_id` baru |
-| 400 | — | Ditolak; laporkan sebagai cacat aplikasi |
-| 429, 5xx | — | Menunggu |
+| 201, 200 | — | `photoPending` bila ada foto, selain itu `done` |
+| 409 | `HARGA_KONFLIK` | `conflict`, dengan `harga_id` dan rinciannya |
+| 422 | `KODE_ETIK_BELUM` | `pending`, lalu layar kode etik |
+| 422 | `ACUAN_TIDAK_AKTIF`, `TUGAS_TIDAK_COCOK`, `WAKTU_MASA_DEPAN`, `KOORDINAT_DI_LUAR_ACEH` | `rejected`, bisa diperbaiki |
+| 422 | `KUNCI_DIPAKAI_ULANG` | `rejected`; catat ulang membuat `local_id` baru |
+| 400 | — | `rejected`; laporkan sebagai cacat aplikasi |
+| 429, 5xx | — | `pending` |
+
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/sync_queue.rs` | `EntryState`, `PhotoState`, `QueueEvent`, `next_state` |
+| SDK: use case | `sync_now.rs`, `watch_sync_queue.rs` | `SyncNow`, `WatchSyncQueue`; `SyncTrigger`, `SyncSummary` |
+| App: repository | `sync/sync_repository.dart` | `SyncRepository`, `syncQueueProvider` |
+| App: service | `services/device/background_sync_service.dart`, `connectivity_service.dart` | `BackgroundSyncService`, `ConnectivityService` |
+| App: layar | `ui/sync/widgets/sync_screen.dart`, `view_models/sync_viewmodel.dart` | `SyncScreen`, `SyncViewModel` |
 
 ## Task
 
@@ -45,14 +55,14 @@ Endpoint itu dicatat sebagai pengecualian di tes cakupan kontrak.
 - [ ] Jeda ulang 2, 4, 8 detik … paling lama 5 menit dengan acak; `Retry-After` didahulukan; sinyal kembali mengulang dari awal.
 - [ ] "Sinkron otomatis" mati: hanya tombol yang memicu pengiriman.
 - [ ] Batas waktu dari tugas latar dihormati: berhenti di antara pekerjaan.
-- [ ] `pantau_antrean` mengirim perubahan ke Dart, digabung paling banyak 4 kali per detik.
+- [ ] `watch_sync_queue` mengirim perubahan ke Dart, digabung paling banyak 4 kali per detik.
 
 **Aplikasi**
 
 - [ ] Hero empat keadaan, dua sakelar, dan daftar antrean dengan pil PRD §10.2. Panel "Mode demo" tidak dibangun.
 - [ ] Satu provider antrean untuk pil, badge, banner, hero, dan sheet Keluar (L15).
 - [ ] Toast sinyal kembali, lalu sinkron 700 ms kemudian; jaringan naik-turun diredam 3 detik.
-- [ ] Pendaftaran WorkManager dan BGTaskScheduler dengan syarat jaringan. Isinya hanya `sinkronkan()`.
+- [ ] Pendaftaran WorkManager dan BGTaskScheduler dengan syarat jaringan. Isinya hanya `syncNow()`.
 - [ ] Peringatan lokal bila entri menunggu lebih dari 12 jam.
 
 **Tes**
@@ -65,10 +75,10 @@ Endpoint itu dicatat sebagai pengecualian di tes cakupan kontrak.
 | ID  | Perilaku |
 | --- | -------- |
 | S1  | Sinyal putus setelah server menyimpan: satu entri per `local_id` (L2) |
-| S2  | Aplikasi mati saat Mengirim: `sync/cek` memulihkannya saat dibuka |
+| S2  | Aplikasi mati saat `sending`: `sync/cek` memulihkannya saat dibuka |
 | S3  | Foto gagal terus: harga tetap terkirim dan tidak dikirim ulang (L4) |
 | S4  | Kode etik baru aktif saat antrean berisi: disetujui, lalu semua terkirim tanpa diketik ulang (L9) |
-| S5  | Putus sambung 100 kali tidak membuat entri berstatus Ditolak |
+| S5  | Putus sambung 100 kali tidak membuat entri menjadi `rejected` |
 | S6  | 120 entri: tiga batch, dan kegagalan batch kedua tidak mengulang yang pertama |
 | S7  | "Foto hanya Wi-Fi" di data seluler: harga terkirim, foto menunggu dan terlihat |
 | S8  | Layar dan tugas latar bersamaan: satu putaran sinkron |

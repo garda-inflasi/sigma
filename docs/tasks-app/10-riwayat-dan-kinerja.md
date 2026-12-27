@@ -13,6 +13,15 @@
 | Sheet Detail kiriman | "Perjalanan data", 4 langkah | `GET /v1/harga/{id}/riwayat`, `/versi`, `/lineage` | Cache |
 | Profil | 4 kartu "Kinerja bulan ini" | `GET /v1/lapangan/kinerja` | Cache dengan waktu data |
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/history.rs`, `domain/performance.rs` | `HistoryEntry`, `EntryTimeline`, `Performance` |
+| SDK: use case | `load_history.rs`, `load_entry_detail.rs`, `load_photo.rs`, `load_performance.rs` | `LoadHistory`, `LoadEntryDetail`, `LoadPhoto`, `LoadPerformance` |
+| App: repository | `history/history_repository.dart`, `performance/performance_repository.dart` | `HistoryRepository`, `PerformanceRepository` |
+| App: layar | `ui/history/widgets/history_screen.dart`, `entry_detail_sheet.dart`, `view_models/`; `ui/profile/widgets/profile_screen.dart` | `HistoryScreen`, `EntryDetailSheet`, `HistoryViewModel`, `EntryDetailViewModel`, `ProfileScreen` |
+
 ## Task
 
 - [ ] SDK: gabungkan entri lokal dan server berdasarkan `local_id`. Entri yang sama tampil sekali, dengan status server bila sudah ada.

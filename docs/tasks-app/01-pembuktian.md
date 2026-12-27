@@ -2,14 +2,14 @@
 
 **Tahap:** 0 · **Fitur:** potongan F2 dan F5 · **Bergantung pada:** 00
 
-Kodenya ada di `mobile/pembuktian` sampai uji ponsel selesai, lalu dihapus. Yang disimpan hanya hasil ukurnya. **Berhenti untuk ditinjau** setelah file ini selesai.
+Kode ujinya sudah dihapus dari repo dan tersimpan di commit `1bfa5af`; aplikasi yang sebenarnya ada di `mobile/app`. Yang disimpan hanya hasil ukurnya. **Berhenti untuk ditinjau** setelah file ini selesai.
 
 ## Yang dibuktikan
 
 | #   | Pertanyaan | Cara | Lulus bila |
 | --- | ---------- | ---- | ---------- |
 | B1  | SDK bisa dipanggil dari tugas latar | `workmanager` memanggil `sinkronkan()` di Android dan iOS | Satu harga terkirim tanpa aplikasi tampil |
-| B2  | Callback `BrankasToken` bekerja dari isolate latar | Sama, dengan refresh yang memang perlu | Token terbaca dan token baru tersimpan |
+| B2  | Callback `TokenVault` bekerja dari isolate latar | Sama, dengan refresh yang memang perlu | Token terbaca dan token baru tersimpan |
 | B3  | Keychain terbaca saat iPhone terkunci | `first_unlock_this_device`, layar dikunci setelah pernah dibuka | Sama dengan B2 |
 | B4  | Layar dan latar memakai satu SDK atau dua | Catat alamat SDK dan ID proses dari keduanya | Diketahui; dua refresh bersamaan tidak mengeluarkan pengguna |
 | B5  | SQLCipher bisa dibangun silang | `rusqlite` untuk semua arsitektur di PRD §19 | Build lolos; berkas DB tidak terbaca tanpa kunci |
@@ -51,8 +51,8 @@ refresh serentak, dan sinkron berjalan, dan build rilis iPhone tanpa tanda tanga
 
 1. **Akar sertifikat ditanam** (`webpki-root-certs` + `tls_certs_only`). Bawaan `reqwest` 0.13 memakai verifikasi sistem, yang di iPhone bisa menerima
    CA yang dipercaya pengguna. Akibatnya daftar akar hanya berubah lewat pembaruan aplikasi.
-2. **Inti SDK satu per proses, callback brankas per isolate.** Isolate latar mati setelah tugasnya; bila callback-nya dipakai bersama, layar ikut
-   kehilangan brankas.
+2. **Inti SDK satu per proses, callback `TokenVault` per isolate.** Isolate latar mati setelah tugasnya; bila callback-nya dipakai bersama, layar ikut
+   kehilangan akses ke `TokenVault`.
 3. **K3 tetap: SQLCipher.** Android membangun OpenSSL dari sumber; Apple memakai CommonCrypto milik sistem.
 4. **Pengecualian `typify`:**
    - Perlu crate `json-serde`, dari pembuat yang sama.
@@ -64,6 +64,12 @@ refresh serentak, dan sinkron berjalan, dan build rilis iPhone tanpa tanda tanga
 Salah di contoh kontrak, belum diperbaiki: `AsalDto.perangkat` bertipe UUID tetapi contohnya "Redmi Note 12".
 
 ### Menjalankan di ponsel
+
+Ambil dulu kode ujinya ke folder lain, lalu jalankan semua perintah di bawah dari sana:
+
+```bash
+git worktree add ../garda-uji-ponsel 1bfa5af && cd ../garda-uji-ponsel
+```
 
 **Android** (mode pengembang, kabel). Pasang dan buka:
 

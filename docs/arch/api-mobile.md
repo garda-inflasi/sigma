@@ -14,7 +14,7 @@ Status: keputusan 26 Des 2026; sebagian sudah dibangun, lihat catatan di §8. Su
 | Alamat publik      | Host sendiri, mis. `api-mobile.gardainflasi.id`                                                                   |
 | Auth               | Bearer saja, tanpa cookie, CSRF, atau BFF; tabel sesi sama dengan web                                             |
 | Kontrak            | `packages/contracts/openapi.yaml`, disaring menjadi `openapi/mobile.json`                                         |
-| SDK | Inti Rust di `mobile/rust`, dipanggil Flutter lewat `flutter_rust_bridge`; workspace Cargo sendiri |
+| SDK | Inti Rust di `mobile/sdk`, dipanggil Flutter lewat `flutter_rust_bridge`; workspace Cargo sendiri |
 | Repo | Satu repo; semua milik mobile di `mobile/`, tanpa kode bersama dengan server (§7) |
 | Migrasi basis data | Tetap hanya dijalankan `api`                                                                                      |
 
@@ -170,7 +170,7 @@ atau mengubah arti berarti `/v2`. SDK mengirim versi aplikasi di header, supaya 
 mobile/
   app/                      Flutter: UI, kamera, GPS, Keychain/Keystore, Google, push, jadwal latar
     rust_builder/           lem build flutter_rust_bridge
-  rust/                     workspace Cargo SENDIRI: Cargo.toml, Cargo.lock, rust-toolchain.toml
+  sdk/                      workspace Cargo SENDIRI: Cargo.toml, Cargo.lock, rust-toolchain.toml
     crates/garda-sdk/       Rust murni: HTTP, sesi, galat, sinkronisasi; dites dengan cargo test
     crates/garda-sdk-ffi/   lapisan tipis flutter_rust_bridge, tanpa logika
 ```
@@ -185,10 +185,10 @@ berdiri sendiri, memindahkannya kelak cukup dengan `git subtree split`.
 
 | Yang dipisah | Cara |
 | --- | --- |
-| Kode | `mobile/rust` dilarang punya dependensi `path` ke luar `mobile/`, dan crate server dilarang merujuk `mobile/`. Dijaga `xtask check-arch` |
+| Kode | `mobile/sdk` dilarang punya dependensi `path` ke luar `mobile/`, dan crate server dilarang merujuk `mobile/`. Dijaga `xtask check-arch` |
 | Kontrak | Hanya `openapi/mobile.json` yang menyeberang. Tipe Rust di SDK dihasilkan darinya, bukan diambil dari crate server |
 | Dependensi | `Cargo.lock` sendiri; akar memakai `exclude = ["mobile"]`. Tanpa ini mobile ikut masuk build semua Dockerfile Rust |
-| Toolchain | `mobile/rust/rust-toolchain.toml` sendiri, karena Cargo dan rustup mewarisi berkas dari folder induk |
+| Toolchain | `mobile/sdk/rust-toolchain.toml` sendiri, karena Cargo dan rustup mewarisi berkas dari folder induk |
 | Build image | `mobile/` masuk `.dockerignore`. Jangan di `packages/`: folder itu disalin utuh ke image web dan masuk workspace pnpm |
 | Deploy | Server lewat `scripts/deploy`; `sync-source.sh` menyalin folder satu per satu, jadi `mobile/` tidak terkirim ke VM. Aplikasi lewat Play Store/App Store dengan target `make mobile/*` |
 | Versi | Tag sendiri, mis. `mobile-v1.0.0`; rilis server dan aplikasi tidak saling menunggu |
@@ -204,9 +204,9 @@ jadi kode bersama tidak menjamin keduanya sama.
 | HTTP dan TLS, refresh satu jalur, pemetaan galat | UI, navigasi, state layar |
 | Antrean luring (SQLite), idempotensi, konflik, unggah foto | Kamera, kompresi foto, GPS |
 | Cache data acuan dan ETag | Penyimpanan token di Keychain/Keystore, diberikan ke Rust lewat callback |
-| | Google Sign-In, token FCM, WorkManager/BGTaskScheduler yang memanggil `sinkronkan()` |
+| | Google Sign-In, token FCM, WorkManager/BGTaskScheduler yang memanggil `syncNow()` |
 
-Permukaan FFI dijaga kecil: fungsi per kasus pakai (`masuk`, `kirim_harga`, `sinkronkan`), bukan satu fungsi per endpoint.
+Permukaan FFI dijaga kecil: fungsi per kasus pakai (`sign_in`, `save_price`, `sync_now`), bukan satu fungsi per endpoint.
 
 Imbalannya: antrean dan sesi bisa dites tanpa emulator dan berperilaku sama di Android dan iOS. Biayanya: kompilasi silang
 untuk tiap arsitektur, ukuran aplikasi bertambah, dan pelacakan crash melintasi dua bahasa. Karena itu uji dulu dengan

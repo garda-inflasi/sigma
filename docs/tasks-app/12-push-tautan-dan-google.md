@@ -21,6 +21,14 @@ Menunggu pemilik proyek: K9, proyek Firebase, kunci APNs, dan klien OAuth Google
 | `HARGA_KONFLIK` | Perlu dicek |
 | `KODE_ETIK_BARU` | Kode Etik |
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: use case | `register_push_token.rs`, `remove_push_token.rs`, `start_google_sign_in.rs`, `sign_in_with_google.rs` | `RegisterPushToken`, `RemovePushToken`, `StartGoogleSignIn`, `SignInWithGoogle` |
+| App: service | `services/device/push_service.dart`, `deep_link_service.dart`, `google_sign_in_service.dart` | `PushService`, `DeepLinkService`, `GoogleSignInService` |
+| App: routing | `routing/notification_router.dart`, `deep_link_router.dart` | `NotificationRouter`, `DeepLinkRouter` |
+
 ## Task
 
 **Push**
@@ -39,7 +47,7 @@ Menunggu pemilik proyek: K9, proyek Firebase, kunci APNs, dan klien OAuth Google
 
 **Google**
 
-- [ ] Alur `mulai` → Google dengan `nonce` → kirim `id_token` dan `state`. Lanjut ke 2FA bila diperlukan.
+- [ ] Alur `start_google_sign_in` → Google dengan `nonce` → `sign_in_with_google` mengirim `id_token` dan `state`. Lanjut ke 2FA bila diperlukan.
 - [ ] Tombol hanya tampil di Android dan bila `sso/status` menjawab `google: true`.
 
 ## Kriteria terima

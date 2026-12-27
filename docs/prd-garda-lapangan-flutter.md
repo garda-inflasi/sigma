@@ -2,7 +2,7 @@
 
 | Atribut  | Nilai |
 | -------- | ----- |
-| Status   | Revisi 3, disesuaikan dengan desain UI/UX final. K1–K8 disetujui 27 Des 2026. K9 dan konflik desain di §23.1 menunggu pemilik proyek. Belum ada kode |
+| Status   | Revisi 3, disesuaikan dengan desain UI/UX final. K1–K8 disetujui 27 Des 2026. K9 dan konflik desain di §23.1 menunggu pemilik proyek |
 | Tanggal  | 27 Des 2026 |
 | Platform | Android 9 (API 28) ke atas dan iOS 15 ke atas |
 | Dasar    | [`openapi/mobile.json`](../openapi/mobile.json) (45 endpoint, sudah jalan di staging), [tasks-mobile](tasks-mobile/README.md), [arch/api-mobile.md](arch/api-mobile.md) §7, [sketsa](arch/api-mobile-sketsa.md) §3–§4 |
@@ -140,35 +140,35 @@ Gaya "Clean Clinical" versi lembut: kanvas abu sangat muda, kartu putih, aksi ut
 
 | Token | Hex | Dipakai untuk | Flutter |
 | ----- | --- | ------------- | ------- |
-| `kanvas` | `#f5f7f8` | Latar layar | `scaffoldBackgroundColor` |
-| `kartu` | `#ffffff` | Kartu, sheet, nav, keypad | `ColorScheme.surface` |
-| `isian` | `#f8f9fa` | Kotak di dalam sheet, tombol Ganti | `GardaWarna.isian` |
-| `isianKuat` | `#f3f4f6` | Kolom terkunci, tombol netral | `GardaWarna.isianKuat` |
-| `segmen` | `#eaecef` | Latar segmented, pil Offline | `GardaWarna.segmen` |
-| `lintasan` | `#f1f3f5` | Dasar progress bar, tombol "000" dan hapus | `GardaWarna.lintasan` |
-| `garis` | `#eceef1` | Garis kartu 1 px | `ColorScheme.outlineVariant` |
-| `garisKolom` | `#d1d5db` | Kolom isian, handle, sakelar mati | `ColorScheme.outline` |
-| `teks` | `#111827` | Teks utama | `ColorScheme.onSurface` |
-| `teksSedang` | `#4b5563` | Teks sekunder di atas `segmen` dan `isianKuat`, tombol nonaktif | `GardaWarna.teksSedang` |
-| `teksRedup` | `#6b7280` | Keterangan di atas putih | `ColorScheme.onSurfaceVariant` |
-| `utama` / teksnya | `#18181b` / `#fafafa` | Tombol utama, tab aktif, chip aktif | `ColorScheme.primary` / `onPrimary` |
-| `aksen` | `#0d9488` | Progress, caret, cincin fokus, sakelar. **Bukan teks** | `ColorScheme.secondary` |
-| `aksenTinta` / `aksenLembut` | `#0f766e` / `#f0fdfa` | Teks aksen / latarnya | `onSecondaryContainer` / `secondaryContainer` |
-| `avatar` | `#134e4a` | Kotak inisial di Profil | `GardaWarna.avatar` |
-| `bahaya` / `bahayaTinta` | `#dc2626` / `#b91c1c` | Destruktif / teksnya | `ColorScheme.error` / `onErrorContainer` |
-| `nonaktif` | `#e5e7eb` | Latar tombol nonaktif, dengan `teksSedang` | `GardaWarna.nonaktif` |
-| `tirai` | `rgba(12,13,16,.42)` | Latar gelap di belakang sheet | `barrierColor` |
+| `canvas` | `#f5f7f8` | Latar layar | `scaffoldBackgroundColor` |
+| `surface` | `#ffffff` | Kartu, sheet, nav, keypad | `ColorScheme.surface` |
+| `fill` | `#f8f9fa` | Kotak di dalam sheet, tombol Ganti | `AppColors.fill` |
+| `fillStrong` | `#f3f4f6` | Kolom terkunci, tombol netral | `AppColors.fillStrong` |
+| `segment` | `#eaecef` | Latar segmented, pil Offline | `AppColors.segment` |
+| `track` | `#f1f3f5` | Dasar progress bar, tombol "000" dan hapus | `AppColors.track` |
+| `border` | `#eceef1` | Garis kartu 1 px | `ColorScheme.outlineVariant` |
+| `fieldBorder` | `#d1d5db` | Kolom isian, handle, sakelar mati | `ColorScheme.outline` |
+| `text` | `#111827` | Teks utama | `ColorScheme.onSurface` |
+| `textMedium` | `#4b5563` | Teks sekunder di atas `segment` dan `fillStrong`, tombol nonaktif | `AppColors.textMedium` |
+| `textMuted` | `#6b7280` | Keterangan di atas putih | `ColorScheme.onSurfaceVariant` |
+| `primary` / teksnya | `#18181b` / `#fafafa` | Tombol utama, tab aktif, chip aktif | `ColorScheme.primary` / `onPrimary` |
+| `accent` | `#0d9488` | Progress, caret, cincin fokus, sakelar. **Bukan teks** | `ColorScheme.secondary` |
+| `accentInk` / `accentSoft` | `#0f766e` / `#f0fdfa` | Teks aksen / latarnya | `onSecondaryContainer` / `secondaryContainer` |
+| `avatar` | `#134e4a` | Kotak inisial di Profil | `AppColors.avatar` |
+| `danger` / `dangerInk` | `#dc2626` / `#b91c1c` | Destruktif / teksnya | `ColorScheme.error` / `onErrorContainer` |
+| `disabled` | `#e5e7eb` | Latar tombol nonaktif, dengan `textMedium` | `AppColors.disabled` |
+| `scrim` | `rgba(12,13,16,.42)` | Latar gelap di belakang sheet | `barrierColor` |
 
-**Nada pil** (`GardaNada`, `ThemeExtension`): latar lembut, tinta, dan titik 6 px.
+**Nada pil** (`AppTones`, `ThemeExtension`): latar lembut, tinta, dan titik 6 px.
 
 | Nada | Lembut | Tinta | Titik | Kontras tinta |
 | ---- | ------ | ----- | ----- | ------------- |
-| `normal` (hijau) | `#ecfdf5` | `#047857` | `#10b981` | 5,21 |
-| `waspada` (amber) | `#fffbeb` | `#b45309` | `#f59e0b` | 4,84 |
-| `defisit` (merah) | `#fef2f2` | `#b91c1c` | `#ef4444` | 5,91 |
-| `data` (teal) | `#f0fdfa` | `#0f766e` | `#0d9488` | 5,25 |
-| `netral` (abu) | `#f3f4f6` | `#4b5563` | `#b5bac3` | 6,87 |
-| `surplus` (biru) | `#eff6ff` | `#1d4ed8` | `#3b82f6` | 6,16 |
+| `success` (hijau) | `#ecfdf5` | `#047857` | `#10b981` | 5,21 |
+| `warning` (amber) | `#fffbeb` | `#b45309` | `#f59e0b` | 4,84 |
+| `danger` (merah) | `#fef2f2` | `#b91c1c` | `#ef4444` | 5,91 |
+| `accent` (teal) | `#f0fdfa` | `#0f766e` | `#0d9488` | 5,25 |
+| `neutral` (abu) | `#f3f4f6` | `#4b5563` | `#b5bac3` | 6,87 |
+| `info` (biru) | `#eff6ff` | `#1d4ed8` | `#3b82f6` | 6,16 |
 
 Tinta ini lebih gelap daripada token web. Tinta web untuk normal, waspada, dan defisit hanya 3,58, 3,07, dan 4,41, jadi tidak dipakai di sini.
 
@@ -186,7 +186,7 @@ Tinta ini lebih gelap daripada token web. Tinta web untuk normal, waspada, dan d
 Batas atas termasuk ke rentangnya: +3,0% masih "Stabil".
 
 **Koreksi kontras (KD18).** Teks < 4,5:1 di desain diganti: placeholder `#8b919c` → `#6b7280`; nominal kosong `#9ca3af` → `#6b7280`; label
-kekuatan sandi `#f59e0b` dan `#ef4444` → `#b45309` dan `#b91c1c` (balok meternya tetap); keterangan `#6b7280` di atas `segmen`, `isianKuat`, dan langsung di atas kanvas
+kekuatan sandi `#f59e0b` dan `#ef4444` → `#b45309` dan `#b91c1c` (balok meternya tetap); keterangan `#6b7280` di atas `segment`, `fillStrong`, dan langsung di atas kanvas
 (4,09, 4,39, dan 4,499) → `#4b5563`.
 
 **Mode gelap** masuk fase 2. Token diberi nama menurut fungsi supaya nilainya bisa ditambah tanpa mengubah widget. Rilis 1 mengunci `ThemeMode.light`.
@@ -197,22 +197,22 @@ Keempat huruf berlisensi OFL dan **dibundel** di aplikasi. Tidak ada unduhan saa
 
 | Token | Huruf, tebal, ukuran/tinggi baris | Dipakai untuk |
 | ----- | --------------------------------- | ------------- |
-| `nominal` | Plus Jakarta Sans 800, 38/1,08 ("Rp" 20, 700) | Harga di Input |
-| `judulMasuk` | Plus Jakarta Sans 800, 30/1,12 | "Garda Lapangan" di Masuk |
-| `judulLayar` | Plus Jakarta Sans 800, 22–26/1,2 | Input 22, Riwayat 24, Verifikasi 26 |
-| `judulSheet` | Plus Jakarta Sans 800, 20/1,25 | Judul sheet, hero sinkron |
-| `judulHalaman` | Plus Jakarta Sans 700, 18/24 | Judul halaman push |
-| `judulKartu` | Plus Jakarta Sans 700, 16/22 | Nama pasar, nama komoditas |
-| `judulBagian` | Plus Jakarta Sans 700, 14 | "Checklist komoditas" |
-| `angkaKunci` | Plus Jakarta Sans 600, 20 | Tombol keypad |
-| `tombol` | Inter 600, 15 | Tombol utama |
-| `badan` | Inter 400–500, 14/1,4 | Isi, baris daftar |
-| `keterangan` | Inter 400–600, 12–13 | Keterangan, pil |
-| `kepala` | IBM Plex Sans 600, 15/20 dan 400, 12/16 | Header Tugas, pil sinkron |
-| `labelTab` | IBM Plex Sans 500, 11/16 | Label nav |
-| `kode` | JetBrains Mono 500, 11–12 | Kode pasar dan komoditas, koordinat, ID lokal |
+| `price` | Plus Jakarta Sans 800, 38/1,08 ("Rp" 20, 700) | Harga di Input |
+| `signInTitle` | Plus Jakarta Sans 800, 30/1,12 | "Garda Lapangan" di Masuk |
+| `screenTitle` | Plus Jakarta Sans 800, 22–26/1,2 | Input 22, Riwayat 24, Verifikasi 26 |
+| `sheetTitle` | Plus Jakarta Sans 800, 20/1,25 | Judul sheet, hero sinkron |
+| `pageTitle` | Plus Jakarta Sans 700, 18/24 | Judul halaman push |
+| `cardTitle` | Plus Jakarta Sans 700, 16/22 | Nama pasar, nama komoditas |
+| `sectionTitle` | Plus Jakarta Sans 700, 14 | "Checklist komoditas" |
+| `keypadDigit` | Plus Jakarta Sans 600, 20 | Tombol keypad |
+| `button` | Inter 600, 15 | Tombol utama |
+| `body` | Inter 400–500, 14/1,4 | Isi, baris daftar |
+| `caption` | Inter 400–600, 12–13 | Keterangan, pil |
+| `header` | IBM Plex Sans 600, 15/20 dan 400, 12/16 | Header Tugas, pil sinkron |
+| `tabLabel` | IBM Plex Sans 500, 11/16 | Label nav |
+| `code` | JetBrains Mono 500, 11–12 | Kode pasar dan komoditas, koordinat, ID lokal |
 
-Judul Plus Jakarta Sans dirapatkan −0,02em (nominal −0,03em). Label "AI GARDA INFLASI", "HARI INI · 7 ENTRI", dan nama hari di Riwayat login ditulis huruf besar, renggang 0,06–0,08em; "AI GARDA INFLASI" berwarna `aksenTinta`.
+Judul Plus Jakarta Sans dirapatkan −0,02em (nominal −0,03em). Label "AI GARDA INFLASI", "HARI INI · 7 ENTRI", dan nama hari di Riwayat login ditulis huruf besar, renggang 0,06–0,08em; "AI GARDA INFLASI" berwarna `accentInk`.
 
 Semua angka memakai `FontFeature.tabularFigures()`. Harga ditulis "Rp 62.500", persen "+8,8%", jam "09.31". Teks terkecil 11 px; badge 10 px
 di desain dinaikkan ke 11 (Usulan, untuk keterbacaan).
@@ -221,19 +221,19 @@ di desain dinaikkan ke 11 (Usulan, untuk keterbacaan).
 
 | Kelompok | Token → px | Flutter |
 | -------- | ---------- | ------- |
-| Jarak (4-pt) | `j1` 4, `j2` 8, `j3` 12, `j4` 16, `j5` 20, `j6` 24. Nilai antara di desain: 6, 10, 14, 18 | `GardaJarak` |
-| Tepi layar | 16; layar Masuk 24; sheet 20 | `GardaJarak.tepi` |
-| Radius kecil | 6, 8 (label kode), 12 (tombol kecil, segmen aktif), 14 (kolom, tombol kembali) | `GardaRadius.kecil` … |
-| Radius sedang | 16 (tombol utama, kotak info), 18 (daftar di sheet, tombol Lokasi dan Foto) | `GardaRadius.sedang` |
-| Radius besar | 20, 22 (kartu), 24 (nav, kartu identitas), 26 (keypad, hero sinkron), 28 (sudut atas sheet) | `GardaRadius.kartu` … |
+| Jarak (4-pt) | `space1` 4, `space2` 8, `space3` 12, `space4` 16, `space5` 20, `space6` 24. Nilai antara di desain: 6, 10, 14, 18 | `AppDimens` |
+| Tepi layar | 16; layar Masuk 24; sheet 20 | `AppDimens.screenPadding` |
+| Radius kecil | 6, 8 (label kode), 12 (tombol kecil, segmen aktif), 14 (kolom, tombol kembali) | `AppDimens.radiusSmall` … |
+| Radius sedang | 16 (tombol utama, kotak info), 18 (daftar di sheet, tombol Lokasi dan Foto) | `AppDimens.radiusMedium` |
+| Radius besar | 20, 22 (kartu), 24 (nav, kartu identitas), 26 (keypad, hero sinkron), 28 (sudut atas sheet) | `AppDimens.radiusLarge` … |
 | Radius penuh | 999 (pil, chip, avatar) | `StadiumBorder` |
-| Bayangan kartu | `0 1px 2px rgba(16,24,40,.04)` | `GardaBayangan.kartu` |
-| Bayangan kartu utama | Ditambah `0 12px 28px -18px rgba(16,24,40,.14)`: header, kartu progres, kartu harga, identitas, hero sinkron | `GardaBayangan.kartuUtama` |
-| Garis berwarna | Hijau `#d1fae5`, teal `#ccfbf1`, amber `#fde68a`, merah `#fecaca` untuk kartu dan tombol bernada; putus-putus 1,5 px untuk lingkaran "belum diisi" dan "Unggah galeri" (`#99f6e4`) | `GardaNada.garis` |
-| Bayangan melayang | `0 12px 32px -8px rgba(16,24,40,.16)`: nav, sheet, toast, keypad | `GardaBayangan.melayang` |
+| Bayangan kartu | `0 1px 2px rgba(16,24,40,.04)` | `AppDimens.cardShadow` |
+| Bayangan kartu utama | Ditambah `0 12px 28px -18px rgba(16,24,40,.14)`: header, kartu progres, kartu harga, identitas, hero sinkron | `AppDimens.heroShadow` |
+| Garis berwarna | Hijau `#d1fae5`, teal `#ccfbf1`, amber `#fde68a`, merah `#fecaca` untuk kartu dan tombol bernada; putus-putus 1,5 px untuk lingkaran "belum diisi" dan "Unggah galeri" (`#99f6e4`) | `AppTones.border` |
+| Bayangan melayang | `0 12px 32px -8px rgba(16,24,40,.16)`: nav, sheet, toast, keypad | `AppDimens.floatingShadow` |
 | Ikon | Lucide outline, garis 1,8–2, ukuran 16 dan 20 | `lucide_icons_flutter` |
 
-Token dipasang sebagai `ThemeData` ditambah `ThemeExtension` `GardaWarna`, `GardaNada`, `GardaBentuk` (jarak, radius, bayangan), dan `GardaGerak` (§9).
+Token dipasang sebagai `ThemeData` ditambah `ThemeExtension` `AppColors`, `AppTextStyles` (§4.2), `AppTones`, `AppDimens` (jarak, radius, bayangan), dan `AppMotion` (§9).
 
 ## 5. Arsitektur informasi dan navigasi [BARU]
 
@@ -332,21 +332,21 @@ flowchart TB
 
 Aturan yang berlaku untuk semua layar, supaya tidak diulang:
 
-- **Memuat.** Desain tidak menggambar keadaan memuat. Usulan: kerangka berbentuk kartu aslinya, warna `lintasan`, berkilau 1,4 detik, dan baru
+- **Memuat.** Desain tidak menggambar keadaan memuat. Usulan: kerangka berbentuk kartu aslinya, warna `track`, berkilau 1,4 detik, dan baru
   muncul setelah 300 ms. Bila cache ada, cache langsung tampil tanpa kerangka.
 - **Galat tanpa cache.** Usulan: kartu putih berisi pesan dari §12 dan tombol sekunder "Coba lagi".
-- **Data cache.** Baris "Diperbarui 09.12" gaya `keterangan` di bawah judul bila datanya lebih tua dari 15 menit atau ponsel luring (Usulan).
-- **Tombol utama:** tinggi 52, radius 16, `utama`. **Nonaktif:** `nonaktif` dengan `teksSedang`; tetap bisa diketuk dan menjawab dengan toast alasan.
+- **Data cache.** Baris "Diperbarui 09.12" gaya `caption` di bawah judul bila datanya lebih tua dari 15 menit atau ponsel luring (Usulan).
+- **Tombol utama:** tinggi 52, radius 16, `primary`. **Nonaktif:** `disabled` dengan `textMedium`; tetap bisa diketuk dan menjawab dengan toast alasan.
   **Mengirim:** label diganti spinner 20 px, lebar tetap, ketukan kedua diabaikan (Usulan).
-- **Kolom isian:** tinggi 48, radius 14, garis `garisKolom`, label di atas 13/18, fokus garis `aksen` 1,5 px dengan cincin 4 px `rgba(13,148,136,.14)`.
-- **Halaman push:** jarak atas area aman + 8, tepi 16, tombol kembali 44×44 radius 14 putih, judul `judulHalaman`, jarak antarkartu 14.
-- **Sheet:** radius atas 28, handle 40×5 `garisKolom` dalam area sentuh 72×26, isi bertepi 20.
+- **Kolom isian:** tinggi 48, radius 14, garis `fieldBorder`, label di atas 13/18, fokus garis `accent` 1,5 px dengan cincin 4 px `rgba(13,148,136,.14)`.
+- **Halaman push:** jarak atas area aman + 8, tepi 16, tombol kembali 44×44 radius 14 putih, judul `pageTitle`, jarak antarkartu 14.
+- **Sheet:** radius atas 28, handle 40×5 `fieldBorder` dalam area sentuh 72×26, isi bertepi 20.
 
 ### 7.1 Masuk
 
 **Tujuan.** Masuk dengan akun yang dibuat koordinator, atau membuka aplikasi yang terkunci.
 
-**Anatomi, atas ke bawah.** Logo · "AI Garda Inflasi" (Inter 600, 12) · "Garda Lapangan" (`judulMasuk`) · "Catat harga pasar dengan cepat, bahkan tanpa sinyal." ·
+**Anatomi, atas ke bawah.** Logo · "AI Garda Inflasi" (Inter 600, 12) · "Garda Lapangan" (`signInTitle`) · "Catat harga pasar dengan cepat, bahkan tanpa sinyal." ·
 kartu radius 24, isi 20: kolom "Email", kolom "Kata sandi" (placeholder "Masukkan kata sandi") dengan tautan "Lupa kata sandi?" di kanan labelnya, pesan galat, tombol "Masuk", garis "atau", tombol putih
 50 px "Masuk dengan Google" · pil teal 48 px "Buka dengan sidik jari" · "Petugas baru? **Aktifkan kode undangan**" · kaki "FMIPA USK × Kanwil DJPb Aceh".
 
@@ -380,7 +380,7 @@ radius 16, angka 24 · tautan "Pakai kode cadangan" di kiri · tombol "Verifikas
 
 | State | Tampilan |
 | ----- | -------- |
-| Mengetik | Kotak aktif bergaris `aksen` 1,5 px dan bercincin teal; lainnya bergaris `garisKolom` |
+| Mengetik | Kotak aktif bergaris `accent` 1,5 px dan bercincin teal; lainnya bergaris `fieldBorder` |
 | < 6 digit | Tombol nonaktif; diketuk: guncang dan "Kode harus 6 digit" |
 | Kode salah | "Kode salah. Coba kode terbaru.", guncang, kotak dikosongkan |
 | Waktu habis | Kembali ke Masuk dengan "Waktu verifikasi habis. Masuk lagi." |
@@ -395,19 +395,19 @@ radius 16, angka 24 · tautan "Pakai kode cadangan" di kiri · tombol "Verifikas
 
 **Anatomi.** Tepi 16, jarak 14, ruang bawah 124 untuk nav:
 
-1. Header melayang 60 px, radius 20: logo, "Halo, Aulia" (`kepala`), wilayah ("Kota Banda Aceh"), pil sinkron 36 px (§10.1), avatar 40 px berisi inisial.
-2. Banner luring, hanya saat luring: latar `utama`, radius 18, ikon awan dicoret teal, "Anda sedang offline", "Tetap isi harga seperti biasa. 3 entri tersimpan aman di HP dan terkirim otomatis saat sinyal
+1. Header melayang 60 px, radius 20: logo, "Halo, Aulia" (`header`), wilayah ("Kota Banda Aceh"), pil sinkron 36 px (§10.1), avatar 40 px berisi inisial.
+2. Banner luring, hanya saat luring: latar `primary`, radius 18, ikon awan dicoret teal, "Anda sedang offline", "Tetap isi harga seperti biasa. 3 entri tersimpan aman di HP dan terkirim otomatis saat sinyal
    kembali." Tanpa antrean: "Tetap isi harga seperti biasa. Semua data sebelumnya sudah terkirim."
-3. Kartu progres radius 22: ring persen (`aksen` di atas `aksenLembut`), "Target hari ini · Sen, 21 Des", "9 / 14 komoditas", "3 tugas aktif · terdekat 11.00".
-4. Chip filter 36 px, bergeser mendatar: Semua, Berjalan, Belum, Terlambat, Selesai, masing-masing dengan jumlah. Aktif: `utama`; lainnya putih bergaris.
+3. Kartu progres radius 22: ring persen (`accent` di atas `accentSoft`), "Target hari ini · Sen, 21 Des", "9 / 14 komoditas", "3 tugas aktif · terdekat 11.00".
+4. Chip filter 36 px, bergeser mendatar: Semua, Berjalan, Belum, Terlambat, Selesai, masing-masing dengan jumlah. Aktif: `primary`; lainnya putih bergaris.
 5. "Tugas dari koordinator" dan "Geser untuk melihat semua", lalu kartu tugas radius 22: nama pasar, "BNA-PNY · Harga eceran" (`kode`), pil status 26 px, progress bar 8 px, "5/8 komoditas", tenggat.
 
 | Status | Nada | Bar | Teks tenggat |
 | ------ | ---- | --- | ------------ |
-| Belum | netral | `#b5bac3` | "Tenggat 14.00" |
-| Berjalan | data | `aksen` | "Tenggat 11.00" |
-| Terlambat | defisit | `#ef4444` | "Lewat tenggat 09.00", `bahayaTinta` |
-| Selesai | normal | `#10b981` | "Tuntas" |
+| Belum | `neutral` | `#b5bac3` | "Tenggat 14.00" |
+| Berjalan | `accent` | `accent` | "Tenggat 11.00" |
+| Terlambat | `danger` | `#ef4444` | "Lewat tenggat 09.00", `dangerInk` |
+| Selesai | `success` | `#10b981` | "Tuntas" |
 
 | State | Tampilan |
 | ----- | -------- |
@@ -422,7 +422,7 @@ radius 16, angka 24 · tautan "Pakai kode cadangan" di kiri · tombol "Verifikas
 
 ### 7.4 Sheet Detail tugas
 
-**Anatomi.** Nama pasar (`judulLayar` 22), "BNA-PNY · Eceran · s.d. 11.00", pil status · dua kotak sejajar radius 16: "Progres" (`isian`, angka 20, bar 6 px) dan "Geofence pasar" (teal, koordinat mono, "Radius 500 m" dari
+**Anatomi.** Nama pasar (`screenTitle` 22), "BNA-PNY · Eceran · s.d. 11.00", pil status · dua kotak sejajar radius 16: "Progres" (`fill`, angka 20, bar 6 px) dan "Geofence pasar" (teal, koordinat mono, "Radius 500 m" dari
 `radius_m`) · "Checklist komoditas" dan "3 belum diisi" · daftar radius 18, yang belum diisi di atas · tombol utama.
 
 | Baris | Kiri | Keterangan | Kanan |
@@ -452,7 +452,7 @@ Bila server melewati tugas dengan `BELUM_LENGKAP`, tugas kembali Berjalan dan to
 
 | y (px) | Elemen |
 | ------ | ------ |
-| 52–96 | "Input harga" (`judulLayar` 22), "Pasar Peunayong · komoditas 6 dari 8"; pil jaringan 32 px: "Offline", "Online · Wi-Fi", "Online · 4G" |
+| 52–96 | "Input harga" (`screenTitle` 22), "Pasar Peunayong · komoditas 6 dari 8"; pil jaringan 32 px: "Offline", "Online · Wi-Fi", "Online · 4G" |
 | 104–284 | Kartu harga, radius 22: nama komoditas, "CBM-KRT · per kg", tombol "Ganti" 34 px; "Rp" dan nominal 38 px dengan caret teal 2×32 berkedip; baris median radius 12 bernada §4.1; satu baris catatan |
 | 294–358 | Dua tombol 64 px, radius 18, sejajar: "Lokasi" dan "Foto bukti", kotak ikon 40 px. Garisnya mengikuti state: hijau, amber, atau merah (§4.3) |
 | 368–383 | Keterangan simpan |
@@ -462,7 +462,7 @@ Bila server melewati tugas dengan `BELUM_LENGKAP`, tugas kembali Berjalan dan to
 | Bagian | State → copy |
 | ------ | ------------ |
 | Nominal | Kosong: "0" redup dan "Ketik harga" di baris median. Terisi: "68.000" |
-| Baris median | "Median 7 hari **Rp 62.500**" dan "+8,8% · Naik tajam". Median kabupaten: "Median 7 hari kabupaten". Tanpa median: "Belum ada pembanding", latar `isian` (dua yang terakhir Usulan) |
+| Baris median | "Median 7 hari **Rp 62.500**" dan "+8,8% · Naik tajam". Median kabupaten: "Median 7 hari kabupaten". Tanpa median: "Belum ada pembanding", latar `fill` (dua yang terakhir Usulan) |
 | Catatan, paling banyak satu | \|Δ\| ≥ 7%: "Jauh dari median, periksa lagi sebelum kirim." (`#92400e`). Selain itu, bila sudah dicatat: "Sudah tercatat Rp 42.000 pukul 09.12 · simpan untuk mengganti" (teal) |
 | Lokasi | "Mencari GPS…" · "Di area · ±8 m" (hijau) · "Di luar · 1,2 km" (merah) · "Ketuk untuk ambil" |
 | Foto bukti | "Belum ada · ketuk" (amber) · "Mengompres…" · thumbnail dan "JPEG · 0,42 MB" (hijau) |
@@ -502,10 +502,10 @@ mulai ciut supaya Lokasi dan Foto terlihat, dan saat dibuka boleh menutupinya. T
 
 ### 7.6 Sheet Lokasi
 
-**Anatomi.** "Lokasi pencatatan", "Pasar Peunayong · geofence 500 m", tombol perbarui 40 px · peta mini 180 px, radius 18 · chip 30 px: koordinat mono di atas `utama`, "±8 m", pil area, "Simulasi" (biru) · "120 m dari titik pusat" dan
+**Anatomi.** "Lokasi pencatatan", "Pasar Peunayong · geofence 500 m", tombol perbarui 40 px · peta mini 180 px, radius 18 · chip 30 px: koordinat mono di atas `primary`, "±8 m", pil area, "Simulasi" (biru) · "120 m dari titik pusat" dan
 "Buka di peta ↗" · "Gunakan lokasi ini".
 
-**Peta mini** adalah gambar skematis, bukan peta sungguhan: latar `#eef4f3` berpetak 24 px `#e0ebe9`, dua garis jalan putih, lingkaran geofence 204 px `rgba(13,148,136,.10)` bergaris putus-putus `aksen` 1,5 px, titik pusat 10 px `aksenTinta` "Titik pusat pasar" (pindah ke atas titik bila posisi petugas menutupinya, Usulan), dan titik posisi 18 px yang berdenyut, biru `#2563eb` di dalam atau merah
+**Peta mini** adalah gambar skematis, bukan peta sungguhan: latar `#eef4f3` berpetak 24 px `#e0ebe9`, dua garis jalan putih, lingkaran geofence 204 px `rgba(13,148,136,.10)` bergaris putus-putus `accent` 1,5 px, titik pusat 10 px `accentInk` "Titik pusat pasar" (pindah ke atas titik bila posisi petugas menutupinya, Usulan), dan titik posisi 18 px yang berdenyut, biru `#2563eb` di dalam atau merah
 `#dc2626` di luar. Digambar dengan `CustomPainter`, jadi berfungsi tanpa sinyal dan tanpa SDK peta. Skalanya mengikuti `radius_m` (KD11); titik di luar bingkai ditahan di tepi.
 
 | State | Tampilan |
@@ -521,7 +521,7 @@ mulai ciut supaya Lokasi dan Foto terlihat, dan saat dibuka boleh menutupinya. T
 
 ### 7.7 Sheet Foto bukti
 
-**Belum ada foto.** "Foto bukti", "Dikompres otomatis < 1 MB" · dua kotak 140 px radius 20: "Ambil foto / Kamera belakang" (`utama`) dan "Unggah galeri / JPEG, PNG, WebP" (teal bergaris putus-putus) · "Pastikan label harga terbaca jelas. Foto dikirim terpisah setelah harga tersimpan,
+**Belum ada foto.** "Foto bukti", "Dikompres otomatis < 1 MB" · dua kotak 140 px radius 20: "Ambil foto / Kamera belakang" (`primary`) dan "Unggah galeri / JPEG, PNG, WebP" (teal bergaris putus-putus) · "Pastikan label harga terbaca jelas. Foto dikirim terpisah setelah harga tersimpan,
 jadi aman saat sinyal lemah."
 
 **Sudah ada foto.** Pratinjau 240 px radius 18 dengan dua label gelap: "JPEG · 0,42 MB (asli 3,8 MB)" dan koordinat · "Ambil ulang" dan "Hapus foto" 46 px · "Pakai foto ini".
@@ -538,14 +538,14 @@ Koordinat hanya tampil di layar, tidak dicetak ke gambar. **Diterima bila** foto
 
 ### 7.8 Sheet Pilih komoditas
 
-"Pilih komoditas" · chip pasar 34 px bergeser mendatar · daftar radius 18: nama, "CBM-KRT · per kg", dan status "Dipilih" (teal, latar `aksenLembut`), harga, atau "Belum". Memilih menutup sheet dan mengosongkan nominal; pasar berbeda memicu pencarian GPS ulang. Foto yang sudah diambil
+"Pilih komoditas" · chip pasar 34 px bergeser mendatar · daftar radius 18: nama, "CBM-KRT · per kg", dan status "Dipilih" (teal, latar `accentSoft`), harga, atau "Belum". Memilih menutup sheet dan mengosongkan nominal; pasar berbeda memicu pencarian GPS ulang. Foto yang sudah diambil
 dibuang bila komoditas berganti (Usulan, supaya foto cabai tidak terkirim untuk beras; prototipe mempertahankannya).
 Tanpa tugas, chip berisi pasar kabupaten petugas dari acuan (Usulan). Kosong: "Data pasar belum diunduh. Sambungkan ke internet sekali." (Usulan).
 **Diterima bila** hanya komoditas aktif di acuan yang tampil.
 
 ### 7.9 Sheet Setujui kode etik dulu
 
-Muncul saat simpan pertama untuk setiap versi. Ikon dokumen 52 px · "Setujui kode etik dulu" · "Sekali per versi (v1.0), sebelum kiriman harga pertama." · butir ringkas dalam kotak `isian` · kotak centang "Saya telah membaca dan menyetujui" · "Setuju & simpan harga".
+Muncul saat simpan pertama untuk setiap versi. Ikon dokumen 52 px · "Setujui kode etik dulu" · "Sekali per versi (v1.0), sebelum kiriman harga pertama." · butir ringkas dalam kotak `fill` · kotak centang "Saya telah membaca dan menyetujui" · "Setuju & simpan harga".
 
 Belum dicentang: tombol nonaktif, diketuk "Centang pernyataan persetujuan dulu". Disetujui: sheet turun, lalu **penyimpanan berlanjut otomatis** tanpa mengetik ulang. Persetujuan masuk antrean di depan harga (`POST kode-etik/setuju`). Sheet ditutup tanpa setuju: harga tetap di layar, belum
 tersimpan. Butir dan versi diambil dari `GET kode-etik`, tidak ditulis di aplikasi; 404 berarti tidak ada kode etik aktif dan gerbang dilewati.
@@ -616,7 +616,7 @@ Entri yang ditolak saat dikirim tetap di daftar dengan pil "Ditolak" dan alasann
 **Anatomi.** Judul "Perlu dicek", label mono "HTTP 409" (KD24) · "Bawang Merah · Pasar Peunayong" (20) · "Dalam rentang ±3 jam, petugas lain sudah mengirim harga berbeda untuk komoditas dan tipe yang sama. Tinjau sebelum dikirim." (KD24) · dua kartu sejajar: "Harga saya" bergaris teal, "Pembanding", harga 24, "09.12 · di area pasar", "08.05 ·
 petugas lain" · kartu "Selisih +Rp 4.000 · +10,5%", "Median 7 hari Rp 39.500", dan garis posisi · legenda "Saya", "Pembanding", "Median" · "Catatan untuk validator" dengan placeholder "Contoh: pedagang grosir baru turun barang, harga eceran naik pagi ini" · "Kirim dengan catatan" · "Ubah harga saya".
 
-**Garis posisi:** dari 92% nilai terkecil sampai 106% nilai terbesar di antara ketiganya. Saya: titik 16 px `aksen`; pembanding: cincin 14 px; median: garis 2×18 `#9ca3af`. Tanpa median, penanda dan barisnya hilang.
+**Garis posisi:** dari 92% nilai terkecil sampai 106% nilai terbesar di antara ketiganya. Saya: titik 16 px `accent`; pembanding: cincin 14 px; median: garis 2×18 `#9ca3af`. Tanpa median, penanda dan barisnya hilang.
 
 | Aksi | Hasil | Endpoint |
 | ---- | ----- | -------- |
@@ -712,52 +712,52 @@ Alur bisnis membutuhkan layar berikut, tetapi tidak ada di desain. Sampai digamb
 
 ## 8. Pustaka komponen [BARU]
 
-Semua di `inti/komponen/`. Nama mengikuti usulan di dokumen desain. Setiap komponen punya uji golden untuk semua variannya.
+Semua di `ui/core/ui/`. Nama mengikuti usulan di dokumen desain. Setiap komponen punya uji golden untuk semua variannya.
 
 | Widget | Anatomi | Varian | State | Token |
 | ------ | ------- | ------ | ----- | ----- |
-| `GlButton` | Ikon 16 opsional, label `tombol` | `utama`, `sekunder` (putih bergaris), `lembut` (teal), `bahaya` (merah lembut), `teks`; tinggi 52, 46, 44, 34 | Normal, ditekan (0,975), nonaktif, mengirim | `utama`, `nonaktif`, radius 16/14/12 |
-| `StatusPill` | Titik 6, label 600 | 6 nada; tinggi 26, 24, 22 | Diam, berdenyut | `GardaNada` |
-| `SyncPill` | Ikon 16, label `kepala` 12 | 5 keadaan §10.1 | Ikon berputar saat mengirim | 36 px, radius penuh |
+| `GlButton` | Ikon 16 opsional, label `button` | `primary`, `secondary` (putih bergaris), `soft` (teal), `danger` (merah lembut), `text`; tinggi 52, 46, 44, 34 | Normal, ditekan (0,975), nonaktif, mengirim | `primary`, `disabled`, radius 16/14/12 |
+| `StatusPill` | Titik 6, label 600 | 6 nada; tinggi 26, 24, 22 | Diam, berdenyut | `AppTones` |
+| `SyncPill` | Ikon 16, label `header` 12 | 5 keadaan §10.1 | Ikon berputar saat mengirim | 36 px, radius penuh |
 | `NetworkPill` | Titik 7, label | Offline, Wi-Fi, seluler | Titik berdenyut saat daring | 32 px |
 | `FloatingNav` | 4 tab, pil hitam bergeser, badge amber 18 px | — | Aktif, badge 0 (tersembunyi), "99+" | 68 px, radius 24, bayangan melayang |
 | `GlBottomSheet` | Tirai, handle, isi, tombol bawah tetap | Isi pendek, isi menggulir | Naik, turun | radius 28, maks 90% |
 | `PriceKeypad` | Handle, 12 tombol, tombol simpan | Normal, ringkas (§7.5), ciut | Ditekan | radius 26, tombol 46/44 |
 | `PriceCard` | Komoditas, nominal, caret, baris median, catatan | Dengan dan tanpa median | Kosong, terisi, peringatan | nada §4.1 |
 | `OtpField` | 6 kotak di atas satu kolom tersembunyi | Tinggi 56, 52 | Kosong, aktif, terisi, salah | radius 16/14 |
-| `LocationTag` | Ikon pin, koordinat mono | Tag 11 px, chip 30 px | Ada, tanpa lokasi | `kode` |
+| `LocationTag` | Ikon pin, koordinat mono | Tag 11 px, chip 30 px | Ada, tanpa lokasi | `code` |
 | `MiniMap` | Lingkaran, pusat, posisi | — | Mencari, di dalam, di luar | `CustomPainter` |
 | `PhotoTile` | Thumbnail atau inisial | 40, 48, 200–240 | Belum ada, mengompres, siap, gagal | radius 13/14/20 |
-| `TimelineStep` | Titik 12, garis 2, judul, keterangan | — | Selesai `#0d9488`, sekarang `#f59e0b`, gagal `#ef4444`, nanti `#d1d5db` | garis `#99f6e4` / `garis` |
+| `TimelineStep` | Titik 12, garis 2, judul, keterangan | — | Selesai `#0d9488`, sekarang `#f59e0b`, gagal `#ef4444`, nanti `#d1d5db` | garis `#99f6e4` / `border` |
 | `TaskCard` | §7.3 | 4 status | Normal, ditekan | radius 22 |
-| `ProgressRing`, `ProgressBar` | Lintasan dan isi | Bar 8, 6, 5 | Bergerak ke nilai baru | `lintasan`, `aksen` |
+| `ProgressRing`, `ProgressBar` | Lintasan dan isi | Bar 8, 6, 5 | Bergerak ke nilai baru | `track`, `accent` |
 | `GlSegmented` | Latar, pil putih bergeser | 2 dan 3 pilihan | Terpilih | radius 16/12 |
 | `GlChip` | Label, jumlah | Filter, pasar | Terpilih | radius penuh |
-| `GlSwitch`, `GlRadio` | Lintasan 48×28, knob 22; lingkaran 20 | — | Menyala, mati, terkunci | `aksen` |
+| `GlSwitch`, `GlRadio` | Lintasan 48×28, knob 22; lingkaran 20 | — | Menyala, mati, terkunci | `accent` |
 | `GlTextField` | Label, kolom, bantuan | Teks, sandi, terkunci, awalan | Fokus, salah | 48 px, radius 14 |
 | `PasswordMeter` | 4 segmen, label | — | 4 tingkat | koreksi §4.1 |
-| `GlToast` | Ikon, pesan | `gelap` `#18181b`, `ok` `#047857`, `salah` `#b91c1c`, `data` `#0f766e` | Muncul, hilang | radius 16, dari atas |
+| `GlToast` | Ikon, pesan | `dark` `#18181b`, `success` `#047857`, `error` `#b91c1c`, `accent` `#0f766e` | Muncul, hilang | radius 16, dari atas |
 | `EmptyState`, `Shimmer` | Ikon, judul, keterangan; kerangka | — | — | Usulan |
 
 ## 9. Spesifikasi gerak [BARU]
 
-Kurva: `garda` = `Cubic(0.22, 1, 0.36, 1)`; `lenting` = `SpringDescription(mass: 1, stiffness: 360, damping: 32)`; `pop` = `Cubic(0.34, 1.4, 0.64, 1)`; `turun` = `Cubic(0.4, 0, 1, 1)`. Nilainya hanya ditulis di `GardaGerak`.
+Kurva: `standard` = `Cubic(0.22, 1, 0.36, 1)`; `spring` = `SpringDescription(mass: 1, stiffness: 360, damping: 32)`; `pop` = `Cubic(0.34, 1.4, 0.64, 1)`; `exit` = `Cubic(0.4, 0, 1, 1)`. Nilainya hanya ditulis di `AppMotion`.
 
 | Pemicu | Elemen | Properti | Durasi | Kurva | Flutter |
 | ------ | ------ | -------- | ------ | ----- | ------- |
-| Pindah tab | Isi layar | Naik 14 px, memudar masuk | 440 ms | `garda` | `AnimatedSwitcher` dengan `FadeTransition` dan `SlideTransition` |
-| Push, kembali | Halaman | Geser 32 px dari kanan, memudar | 420 ms | `garda` | `CustomTransitionPage` di `go_router` |
-| Daftar tampil | Baris, kartu | Naik 14 px, bertahap 30–50 ms, paling banyak 12 | 460 ms | `garda` | `flutter_animate` |
-| Buka sheet, keypad | Sheet, keypad | Naik 100% | 480 ms | `garda` | `AnimationController` sheet, `AnimatedSlide` |
-| Tutup sheet, keypad | Sheet, keypad | Turun 105% | 240 ms | `turun` | Sama |
+| Pindah tab | Isi layar | Naik 14 px, memudar masuk | 440 ms | `standard` | `AnimatedSwitcher` dengan `FadeTransition` dan `SlideTransition` |
+| Push, kembali | Halaman | Geser 32 px dari kanan, memudar | 420 ms | `standard` | `CustomTransitionPage` di `go_router` |
+| Daftar tampil | Baris, kartu | Naik 14 px, bertahap 30–50 ms, paling banyak 12 | 460 ms | `standard` | `flutter_animate` |
+| Buka sheet, keypad | Sheet, keypad | Naik 100% | 480 ms | `standard` | `AnimationController` sheet, `AnimatedSlide` |
+| Tutup sheet, keypad | Sheet, keypad | Turun 105% | 240 ms | `exit` | Sama |
 | Sheet | Tirai | Memudar masuk / keluar | 260 / 240 ms | easeOut / easeIn | `ModalBarrier` beranimasi |
-| Ganti tab, segmen | Pil aktif | Geser mendatar | ± 440 ms | `lenting` | `SpringSimulation` |
-| Tekan | Tombol, kartu | Skala 0,975 | 200 ms | `garda` | `AnimatedScale` |
+| Ganti tab, segmen | Pil aktif | Geser mendatar | ± 440 ms | `spring` | `SpringSimulation` |
+| Tekan | Tombol, kartu | Skala 0,975 | 200 ms | `standard` | `AnimatedScale` |
 | Badge, centang, thumbnail | Elemen | Skala 0,6 → 1,06 → 1 | 420 ms | `pop` | `flutter_animate` |
 | Pesan | Toast | Turun 18 px, skala 0,96 → 1; tampil 2,6 detik | 420 ms | `pop` | `OverlayEntry` |
 | Mengirim | Ikon sinkron | Putar | 1,4 detik per putaran | linear | `RotationTransition` |
 | Daring, mengirim | Titik | Cincin 0 → 10 px memudar | 2 detik, berulang | easeOut | `CustomPainter` |
-| Kemajuan berubah | Bar / ring | Lebar / busur | 700 / 800 ms | `garda` | `TweenAnimationBuilder` |
+| Kemajuan berubah | Bar / ring | Lebar / busur | 700 / 800 ms | `standard` | `TweenAnimationBuilder` |
 | Isian salah | Kolom, OTP, nominal | Guncang ±6 px, dua kali | 420 ms | linear | `flutter_animate` `shakeX` |
 | Sakelar, radio | Knob, titik | Geser 20 px, skala | 320 ms | `pop` | `AnimatedAlign`, `AnimatedScale` |
 | Kolom fokus | Caret | Berkedip | 1 detik | tangga | `AnimationController` |
@@ -782,24 +782,24 @@ Badge di tab Riwayat memakai angka antrean yang sama: entri yang harganya **atau
 
 ### 10.2 Keadaan data dan labelnya
 
-| Keadaan di SDK (§14.9) | `status_lokal` / `foto_status` | Pil di antrean | Pil di Riwayat |
+| Keadaan di SDK (§14.9) | `EntryState` / `PhotoState` | Pil di antrean | Pil di Riwayat |
 | ---------------------- | ------------------------------ | -------------- | -------------- |
-| Menunggu | `MENUNGGU_SYNC` | "Menunggu" waspada | "Di perangkat" netral |
-| Mengirim | `MENGIRIM` | "Mengirim" data, berdenyut | "Mengirim" data |
-| FotoMenunggu | `TERKIRIM` / `LOKAL` | "Foto menunggu" waspada | Status server |
-| FotoMenunggu, data seluler | `TERKIRIM` / `TUNGGU_WIFI` | "Tunggu Wi-Fi" surplus | Status server |
-| FotoMenunggu, gagal | `TERKIRIM` / `GAGAL` | "Foto gagal" defisit | Status server |
-| Ditolak | `GAGAL` | "Ditolak" defisit (Usulan) | "Ditolak" defisit |
-| Selesai | `TERKIRIM` / `TERUNGGAH`, `TIDAK_ADA` | — | Status server |
+| Menunggu | `pending` | "Menunggu" `warning` | "Di perangkat" `neutral` |
+| Mengirim | `sending` | "Mengirim" `accent`, berdenyut | "Mengirim" `accent` |
+| Foto menunggu | `photoPending` / `local` | "Foto menunggu" `warning` | Status server |
+| Foto menunggu, data seluler | `photoPending` / `waitingForWifi` | "Tunggu Wi-Fi" `info` | Status server |
+| Foto menunggu, gagal | `photoPending` / `failed` | "Foto gagal" `danger` | Status server |
+| Ditolak | `rejected` | "Ditolak" `danger` (Usulan) | "Ditolak" `danger` |
+| Selesai | `done` / `uploaded`, `none` | — | Status server |
 
-| `status_server` | Pil |
+| `status` dari server | Pil |
 | --------------- | --- |
-| `DIAJUKAN` | "Menunggu validasi" waspada |
-| `DIVALIDASI` | "Divalidasi" data |
-| `DIPUBLIKASI` | "Dipublikasi" normal |
-| `DITOLAK` | "Ditolak" defisit |
-| `KONFLIK` | "Perlu dicek" defisit |
-| `DRAF` (dikembalikan validator) | "Perlu dicek" defisit (Usulan; desain tidak menyebutnya) |
+| `DIAJUKAN` | "Menunggu validasi" `warning` |
+| `DIVALIDASI` | "Divalidasi" `accent` |
+| `DIPUBLIKASI` | "Dipublikasi" `success` |
+| `DITOLAK` | "Ditolak" `danger` |
+| `KONFLIK` | "Perlu dicek" `danger` |
+| `DRAF` (dikembalikan validator) | "Perlu dicek" `danger` (Usulan; desain tidak menyebutnya) |
 
 ### 10.3 Perilaku
 
@@ -920,16 +920,16 @@ flowchart TB
     V["View<br/>widget tanpa logika"] --> VM["View model<br/>Riverpod Notifier"]
     VM --> R["Repository<br/>per fitur"]
     R --> G["SDK yang dihasilkan<br/>flutter_rust_bridge"]
-    N["Port native: kamera, GPS,<br/>Keychain/Keystore, push, Google"]
-    VM --> N
+    N["Service perangkat: kamera, GPS,<br/>Keychain/Keystore, push, Google"]
+    R --> N
   end
-  subgraph RS["Rust: mobile/rust"]
+  subgraph RS["Rust: mobile/sdk"]
     F["garda-sdk-ffi<br/>perakitan, tanpa aturan"] --> AD["garda-sdk-adapters<br/>reqwest, SQLite, jam"]
     F --> C["garda-sdk<br/>domain, use case, port"]
     AD --> C
   end
   G --> F
-  C -. "port BrankasToken" .-> N
+  C -. "port TokenVault" .-> N
   AD -- "HTTPS /v1" --> API["api-mobile"]
 ```
 
@@ -940,33 +940,81 @@ flowchart TB
 | Semua HTTP ke `api-mobile`, header, TLS | View, view model, navigasi, tema, teks |
 | Access token, refresh satu jalur, akhir sesi | Menyimpan refresh token dan kunci DB di Keychain/Keystore atas permintaan SDK |
 | Antrean, urutan kirim, ulang, konflik | Kamera, kompresi foto, GPS, deteksi lokasi tiruan |
-| Cache, ETag, waktu data | WorkManager dan BGTaskScheduler yang hanya memanggil `sinkronkan()` |
+| Cache, ETag, waktu data | WorkManager dan BGTaskScheduler yang hanya memanggil `syncNow()` |
 | Jarak ke pasar, pembanding median, validasi input awal | Google Sign-In, token FCM, biometrik |
 | Memetakan galat ke tindakan | Menampilkan tindakan itu |
 
 Pengecualian jaringan di luar SDK hanya Google Sign-In, Firebase, dan pelapor crash (K6). Paket Dart lain untuk HTTP dilarang lewat
 pemeriksaan di §15.
 
-### 14.2 Susunan kode [DIREVISI]
+### 14.2 Susunan kode dan penamaan [DIREVISI]
+
+Folder `lib/` mengikuti [aplikasi contoh resmi Flutter](https://github.com/flutter/samples/tree/main/compass_app/app) (Compass) dari
+panduan arsitekturnya. Nama mengikuti [Effective Dart](https://dart.dev/effective-dart/style) dan
+[Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html).
 
 ```text
 mobile/
-  app/                          Flutter
+  app/                                Flutter
     lib/
-      inti/                     inisialisasi SDK, router, galat ke layar
-        tema/                   token §4 dan gerak §9 sebagai ThemeExtension
-        komponen/               pustaka §8, tanpa pengetahuan fitur
-      data/                     repository per fitur; satu-satunya yang mengimpor SDK
-      fitur/<nama>/             view, view_model; tidak saling mengimpor. Nama: masuk, tugas, input,
-                                riwayat, konflik, sinkron, profil, keamanan, kode_etik
-      native/                   port dan implementasi kamera, lokasi, brankas, push, latar
-    aset/huruf/                 empat keluarga huruf dan lisensinya
-    test/  test/golden/  integration_test/
-  rust/                         workspace Cargo sendiri, Cargo.lock sendiri
-    crates/garda-sdk/           domain/, application/ (port + use case), kontrak/ (tipe hasil generate)
-    crates/garda-sdk-adapters/  transport reqwest, SQLite, jam
-    crates/garda-sdk-ffi/       flutter_rust_bridge, perakitan
+      main.dart  main_staging.dart  main_development.dart
+      config/                         app_config.dart, dependencies.dart, assets.dart
+      routing/                        router.dart, routes.dart
+      data/
+        repositories/<fitur>/         <nama>_repository.dart; satu-satunya jalan view model ke data
+        services/sdk/                 sdk_service.dart dan generated/ (jembatan SDK); satu-satunya yang mengimpornya
+        services/device/              <nama>_service.dart: photo, location, token_vault, push, background_sync, biometric
+      domain/models/                  model tampilan yang tidak datang dari SDK
+      ui/
+        core/themes/                  token §4 dan gerak §9 sebagai ThemeExtension
+        core/ui/                      komponen §8, tanpa pengetahuan fitur
+        <fitur>/view_models/          <layar>_viewmodel.dart
+        <fitur>/widgets/              <layar>_screen.dart dan widget milik layar itu
+      utils/
+    assets/fonts/                     empat keluarga huruf dan lisensinya
+    test/                             meniru susunan lib/; golden di test/ui/**/goldens/
+    testing/fakes/                    tiruan repository dan service
+    integration_test/
+  sdk/                                workspace Cargo sendiri, Cargo.lock sendiri
+    crates/garda-sdk/src/
+      domain/                         error.rs, secret.rs
+      application/ports/              transport, storage, token_vault, clock, random_source
+      application/usecases/           satu berkas per use case, mis. check_app_version.rs
+      application/api_client.rs       satu jalur untuk semua permintaan
+      contract/                       types.rs, error_codes.rs (hasil generate)
+    crates/garda-sdk-adapters/src/    transport.rs, storage/, system.rs
+    crates/garda-sdk-ffi/src/         api/ (yang terlihat dari Dart), composition.rs
+    tools/contract-codegen/           alat generate; tidak ikut ke aplikasi
 ```
+
+`<fitur>`: `startup`, `auth`, `tasks`, `price_entry`, `history`, `conflict`, `sync`, `profile`, `security`, `code_of_conduct`.
+
+| Yang dinamai | Aturan | Contoh |
+| ------------ | ------ | ------ |
+| Bahasa | Nama dan komentar kode berbahasa Inggris. Teks untuk pengguna berbahasa Indonesia | `priceEntryViewModel`, "Simpan harga" |
+| Folder | Menurut fungsinya, bukan bahasa atau alatnya | `mobile/sdk`, bukan nama bahasanya |
+| Berkas dan folder | `snake_case` | `price_entry_screen.dart`, `open_storage.rs` |
+| Tipe | `UpperCamelCase`, akhirannya menurut lapisan | `PriceEntryScreen`, `PriceEntryViewModel`, `PriceRepository`, `LocationService` |
+| Variabel dan fungsi | Dart `lowerCamelCase`, Rust `snake_case`; kata utuh, bukan satu huruf | `retryAfterSeconds`, `retry_after_seconds` |
+| Konstanta | Dart `lowerCamelCase`, Rust `SCREAMING_SNAKE_CASE` | `maxAttempts`, `MAX_ATTEMPTS` |
+| Boolean | Diawali `is`, `has`, atau `can` | `isFromCache`, `is_update_required` |
+| Satuan | Ditulis di nama bila tipenya tidak menyebutkannya | `max_response_bytes` |
+| Provider | Nama kelas ditambah `Provider` | `priceEntryViewModelProvider` |
+| Use case | Kata kerja dan objek, dijalankan dengan `execute` | `CheckAppVersion`, `OpenStorage` |
+| Tiruan | Diawali `Fake` | `FakeTransport`, `FakePriceRepository` |
+| Tes | Berkas berakhiran `_test.dart`; nama tes menyebut perilakunya | `a_redirect_is_not_followed` |
+
+Nama dari kontrak (`harga`, `HARGA_KONFLIK`, `/v1/lapangan/tugas`) tidak diterjemahkan di `contract/` dan di JSON. Terjemahannya terjadi sekali,
+di SDK, dengan padanan ini:
+
+| Kontrak | Kode | Kontrak | Kode |
+| ------- | ---- | ------- | ---- |
+| harga, entri | `Price`, `PriceEntry` | kode etik | `CodeOfConduct` |
+| tugas | `Task` | acuan | `ReferenceData` |
+| pasar, komoditas | `Market`, `Commodity` | konflik | `Conflict` |
+| petugas, akun | `Officer`, `Account` | kinerja | `Performance` |
+| antrean, sinkron | `SyncQueue`, `sync` | perangkat, sesi | `Device`, `Session` |
+| masuk, keluar | `signIn`, `signOut` | sandi, 2FA | `Password`, `TwoFactor` |
 
 Tiga crate dipakai supaya arah dependensi dijaga compiler: `garda-sdk` tidak bisa memakai `reqwest` atau SQLite karena tidak ada di
 `Cargo.toml`-nya. Sketsa memakai dua crate (K2).
@@ -975,12 +1023,12 @@ Tiga crate dipakai supaya arah dependensi dijaga compiler: `garda-sdk` tidak bis
 
 | #   | Aturan | Penjaga |
 | --- | ------ | ------- |
-| R1  | View tidak memanggil repository, SDK, atau plugin native | Pemeriksaan impor di CI |
-| R2  | Hanya `data/` yang mengimpor paket SDK | Sama |
-| R3  | Fitur tidak saling mengimpor; yang dipakai bersama pindah ke `inti/` atau `data/` | Sama |
+| R1  | `ui/*/widgets` tidak mengimpor `data/`; view model hanya mengimpor `data/repositories` dan `domain/` | Pemeriksaan impor di CI |
+| R2  | Hanya `data/services/sdk` yang mengimpor SDK, dan hanya `data/services/device` yang mengimpor plugin perangkat | Sama |
+| R3  | Fitur tidak saling mengimpor; yang dipakai bersama pindah ke `ui/core/` atau `data/` | Sama |
 | R4  | `garda-sdk` bebas I/O | `Cargo.toml` dan `cargo tree` |
 | R5  | `garda-sdk-ffi` hanya merakit dan mengubah tipe | Tinjauan; tanpa cabang aturan bisnis |
-| R6  | `mobile/rust` tanpa dependensi `path` ke luar `mobile/`; crate server tidak merujuk `mobile/` | `xtask check-arch` |
+| R6  | `mobile/sdk` tanpa dependensi `path` ke luar `mobile/`; crate server tidak merujuk `mobile/` | `xtask check-arch` |
 | R7  | Tipe kontrak dihasilkan dari `openapi/mobile.json`, tidak ditulis tangan | CI menghasilkan ulang dan membandingkan |
 | R8  | Tidak ada `unwrap()`, `expect()`, atau panic di jalur produksi SDK | Clippy `deny` |
 
@@ -1012,12 +1060,13 @@ Versi dicek 27 Des 2026 dan dikunci di lockfile. Mesin pengembangan memakai Flut
 
 | Rute | Isi | Pola |
 | ---- | --- | ---- |
-| `/masuk`, `/masuk/verifikasi` | §7.1, §7.2 | Penuh |
-| `/tugas`, `/input`, `/riwayat`, `/profil` | Tab | `StatefulShellRoute` dengan `FloatingNav` |
-| `/sinkron`, `/konflik/:id` | §7.10, §7.13 | Push di atas nav |
-| `/profil/edit`, `sandi`, `2fa`, `2fa/atur`, `kunci`, `perangkat`, `riwayat-login`, `kode-etik` | §7.15 | Push di atas nav |
-| `/perbarui`, `/siapkan`, `/atur-ulang`, `/aktivasi` | §7.17 | Penuh |
+| `/sign-in`, `/sign-in/verify` | §7.1, §7.2 | Penuh |
+| `/tasks`, `/price-entry`, `/history`, `/profile` | Tab | `StatefulShellRoute` dengan `FloatingNav` |
+| `/sync`, `/conflicts/:id` | §7.10, §7.13 | Push di atas nav |
+| `/profile/edit`, `/profile/password`, `/profile/two-factor`, `/profile/two-factor/setup`, `/profile/app-lock`, `/profile/devices`, `/profile/sign-in-history`, `/profile/code-of-conduct` | §7.15 | Push di atas nav |
+| `/update-required`, `/initial-sync`, `/reset-password`, `/activation` | §7.17 | Penuh |
 
+- Rute di atas adalah rute di dalam aplikasi. Alamat halaman web dari tautan email (`/reset-password`, `/aktivasi`) milik server dan dipetakan ke rute ini.
 - Penjaga sesi berada di `redirect` `go_router`: wajib perbarui, lalu sesi, lalu kunci aplikasi, lalu kewajiban sandi dan 2FA.
 - Sheet bukan rute; dibuka view lewat `GlBottomSheet` dan statusnya milik view model. Notifikasi membuka rute tab, lalu meminta sheet.
 - Satu `Notifier` per layar. `SyncPill`, badge, banner, hero, dan sheet Keluar membaca satu provider antrean, supaya angkanya tidak pernah berbeda.
@@ -1025,27 +1074,29 @@ Versi dicek 27 Des 2026 dan dikunci di lockfile. Mesin pengembangan memakai Flut
 
 ### 14.6 Port dan use case
 
-Satu use case = satu trait, seperti server. Port keluar: `Transport`, `Simpanan`, `BrankasToken`, `Jam`, `PembuatId`. Semuanya punya
+Satu use case = satu tipe dengan `execute`. Port keluar: `Transport`, `LocalStorage`, `TokenVault`, `Clock`, `RandomSource`. Semuanya punya
 tiruan, jadi alur masuk, refresh, dan sinkron dites dengan `cargo test` tanpa ponsel.
 
 Permukaan ke Dart, per kasus pakai dan bukan per endpoint:
 
 ```rust
-// Bentuk usulan; tipe galat dan hasil di §14.7.
-pub async fn mulai(cfg: KonfigurasiSdk, brankas: BrankasDart) -> Result<KeadaanAwal, Galat>;
-pub async fn masuk(email: String, sandi: String) -> Result<HasilMasuk, Galat>;   // Sesi | PerluMfa
-pub async fn keluar(buang_antrean: bool) -> Result<(), Galat>;
+// Bentuk usulan; tipe galat dan hasil di §14.7. Di Dart namanya menjadi lowerCamelCase.
+pub async fn start(config: SdkConfig, vault: DartTokenVault) -> Result<StartupState, SdkException>;
+pub async fn sign_in(email: String, password: String) -> Result<SignInResult, SdkException>;  // SignedIn | TwoFactorRequired
+pub async fn start_google_sign_in() -> Result<GoogleSignInChallenge, SdkException>;                  // nonce, state
+pub async fn sign_in_with_google(id_token: String, state: String) -> Result<SignInResult, SdkException>;
+pub async fn sign_out(discard_queue: bool) -> Result<(), SdkException>;
 
-pub async fn simpan_harga(e: HargaBaru) -> Result<EntriLokal, Galat>;            // tidak menunggu jaringan
-pub async fn sinkronkan(pemicu: Pemicu) -> Result<RingkasanSinkron, Galat>;      // layar dan tugas latar
-pub fn pantau_antrean(keluar: StreamSink<Vec<EntriLokal>>);
-pub fn pantau_sesi(keluar: StreamSink<KeadaanSesi>);
+pub async fn save_price(entry: NewPriceEntry) -> Result<QueuedEntry, SdkException>;           // tidak menunggu jaringan
+pub async fn sync_now(trigger: SyncTrigger) -> Result<SyncSummary, SdkException>;             // layar dan tugas latar
+pub fn watch_sync_queue(sink: StreamSink<Vec<QueuedEntry>>);
+pub fn watch_session(sink: StreamSink<SessionState>);
 
-pub async fn tugas_saya(paksa: bool) -> Result<DenganWaktu<Vec<Tugas>>, Galat>;  // cache, lalu ETag
+pub async fn my_tasks(force_refresh: bool) -> Result<Timestamped<Vec<Task>>, SdkException>;   // cache, lalu ETag
 ```
 
 Tipe yang keluar ke Dart adalah model tampilan milik SDK, bukan DTO kontrak. Perubahan nama field di server berhenti di SDK. Access token
-tidak pernah keluar ke Dart. Refresh token hanya lewat port `BrankasToken`. Objek Rust yang berat tidak disalin: foto dikirim sebagai path.
+tidak pernah keluar ke Dart. Refresh token hanya lewat port `TokenVault`. Objek Rust yang berat tidak disalin: foto dikirim sebagai path.
 
 ### 14.7 Galat
 
@@ -1063,7 +1114,7 @@ rincian galat untuk dukungan. Teks galat mentah tidak ditampilkan.
 
 ### 14.8 Sesi
 
-- Refresh satu jalur: banyak 401 bersamaan menghasilkan satu `auth/refresh`. Token baru disimpan ke brankas **sebelum** dipakai.
+- Refresh satu jalur: banyak 401 bersamaan menghasilkan satu `auth/refresh`. Token baru disimpan ke `TokenVault` **sebelum** dipakai.
 - Jaringan putus saat refresh: token lama disimpan dan dicoba lagi. Server mengembalikan pengganti yang sama selama belum dipakai.
 - Refresh ditolak: sesi berakhir, layar Masuk dibuka, **antrean tetap ada**.
 - Antrean, cache, dan foto terikat ke ID akun. Akun lain di ponsel yang sama tidak melihat atau mengirimnya.
@@ -1074,22 +1125,25 @@ rincian galat untuk dukungan. Teks galat mentah tidak ditampilkan.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Menunggu
-  Menunggu --> Mengirim
-  Mengirim --> Menunggu: jaringan, 429, 5xx, aplikasi mati
-  Mengirim --> FotoMenunggu: tersimpan, ada foto
-  Mengirim --> Selesai: tersimpan, tanpa foto
-  Mengirim --> Konflik: 409 HARGA_KONFLIK
-  Konflik --> Menunggu: ubah harga atau catatan
-  Mengirim --> Ditolak: 4xx lain
-  Ditolak --> Menunggu: diperbaiki petugas
-  FotoMenunggu --> Selesai: foto tersimpan
+  [*] --> Pending
+  Pending --> Sending
+  Sending --> Pending: jaringan, 429, 5xx, aplikasi mati
+  Sending --> PhotoPending: tersimpan, ada foto
+  Sending --> Done: tersimpan, tanpa foto
+  Sending --> Conflict: 409 HARGA_KONFLIK
+  Conflict --> Pending: ubah harga atau catatan
+  Sending --> Rejected: 4xx lain
+  Rejected --> Pending: diperbaiki petugas
+  PhotoPending --> Done: foto tersimpan
 ```
+
+Keadaan ini adalah `EntryState`: `pending` (menunggu), `sending` (mengirim), `photoPending` (foto menunggu), `done` (selesai), `conflict` (konflik), dan
+`rejected` (ditolak). Label untuk petugas ada di §10.2.
 
 Satu putaran sinkron, berurutan:
 
 1. Kirim persetujuan kode etik yang menunggu. Tanpa ini semua harga dijawab `KODE_ETIK_BELUM`.
-2. `sync/cek` untuk entri yang tertinggal di Mengirim.
+2. `sync/cek` untuk entri yang tertinggal di `sending`.
 3. `sync/batch`, paling banyak 50 item dan 256 KB, `dicatat_pada` terlama dulu, dengan `online_at`.
 4. Ubah harga dan catatan konflik.
 5. Foto, satu per satu. Kunci `<local_id>:foto`. Menghormati pilihan "foto hanya Wi-Fi".
@@ -1102,8 +1156,8 @@ Aturan:
 - **[BARU]** Jeda ulang 2, 4, 8 detik dan seterusnya, paling lama 5 menit, dengan acak. `Retry-After` didahulukan. Sinyal yang kembali mengulang dari 2 detik.
 - **[BARU]** Jawaban 4xx selain 408, 409, dan 429 menghentikan entri; tidak diulang otomatis.
 - **[BARU]** Harga tidak menunggu foto. Entri dikirim menurut `dicatat_pada` terlama; foto menyusul setelah semua harga di putaran itu.
-- **[BARU]** Antrean hanya dihapus oleh `keluar(buang_antrean: true)` dari "Keluar tanpa sinkron" atau oleh "Hapus data di ponsel ini". Sesi habis, ganti akun, dan pembaruan aplikasi tidak menghapusnya.
-- `KODE_ETIK_BELUM` bukan penolakan tetap: entri kembali ke Menunggu dan layar kode etik dibuka.
+- **[BARU]** Antrean hanya dihapus oleh `sign_out(discard_queue: true)` dari "Keluar tanpa sinkron" atau oleh "Hapus data di ponsel ini". Sesi habis, ganti akun, dan pembaruan aplikasi tidak menghapusnya.
+- `KODE_ETIK_BELUM` bukan penolakan tetap: entri kembali ke `pending` dan layar kode etik dibuka.
 - Foto lokal dihapus setelah server menyatakan tersimpan. Foto yang belum terkirim tidak pernah dihapus otomatis.
 - Penyimpanan ponsel penuh: Simpan gagal dengan pesan jelas, tidak setengah tersimpan.
 - Skema SQLite punya nomor versi. Migrasi yang gagal tidak menghapus berkas lama.
@@ -1122,7 +1176,7 @@ Aturan:
 | Keamanan | Pemeriksaan otomatis di §16, lalu daftar uji MASTG untuk profil yang dipilih | Sebelum rilis |
 | Lapangan | Ponsel nyata di jaringan operator dan pasar | Sebelum rilis |
 
-Target `make` baru memakai awalan `app/`, karena `mobile/*` sudah dipakai untuk server: `app/periksa`, `app/kontrak`, `app/rilis`.
+Target `make` baru memakai awalan `app/`, karena `mobile/*` sudah dipakai untuk server: `app/check`, `app/contract`, `app/rilis`.
 
 ### 15.1 Kriteria terima utama
 
@@ -1249,7 +1303,7 @@ nasihat hukum.
 - Token didaftarkan setelah masuk dan saat berganti. Keluar menghapus token, lalu mencabut sesi.
 - Isi push hanya `type` dan `id`. Aplikasi mengambil rinciannya lewat SDK, dan mengabaikan `id` yang bukan milik akun (404).
 - Peristiwa yang sama bisa datang dua kali; aplikasi menampilkannya sekali.
-- Tugas latar hanya memanggil `sinkronkan()`, saat ada jaringan, dan berhenti rapi bila waktunya habis.
+- Tugas latar hanya memanggil `syncNow()`, saat ada jaringan, dan berhenti rapi bila waktunya habis.
 
 ## 19. Build dan rilis
 
@@ -1268,7 +1322,7 @@ Setiap tahap selesai bila kriterianya lulus, dan tahap 0 serta 2 berhenti untuk 
 | Tahap | Isi | Selesai bila |
 | ----- | --- | ------------ |
 | 0. Pembuktian | Proyek kosong di Android dan iOS: masuk, refresh, satu harga luring terkirim dari tugas latar, SQLCipher, proxy ditolak | Daftar di bawah terjawab dengan hasil ukur. **Berhenti untuk ditinjau** |
-| 1. Fondasi | Tiga crate, tipe kontrak, galat, sesi; token, gerak, dan komponen §4, §8, §9; router, brankas; F1 dan F2 tanpa Google | L7, L8, L10, L16 |
+| 1. Fondasi | Tiga crate, tipe kontrak, galat, sesi; token, gerak, dan komponen §4, §8, §9; router, `TokenVault`; F1 dan F2 tanpa Google | L7, L8, L10, L16 |
 | 2. Irisan pertama | F3, F4, F5, F6, F7: dari tugas, catat luring, sampai terkirim dengan foto | L1, L2, L4, L9, L12, L13, L15. **Berhenti untuk ditinjau**; hasilnya contoh fitur lain |
 | 3. Fitur petugas | F8, F9, F12 | L3, L5, L6 |
 | 4. Akun dan push | F10, F11, F13, Google, kunci aplikasi | L14; uji dengan Firebase dan OAuth asli |
@@ -1276,7 +1330,7 @@ Setiap tahap selesai bila kriterianya lulus, dan tahap 0 serta 2 berhenti untuk 
 
 Yang harus dibuktikan di tahap 0, karena belum pernah dicoba di proyek ini:
 
-- Callback `BrankasToken` bekerja saat SDK dipanggil dari isolate latar, juga saat layar iPhone terkunci.
+- Callback `TokenVault` bekerja saat SDK dipanggil dari isolate latar, juga saat layar iPhone terkunci.
 - Layar dan tugas latar memakai satu SDK atau dua; bila dua, kunci di SQLite cukup.
 - Sertifikat buatan pengguna ditolak oleh TLS di Rust pada kedua platform.
 - `typify` menerima semua skema `openapi/mobile.json`.

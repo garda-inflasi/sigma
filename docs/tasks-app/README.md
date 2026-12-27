@@ -33,7 +33,7 @@ K1–K8 di PRD §22 disetujui 27 Des 2026 sesuai usulan. Yang masih terbuka:
 
 | #   | Yang ditunggu | Menghalangi |
 | --- | ------------- | ----------- |
-| K9  | Nama dan ID paket | 12, dan unggahan pertama ke toko. Yang lain memakai ID sementara |
+| K9  | Nama dan ID paket | 12, dan unggahan pertama ke toko. Yang lain memakai `id.gardainflasi.lapangan` |
 | KD1, KD26 | Syarat sandi; desain layar kewajiban, splash, aktivasi | 04 |
 | KD27 | Tombol "Catat ulang" | 10 |
 | KD2, KD3, KD7, KD9, KD10 | Kunci aplikasi, kode cadangan, papan klip, pindah HP | 11 |
@@ -82,18 +82,26 @@ Yang ada di prototipe tetapi sengaja **tidak** dibangun: panel "Mode demo", titi
 ## 4. Pola satu fitur
 
 1. **Domain** di `garda-sdk/src/domain/`: tipe dan keputusan murni, beserta tesnya.
-2. **Port dan use case** di `application/`. Satu use case satu trait; tes memakai port tiruan.
+2. **Port dan use case** di `application/`. Satu use case satu tipe dengan `execute`; tes memakai port tiruan.
 3. **Adapter** di `garda-sdk-adapters`, bila butuh permintaan atau tabel baru.
 4. **FFI** di `garda-sdk-ffi`: satu fungsi per kasus pakai, tipe tampilan milik SDK.
-5. **Repository** di `lib/data/`, lalu **view model** dan **view** di `lib/fitur/<nama>/`.
+5. **Repository** di `lib/data/repositories/`, lalu **view model** dan **view** di `lib/ui/<fitur>/`. Nama mengikuti PRD §14.2.
 6. **Tes**: view model dengan repository tiruan, widget untuk semua state di PRD §7, golden, dan kontrak terhadap kontainer `api-mobile`.
+
+**Penamaan.** Aturan lengkap dan padanan istilah kontrak ada di PRD §14.2. Tiap task punya bagian "Berkas dan nama"; pakai nama itu.
+
+- `mobile/` hanya berisi `app` dan `sdk`. Percobaan dikerjakan di luar repo.
+- Letak berkas di tabel: use case di `application/usecases/`, domain di `domain/`, repository di `lib/data/repositories/`, service di `lib/data/services/`.
+- Kode berbahasa Inggris. Teks untuk petugas berbahasa Indonesia. Nama dari kontrak hanya di `contract/` dan JSON.
+- Rute mengikuti PRD §14.5, token desain PRD §4, dan keadaan antrean PRD §14.9.
 
 ## 5. Syarat selesai
 
+- Nama berkas, tipe, dan variabel sesuai PRD §14.2 dan tabel di task.
 - Setiap kriteria terima punya tes yang namanya menyebut perilakunya. Yang hanya bisa diuji di ponsel punya catatan perangkat, versi OS,
   dan hasilnya.
 - Layar lolos ukuran "sama dengan desain" di §3. Tidak ada warna, ukuran, atau durasi yang ditulis langsung di widget.
-- `make app/periksa` lulus. `make mobile/periksa` juga, bila server disentuh.
+- `make app/check` lulus. `make mobile/periksa` juga, bila server disentuh.
 - Tidak ada rahasia, token, atau data petugas di log, tes, dan tangkapan layar.
 - Laporan berisi berkas yang berubah, hasil nyata perintah, asumsi, dan sisanya.
 - Kotak di file task dicentang dan status di bawah diperbarui.
@@ -109,5 +117,6 @@ Yang ada di prototipe tetapi sengaja **tidak** dibangun: panel "Mode demo", titi
 | ---- | ------------------- |
 | 00 | Selesai, belum di-commit dan belum di-deploy |
 | 01 | Sebagian: B5, B7, ukuran Android (B8), dan penjajaran (B9) lulus. Uji di ponsel fisik belum. **Menunggu tinjauan** |
-| 02 | Selesai. `make app/periksa` lulus; bukti D1–D6 ada di filenya |
-| 03–13, 03b | Belum dimulai |
+| 02 | Selesai. `make app/check` lulus; bukti D1–D6 ada di filenya |
+| 03 | Sebagian: kerangka `mobile/app`, jembatan SDK, layar awal, dan pemeriksaannya. Sisanya belum |
+| 03b, 04–13 | Belum dimulai |

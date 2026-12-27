@@ -17,6 +17,15 @@ ponsel berdampingan dengan prototipe. Tahap 2 menjadi contoh fitur lain.
 | Sheet Detail tugas | "Mulai isi", "Isi berikutnya: …" | Ke Input dengan pasar, tipe, dan `tugas_id` terisi | Bisa |
 | Sheet Detail tugas | "Tandai tugas selesai", hanya bila semua terisi | `POST /v1/lapangan/tugas/bulk` | Masuk antrean |
 
+## Berkas dan nama
+
+| Lapisan | Berkas | Nama |
+| ------- | ------ | ---- |
+| SDK: domain | `domain/task.rs` | `Task`, `TaskStatus`, `TaskProgress` |
+| SDK: use case | `load_my_tasks.rs`, `load_task_detail.rs`, `complete_task.rs` | `LoadMyTasks`, `LoadTaskDetail`, `CompleteTask` |
+| App: repository | `tasks/task_repository.dart` | `TaskRepository` |
+| App: layar | `ui/tasks/widgets/tasks_screen.dart`, `task_detail_sheet.dart`; `view_models/tasks_viewmodel.dart`, `task_detail_viewmodel.dart` | `TasksScreen`, `TaskDetailSheet`, `TasksViewModel`, `TaskDetailViewModel` |
+
 ## Task
 
 - [ ] SDK: gabungkan kemajuan server dengan entri lokal yang belum terkirim, tanpa menghitung dua kali entri yang sama (`harga_id` atau

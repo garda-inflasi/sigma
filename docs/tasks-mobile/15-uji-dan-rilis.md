@@ -78,9 +78,12 @@ Setiap langkah menunggu persetujuan pemilik proyek.
       Terpasang di staging: versi minimum `0.9.0` dan retensi 365 hari; batas laju dan jam tenang memakai bawaan. Menunggu FCM, Google,
       tautan toko, dan ID paket.
 - [ ] Host publik: DNS, `MOBILE_HOST`, dan tantangan peramban Cloudflare dimatikan untuk host itu.
+      2026-12-27: `api-mobile.gardainflasi.id` aktif lewat Cloudflare dan Caddy; versi app 200, ETag lalu 304, foto 6 dan 12 MB dijawab
+      413, tanpa tantangan untuk user-agent Dart, okhttp, dan reqwest. Tersisa: pastikan aturannya di dasbor Cloudflare, karena
+      IP operator seluler bisa diperlakukan lain.
 - [ ] Uji asap dari ponsel nyata di jaringan operator. Sisi server sudah diuji lewat tunnel SSH ke staging: foto ke S3 di bawah
       `lapangan/foto/`, foto miring, tolak > 5 MB, konflik dua petugas, sinkron ulang, 2FA, dan ETag. Median harga belum, karena
-      belum ada harga tervalidasi. Caddy dan Cloudflare belum dilalui.
+      belum ada harga tervalidasi.
 
 ## Siap dipakai tim Flutter
 

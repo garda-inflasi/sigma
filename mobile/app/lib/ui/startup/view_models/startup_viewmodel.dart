@@ -8,6 +8,7 @@ import '../../../data/repositories/reference_data/reference_data_repository.dart
 import '../../../domain/models/app_failure.dart';
 import '../../../domain/models/app_version.dart';
 import '../../../domain/models/session_state.dart';
+import '../../core/view_models/app_lock_viewmodel.dart';
 
 class StartupState {
   const StartupState({required this.version, required this.session, this.needsInitialSync = false});
@@ -34,9 +35,12 @@ class StartupViewModel extends AsyncNotifier<StartupState> {
     final auth = ref.watch(authRepositoryProvider);
     final blocked = versions.watchRequiredUpdates().listen(_show, onError: (_) {});
     ref.onDispose(blocked.cancel);
+    if (await auth.restoreSession() is SignedIn) {
+      await ref.read(appLockViewModelProvider.notifier).lockAtStart();
+    }
     final sessions = auth.watchSession().listen(_showSession);
     ref.onDispose(sessions.cancel);
-    final session = await auth.restoreSession();
+    final session = auth.session;
     final version = await versions.lastKnown();
     // The first screen never waits for the network.
     unawaited(_checkVersion(versions));

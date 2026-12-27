@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/auth/auth_repository.dart';
 import '../../../domain/models/two_factor_setup.dart';
-import '../../core/view_models/form_status.dart';
+import 'form_status.dart';
 
 /// Key for the authenticator; a new one each time the screen opens.
 final twoFactorSetupProvider = FutureProvider.autoDispose<TwoFactorSetup>(
@@ -10,10 +10,11 @@ final twoFactorSetupProvider = FutureProvider.autoDispose<TwoFactorSetup>(
   retry: (_, _) => null,
 );
 
-final requiredTwoFactorViewModelProvider =
-    NotifierProvider.autoDispose<RequiredTwoFactorViewModel, FormStatus>(RequiredTwoFactorViewModel.new);
+final twoFactorSetupViewModelProvider = NotifierProvider.autoDispose<TwoFactorSetupViewModel, FormStatus>(
+  TwoFactorSetupViewModel.new,
+);
 
-class RequiredTwoFactorViewModel extends Notifier<FormStatus> with FormSubmission {
+class TwoFactorSetupViewModel extends Notifier<FormStatus> with FormSubmission {
   AuthRepository get _auth => ref.read(authRepositoryProvider);
 
   /// Backup codes, or null when refused.

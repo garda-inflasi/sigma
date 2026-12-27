@@ -208,7 +208,7 @@ void main() {
     Future<void> openSheet(WidgetTester tester) async {
       sync.hold(SampleData.queue());
       await fakes.pumpApp(tester, location: Routes.profile);
-      await tester.tapAndSettle(button('Keluar'));
+      await tester.reachAndTap(find.text('Keluar'));
       expect(find.textContaining('Masih ada 3 entri belum terkirim di HP ini.'), findsOneWidget);
     }
 

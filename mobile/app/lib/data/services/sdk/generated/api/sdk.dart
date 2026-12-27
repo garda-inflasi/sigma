@@ -8,10 +8,13 @@ import '../frb_generated.dart';
 import 'auth.dart';
 import 'code_of_conduct.dart';
 import 'error.dart';
+import 'history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'price.dart';
+import 'profile.dart';
 import 'reference_data.dart';
+import 'security.dart';
 import 'sync.dart';
 import 'tasks.dart';
 part 'sdk.freezed.dart';
@@ -30,6 +33,16 @@ abstract class Sdk implements RustOpaqueInterface {
 
   /// `None` when no code of conduct is in force, or none was loaded yet.
   Future<CodeOfConduct?> cachedCodeOfConduct();
+
+  /// `None` when this phone never saw the entry.
+  Future<EntryDetail?> cachedEntryDetail({String? localId, String? serverId});
+
+  /// Entries of this phone and those loaded before, without asking the server.
+  Future<History> cachedHistory({required HistoryFilter filter});
+
+  Future<Performance?> cachedPerformance();
+
+  Future<Profile?> cachedProfile();
 
   /// What is on the phone, without asking the server.
   Future<ReferenceData?> cachedReferenceData();
@@ -61,6 +74,14 @@ abstract class Sdk implements RustOpaqueInterface {
 
   Future<TwoFactorConfirmation> confirmTwoFactor({required String code});
 
+  /// Shown once; the old codes stop working.
+  Future<List<String>> createBackupCodes({required String password});
+
+  Future<void> disableTwoFactor({required String password});
+
+  /// Signs out and deletes everything of this account on the phone, also what was not sent.
+  Future<void> eraseLocalData();
+
   /// From the data that was loaded last, so it can run on every key press.
   MedianReference? findMedian({
     required String marketId,
@@ -68,16 +89,38 @@ abstract class Sdk implements RustOpaqueInterface {
     required PriceType priceType,
   });
 
+  /// Whether the server accepts Google at all.
+  Future<bool> isGoogleSignInAvailable();
+
   AppVersionStatus lastAppVersionStatus();
 
   Future<String?> lastEmail();
 
+  Future<ActivityPage> loadActivity({String? cursor});
+
   Future<CodeOfConduct?> loadCodeOfConduct();
 
-  Future<Profile?> loadProfile();
+  Future<EntryDetail> loadEntryDetail({String? localId, String? serverId});
+
+  /// Loads the newest page again; older pages stay.
+  Future<History> loadHistory({required HistoryFilter filter});
+
+  Future<History> loadMoreHistory({required HistoryFilter filter});
+
+  Future<Performance> loadPerformance();
+
+  /// Photo of an entry on the server. `None` when it has none.
+  Future<Uint8List?> loadPhoto({required String serverId, required bool isThumbnail});
+
+  Future<Profile> loadProfile();
 
   /// Asks the server at most once every 15 minutes.
   Future<ReferenceData> loadReferenceData();
+
+  /// This phone first.
+  Future<List<DeviceSession>> loadSessions();
+
+  Future<SignInHistoryPage> loadSignInHistory({String? cursor});
 
   Future<TaskDetail> loadTaskDetail({required String taskId});
 
@@ -105,6 +148,12 @@ abstract class Sdk implements RustOpaqueInterface {
 
   void postponeUpdate({required String version});
 
+  /// `token` comes from the push service. It is not stored on the phone.
+  Future<void> registerPushToken({required String token});
+
+  /// Before signing out. Does nothing when nothing was registered.
+  Future<void> removePushToken();
+
   Future<void> requestPasswordReset({required String email});
 
   /// `link_token` comes from the link in the email.
@@ -113,8 +162,13 @@ abstract class Sdk implements RustOpaqueInterface {
   /// Session on this phone, also offline. `None` means sign in.
   Future<Session?> restoreSession();
 
+  /// How many devices were signed out.
+  Future<int> revokeOtherSessions();
+
   /// Tells the server about sessions that were signed out offline.
   Future<void> revokePendingSessions();
+
+  Future<void> revokeSession({required String sessionId});
 
   /// Never waits for the network. An error with the screen `kode-etik` means it must be accepted first.
   Future<SavedPrice> savePrice({required NewPriceEntry entry});
@@ -128,20 +182,31 @@ abstract class Sdk implements RustOpaqueInterface {
   /// `None` means that [`Self::verify_two_factor`] comes next.
   Future<Session?> signIn({required String email, required String password});
 
+  /// `None` means that [`Self::verify_two_factor`] comes next.
+  Future<Session?> signInWithGoogle({required String idToken, required String state});
+
   /// Works offline. Call [`Self::revoke_pending_sessions`] afterwards. `discard_queue` deletes what was not sent.
   Future<void> signOut({required bool discardQueue});
 
   /// Needs a signal; without it nothing is deleted either.
   Future<void> signOutEverywhere({required bool discardQueue});
 
+  Future<GoogleSignInChallenge> startGoogleSignIn();
+
+  /// `photo_of` is the local id of the entry whose photo must go now, also over mobile data.
+  ///
   /// Screens and background tasks both call this; there is never more than one round at a time.
   Future<SyncSummary> syncNow({
     required SyncTrigger trigger,
     required bool isOnWifi,
     PlatformInt64? timeLimitMs,
+    String? photoOf,
   });
 
   Future<SyncOverview> syncOverview();
+
+  /// `phone` are the digits after `+62`; empty removes the number.
+  Future<Profile> updateProfile({required String name, required String phone});
 
   Future<Session?> verifyTwoFactor({required String code, required bool isBackupCode});
 

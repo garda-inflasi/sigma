@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../domain/models/app_failure.dart';
+import '../../../domain/models/officer_profile.dart';
 import '../../../domain/models/task.dart';
 import '../../../routing/routes.dart';
 import '../../core/formatters.dart';
@@ -24,6 +25,7 @@ import '../../core/ui/pressable.dart';
 import '../../core/ui/progress.dart';
 import '../../core/ui/states.dart';
 import '../../core/ui/task_card.dart';
+import '../../core/view_models/profile_viewmodel.dart';
 import '../../core/view_models/sync_status_viewmodel.dart';
 import '../view_models/tasks_viewmodel.dart';
 import 'task_detail_sheet.dart';
@@ -122,7 +124,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 AppDimens.screenPadding,
                 0,
               ),
-              child: _Header(profile: state?.profile, status: status),
+              child: _Header(profile: ref.watch(profileViewModelProvider).value, status: status),
             ),
             Expanded(
               child: RefreshIndicator(

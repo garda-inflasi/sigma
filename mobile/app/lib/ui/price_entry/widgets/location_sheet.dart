@@ -152,7 +152,7 @@ class _Chips extends StatelessWidget {
       runSpacing: AppDimens.space2,
       children: [
         LocationTag(latitude: location.latitude, longitude: location.longitude, isChip: true),
-        _TextChip('±${location.accuracyMeters.round()} m', tones.neutral),
+        TextChip('±${location.accuracyMeters.round()} m', tones.neutral),
         StatusPill(
           label: distance.isWithinRadius
               ? 'Di area pasar'
@@ -160,26 +160,8 @@ class _Chips extends StatelessWidget {
           tone: distance.isWithinRadius ? tones.success : tones.danger,
           height: 30,
         ),
-        if (location.source == LocationSource.simulated) _TextChip('Simulasi', tones.info),
+        if (location.source == LocationSource.simulated) TextChip('Simulasi', tones.info),
       ],
     );
   }
-}
-
-class _TextChip extends StatelessWidget {
-  const _TextChip(this.label, this.tone);
-
-  final String label;
-  final Tone tone;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 30),
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    decoration: BoxDecoration(color: tone.soft, borderRadius: AppDimens.radiusFull),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [Text(label, style: context.textStyles.caption.semiBold.colored(tone.ink))],
-    ),
-  );
 }

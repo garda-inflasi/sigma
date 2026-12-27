@@ -36,7 +36,28 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The two pages of our emails, once the site confirms this app. Other links stay in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="${publicHost}"/>
+                <data android:path="/reset-password"/>
+                <data android:path="/aktivasi"/>
+            </intent-filter>
+            <!-- Off: Flutter would put the whole link, with its token, into the navigation history. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false"/>
         </activity>
+        <!-- No address for notifications before somebody has signed in. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="work_updates"/>
         <!-- The reminder about unsent prices, also after a restart of the phone. -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"

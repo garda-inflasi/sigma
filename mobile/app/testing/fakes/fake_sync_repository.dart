@@ -13,6 +13,7 @@ class FakeSyncRepository implements SyncRepository {
 
   final triggers = <SyncTrigger>[];
   final delivered = <String>[];
+  final sentPhotos = <String>[];
   DeliveryState delivery = DeliveryState.waiting;
   SyncResult result = const SyncResult(SyncOutcome.finished);
 
@@ -82,6 +83,12 @@ class FakeSyncRepository implements SyncRepository {
           if (!entry.isInQueue) entry,
       ]);
     }
+    return result;
+  }
+
+  @override
+  Future<SyncResult> sendPhotoNow(String localId) async {
+    sentPhotos.add(localId);
     return result;
   }
 

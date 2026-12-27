@@ -1,5 +1,9 @@
+import 'package:garda_lapangan/domain/models/account_activity.dart';
 import 'package:garda_lapangan/domain/models/code_of_conduct.dart';
+import 'package:garda_lapangan/domain/models/history.dart';
 import 'package:garda_lapangan/domain/models/location.dart';
+import 'package:garda_lapangan/domain/models/officer_profile.dart';
+import 'package:garda_lapangan/domain/models/performance.dart';
 import 'package:garda_lapangan/domain/models/price_entry.dart';
 import 'package:garda_lapangan/domain/models/reference_data.dart';
 import 'package:garda_lapangan/domain/models/task.dart';
@@ -9,7 +13,16 @@ abstract final class SampleData {
   static const officerName = 'Aulia Rahman';
   static const officerEmail = 'aulia@contoh.go.id';
   static const region = 'Kota Banda Aceh';
-  static const profile = OfficerProfile(name: officerName, regencyCode: '11.71', regencyName: region);
+  static const profile = OfficerProfile(
+    name: officerName,
+    email: officerEmail,
+    phone: '+6281266774410',
+    role: 'Petugas pasar',
+    regencyCode: '11.71',
+    regencyName: region,
+    isTwoFactorOn: true,
+    backupCodesLeft: 8,
+  );
 
   /// Monday 21 December 2026, 09.30 WIB.
   static final now = DateTime.utc(2026, 12, 21, 2, 30);
@@ -152,6 +165,161 @@ abstract final class SampleData {
     recordedAt: today(9, 12),
     conflict: PriceConflict(otherPrice: 38000, otherRecordedAt: today(8, 5), median: 39500),
   );
+
+  static DateTime yesterday(int hour, int minute) => today(hour, minute).subtract(const Duration(days: 1));
+
+  static HistoryEntry historyEntry(
+    String commodityId,
+    int price, {
+    String? localId,
+    String? serverId,
+    EntryState state = EntryState.done,
+    PhotoState photoState = PhotoState.uploaded,
+    ServerStatus? serverStatus,
+    DateTime? recordedAt,
+    String? rejectionReason,
+    bool isUnsent = false,
+    bool hasLocation = true,
+  }) => HistoryEntry(
+    localId: localId ?? 'a3f1-$commodityId-9c',
+    serverId: serverId,
+    marketId: 'BNA-PNY',
+    marketName: 'Pasar Peunayong',
+    commodityId: commodityId,
+    commodityName: commodities.firstWhere((commodity) => commodity.id == commodityId).name,
+    price: price,
+    recordedAt: recordedAt ?? today(9, 5),
+    latitude: hasLocation ? 5.5633 : null,
+    longitude: hasLocation ? 95.3220 : null,
+    state: state,
+    photoState: photoState,
+    serverStatus: serverStatus,
+    rejectionReason: rejectionReason,
+    isUnsent: isUnsent,
+  );
+
+  /// The history of the prototype, newest first.
+  static List<HistoryEntry> history() => [
+    historyEntry(
+      'MYK-CRH',
+      17500,
+      state: EntryState.pending,
+      photoState: PhotoState.none,
+      recordedAt: today(9, 20),
+      isUnsent: true,
+    ),
+    historyEntry(
+      'BWM-LKL',
+      42000,
+      serverId: '41',
+      serverStatus: ServerStatus.conflict,
+      recordedAt: today(9, 12),
+    ),
+    historyEntry(
+      'DAG-RAS',
+      36000,
+      state: EntryState.pending,
+      photoState: PhotoState.none,
+      isUnsent: true,
+      hasLocation: false,
+    ),
+    historyEntry(
+      'TLR-RAS',
+      29000,
+      serverId: '40',
+      state: EntryState.photoPending,
+      photoState: PhotoState.failed,
+      serverStatus: ServerStatus.submitted,
+      recordedAt: today(8, 40),
+      isUnsent: true,
+    ),
+    historyEntry(
+      'BRS-MED',
+      13500,
+      serverId: '39',
+      serverStatus: ServerStatus.validated,
+      recordedAt: today(8, 20),
+    ),
+    historyEntry(
+      'CBM-KRT',
+      61000,
+      localId: 'old-cabai',
+      serverId: '30',
+      serverStatus: ServerStatus.published,
+      recordedAt: yesterday(9, 40),
+    ),
+    historyEntry(
+      'BWP-HON',
+      52000,
+      localId: 'old-bawang',
+      serverId: '29',
+      serverStatus: ServerStatus.rejected,
+      recordedAt: yesterday(9, 10),
+      rejectionReason: 'Harga tidak cocok dengan foto label.',
+    ),
+  ];
+
+  static final performance = Performance(
+    month: '2026-12',
+    sentEntries: 128,
+    completedTasksPercent: 92,
+    onTimePercent: 88,
+    acceptedEntriesPercent: 97,
+    updatedAt: today(8, 10),
+  );
+
+  static List<DeviceSession> sessions() => [
+    DeviceSession(
+      id: 's1',
+      deviceName: 'Samsung Galaxy A15',
+      appName: 'Garda Lapangan',
+      appVersion: '1.0.0',
+      operatingSystem: 'Android 14',
+      city: 'Banda Aceh',
+      isThisDevice: true,
+      lastActiveAt: now,
+    ),
+    DeviceSession(
+      id: 's2',
+      deviceName: 'Chrome di Windows',
+      operatingSystem: 'Windows 11',
+      city: 'Banda Aceh',
+      isWeb: true,
+      lastActiveAt: today(7, 30),
+    ),
+    DeviceSession(
+      id: 's3',
+      deviceName: 'Xiaomi Redmi 12',
+      appName: 'Garda Lapangan',
+      operatingSystem: 'Android 13',
+      city: 'Medan',
+      isNewLocation: true,
+      lastActiveAt: yesterday(21, 14),
+    ),
+  ];
+
+  static List<SignInEvent> signIns() => [
+    SignInEvent(
+      kind: SignInEventKind.signedIn,
+      method: SignInMethod.password,
+      deviceName: 'Samsung Galaxy A15',
+      city: 'Banda Aceh',
+      happenedAt: today(7, 2),
+    ),
+    SignInEvent(
+      kind: SignInEventKind.failed,
+      method: SignInMethod.password,
+      deviceName: 'Xiaomi Redmi 12',
+      city: 'Medan',
+      happenedAt: yesterday(21, 14),
+    ),
+    SignInEvent(
+      kind: SignInEventKind.refreshed,
+      deviceName: 'Samsung Galaxy A15',
+      city: 'Banda Aceh',
+      happenedAt: yesterday(7, 5),
+    ),
+  ];
 
   static FieldTask task(
     String id,

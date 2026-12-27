@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../themes/app_colors.dart';
 import '../themes/app_dimens.dart';
+import '../themes/app_text_styles.dart';
+import '../themes/app_tones.dart';
 
 /// Centres [child] and stops it from growing wider than a large phone.
 class ContentWidth extends StatelessWidget {
@@ -77,6 +79,48 @@ class GlListCard extends StatelessWidget {
             ),
           child,
         ],
+      ],
+    ),
+  );
+}
+
+/// Heading of a day in a list, e.g. "HARI INI · 7 ENTRI".
+class DayHeading extends StatelessWidget {
+  const DayHeading(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      label.toUpperCase(),
+      semanticsLabel: label,
+      style: context.textStyles.caption.semiBold.copyWith(letterSpacing: 0.6),
+    ),
+  );
+}
+
+/// Coloured box with an icon: something the officer should know before going on.
+class NoticeBox extends StatelessWidget {
+  const NoticeBox({super.key, required this.tone, required this.icon, required this.child});
+
+  final Tone tone;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GlCard(
+    color: tone.soft,
+    borderColor: tone.border,
+    borderRadius: AppDimens.radiusMedium,
+    shadow: const [],
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppDimens.space3,
+      children: [
+        Icon(icon, size: 18, color: tone.ink),
+        Expanded(child: child),
       ],
     ),
   );

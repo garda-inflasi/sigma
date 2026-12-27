@@ -1,12 +1,19 @@
+import '../../../domain/models/account_activity.dart';
 import '../../../domain/models/code_of_conduct.dart';
+import '../../../domain/models/history.dart';
 import '../../../domain/models/location.dart';
+import '../../../domain/models/officer_profile.dart';
+import '../../../domain/models/performance.dart';
 import '../../../domain/models/price_entry.dart';
 import '../../../domain/models/reference_data.dart';
 import '../../../domain/models/sync_overview.dart';
 import '../../../domain/models/task.dart';
 import 'generated/api/code_of_conduct.dart' as sdk;
+import 'generated/api/history.dart' as sdk;
 import 'generated/api/price.dart' as sdk;
+import 'generated/api/profile.dart' as sdk;
 import 'generated/api/reference_data.dart' as sdk;
+import 'generated/api/security.dart' as sdk;
 import 'generated/api/sync.dart' as sdk;
 import 'generated/api/tasks.dart' as sdk;
 
@@ -111,31 +118,14 @@ extension QueuedEntryConverter on sdk.QueuedEntry {
         latitude: location.latitude,
         longitude: location.longitude,
         accuracyMeters: location.accuracyMeters,
-        source: switch (location.source) {
-          sdk.LocationSource.gps => LocationSource.gps,
-          sdk.LocationSource.network => LocationSource.network,
-          sdk.LocationSource.simulated => LocationSource.simulated,
-        },
+        source: location.source.toDomain(),
         foundAt: _time(recordedAt),
       ),
       null => null,
     },
     taskId: taskId,
-    state: switch (state) {
-      sdk.EntryState.pending => EntryState.pending,
-      sdk.EntryState.sending => EntryState.sending,
-      sdk.EntryState.photoPending => EntryState.photoPending,
-      sdk.EntryState.done => EntryState.done,
-      sdk.EntryState.conflict => EntryState.conflict,
-      sdk.EntryState.rejected => EntryState.rejected,
-    },
-    photoState: switch (photoState) {
-      sdk.PhotoState.none => PhotoState.none,
-      sdk.PhotoState.local => PhotoState.local,
-      sdk.PhotoState.waitingForWifi => PhotoState.waitingForWifi,
-      sdk.PhotoState.failed => PhotoState.failed,
-      sdk.PhotoState.uploaded => PhotoState.uploaded,
-    },
+    state: state.toDomain(),
+    photoState: photoState.toDomain(),
     serverStatus: serverStatus?.toDomain(),
     conflict: switch (conflict) {
       final conflict? => PriceConflict(
@@ -230,4 +220,154 @@ extension TaskItemConverter on sdk.TaskItem {
     localId: localId,
     serverId: serverId,
   );
+}
+
+extension EntryStateConverter on sdk.EntryState {
+  EntryState toDomain() => switch (this) {
+    sdk.EntryState.pending => EntryState.pending,
+    sdk.EntryState.sending => EntryState.sending,
+    sdk.EntryState.photoPending => EntryState.photoPending,
+    sdk.EntryState.done => EntryState.done,
+    sdk.EntryState.conflict => EntryState.conflict,
+    sdk.EntryState.rejected => EntryState.rejected,
+  };
+}
+
+extension PhotoStateConverter on sdk.PhotoState {
+  PhotoState toDomain() => switch (this) {
+    sdk.PhotoState.none => PhotoState.none,
+    sdk.PhotoState.local => PhotoState.local,
+    sdk.PhotoState.waitingForWifi => PhotoState.waitingForWifi,
+    sdk.PhotoState.failed => PhotoState.failed,
+    sdk.PhotoState.uploaded => PhotoState.uploaded,
+  };
+}
+
+extension LocationSourceConverter on sdk.LocationSource {
+  LocationSource toDomain() => switch (this) {
+    sdk.LocationSource.gps => LocationSource.gps,
+    sdk.LocationSource.network => LocationSource.network,
+    sdk.LocationSource.simulated => LocationSource.simulated,
+  };
+}
+
+extension HistoryFilterConverter on HistoryFilter {
+  sdk.HistoryFilter toSdk() => switch (this) {
+    HistoryFilter.all => sdk.HistoryFilter.all,
+    HistoryFilter.rejected => sdk.HistoryFilter.rejected,
+  };
+}
+
+extension HistoryEntryConverter on sdk.HistoryEntry {
+  HistoryEntry toDomain() => HistoryEntry(
+    localId: localId,
+    serverId: serverId,
+    marketId: marketId,
+    marketName: marketName,
+    commodityId: commodityId,
+    commodityName: commodityName,
+    priceType: priceType.toDomain(),
+    price: price,
+    recordedAt: _time(recordedAt),
+    latitude: latitude,
+    longitude: longitude,
+    state: state.toDomain(),
+    photoState: photoState.toDomain(),
+    serverStatus: serverStatus?.toDomain(),
+    photoPath: photoPath,
+    hasServerPhoto: hasServerPhoto,
+    rejectionReason: rejectionReason,
+    isUnsent: isUnsent,
+  );
+}
+
+extension HistoryConverter on sdk.History {
+  History toDomain() => History(
+    entries: [for (final entry in entries) entry.toDomain()],
+    hasMore: hasMore,
+    serverTime: _optionalTime(serverTime),
+  );
+}
+
+extension EntryDetailConverter on sdk.EntryDetail {
+  EntryDetail toDomain() => EntryDetail(
+    entry: entry.toDomain(),
+    unit: unit,
+    accuracyMeters: accuracyMeters,
+    locationSource: locationSource?.toDomain(),
+    isInArea: isInArea,
+    receivedAt: _optionalTime(receivedAt),
+    decidedAt: _optionalTime(decidedAt),
+    priceChanges: [for (final change in priceChanges) PriceChange(change.price, _time(change.changedAt))],
+  );
+}
+
+extension ProfileConverter on sdk.Profile {
+  OfficerProfile toDomain() => OfficerProfile(
+    name: name,
+    email: email,
+    phone: phone,
+    role: role,
+    regencyCode: regencyCode,
+    regencyName: regencyName,
+    mayRecord: mayRecord,
+    isTwoFactorOn: isTwoFactorOn,
+    isTwoFactorRequired: isTwoFactorRequired,
+    backupCodesLeft: backupCodesLeft,
+  );
+}
+
+extension PerformanceConverter on sdk.Performance {
+  Performance toDomain() => Performance(
+    month: month,
+    sentEntries: sentEntries,
+    completedTasksPercent: completedTasksPercent,
+    onTimePercent: onTimePercent,
+    acceptedEntriesPercent: acceptedEntriesPercent,
+    updatedAt: _time(updatedAt),
+    isFromCache: isFromCache,
+  );
+}
+
+extension DeviceSessionConverter on sdk.DeviceSession {
+  DeviceSession toDomain() => DeviceSession(
+    id: id,
+    deviceName: deviceName,
+    appName: appName,
+    appVersion: appVersion,
+    operatingSystem: operatingSystem,
+    city: city,
+    isWeb: isWeb,
+    isThisDevice: isThisDevice,
+    isNewLocation: isNewLocation,
+    lastActiveAt: _time(lastActiveAt),
+  );
+}
+
+extension SignInHistoryPageConverter on sdk.SignInHistoryPage {
+  ListPage<SignInEvent> toDomain() => ListPage([
+    for (final event in events)
+      SignInEvent(
+        kind: switch (event.kind) {
+          sdk.SignInEventKind.signedIn => SignInEventKind.signedIn,
+          sdk.SignInEventKind.failed => SignInEventKind.failed,
+          sdk.SignInEventKind.signedOut => SignInEventKind.signedOut,
+          sdk.SignInEventKind.refreshed => SignInEventKind.refreshed,
+        },
+        method: switch (event.method) {
+          sdk.SignInMethod.password => SignInMethod.password,
+          sdk.SignInMethod.google => SignInMethod.google,
+          null => null,
+        },
+        deviceName: event.deviceName,
+        city: event.city,
+        happenedAt: _time(event.happenedAt),
+      ),
+  ], nextCursor: nextCursor);
+}
+
+extension ActivityPageConverter on sdk.ActivityPage {
+  ListPage<Activity> toDomain() => ListPage([
+    for (final activity in activities) Activity(activity.summary, _time(activity.happenedAt)),
+  ], nextCursor: nextCursor);
 }

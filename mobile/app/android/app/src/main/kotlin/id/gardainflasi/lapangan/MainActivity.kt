@@ -3,22 +3,39 @@ package id.gardainflasi.lapangan
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.provider.Settings
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+/** A fragment activity, because the system prompt for fingerprints needs one. */
+class MainActivity : FlutterFragmentActivity() {
+    private var isScreenPrivate = false
+    private var isPreviewHidden = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "garda/device_privacy")
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "setScreenPrivate" -> {
-                    setScreenPrivate(call.arguments == true)
+                    isScreenPrivate = call.arguments == true
+                    updateCapture()
+                    result.success(null)
+                }
+                "setPreviewHidden" -> {
+                    isPreviewHidden = call.arguments == true
+                    updateCapture()
+                    result.success(null)
+                }
+                "openSecuritySettings" -> {
+                    startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                     result.success(null)
                 }
                 "copySensitive" -> {
@@ -30,9 +47,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** No screenshots, screen recordings or preview in the app switcher. */
-    private fun setScreenPrivate(isPrivate: Boolean) {
-        if (isPrivate) {
+    /**
+     * A private screen allows no screenshots, recordings or preview in the app switcher. Hiding only the preview is
+     * possible from Android 13; before that everything has to be blocked.
+     */
+    private fun updateCapture() {
+        val hidesOnlyPreview = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (hidesOnlyPreview) setRecentsScreenshotEnabled(!isPreviewHidden)
+        if (isScreenPrivate || (isPreviewHidden && !hidesOnlyPreview)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

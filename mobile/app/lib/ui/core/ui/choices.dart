@@ -10,11 +10,20 @@ import 'sliding.dart';
 
 /// Two or three choices with a white pill that slides to the selected one.
 class GlSegmented extends StatelessWidget {
-  const GlSegmented({super.key, required this.labels, required this.selectedIndex, required this.onSelected});
+  const GlSegmented({
+    super.key,
+    required this.labels,
+    this.counts,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
 
   static const _padding = 4.0;
 
   final List<String> labels;
+
+  /// Muted, behind each label.
+  final List<String>? counts;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
@@ -57,8 +66,17 @@ class GlSegmented extends StatelessWidget {
                         isSelected: index == selectedIndex,
                         child: SizedBox(
                           width: double.infinity,
-                          child: Text(
-                            label,
+                          child: Text.rich(
+                            TextSpan(
+                              text: label,
+                              children: [
+                                if (counts case final counts?)
+                                  TextSpan(
+                                    text: ' ${counts[index]}',
+                                    style: context.textStyles.caption.medium.sized(11),
+                                  ),
+                              ],
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,

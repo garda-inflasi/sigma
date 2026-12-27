@@ -34,7 +34,7 @@ class FakePriceRepository implements PriceRepository {
   PhotoProblem? photoProblem;
   final origins = <PhotoOrigin>[];
   final deletedPhotos = <String>[];
-  final openedMaps = <RecordedLocation>[];
+  final openedMaps = <(double, double)>[];
   final openedServerEntries = <String>[];
   int openedSettings = 0;
 
@@ -66,7 +66,7 @@ class FakePriceRepository implements PriceRepository {
   }
 
   @override
-  Future<void> openMap(RecordedLocation location) async => openedMaps.add(location);
+  Future<void> openMap(double latitude, double longitude) async => openedMaps.add((latitude, longitude));
 
   @override
   Future<void> openSettings() async => openedSettings++;

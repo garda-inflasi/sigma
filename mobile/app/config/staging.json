@@ -1,1 +1,1 @@
-{ "API_BASE_URL": "https://api-mobile.gardainflasi.id" }
+{ "API_BASE_URL": "https://api-mobile.gardainflasi.id", "PUBLIC_HOST": "app.gardainflasi.id" }

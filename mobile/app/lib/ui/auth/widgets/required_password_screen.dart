@@ -8,7 +8,7 @@ import '../../core/ui/gl_text_field.dart';
 import '../../core/ui/gl_toast.dart';
 import '../../core/ui/motion.dart';
 import '../../core/ui/new_password_fields.dart';
-import '../view_models/required_password_viewmodel.dart';
+import '../../core/view_models/change_password_viewmodel.dart';
 import 'auth_page.dart';
 import 'sign_out_sheet.dart';
 
@@ -32,14 +32,14 @@ class _RequiredPasswordScreenState extends ConsumerState<RequiredPasswordScreen>
 
   Future<void> _save() async {
     final toasts = ToastHost.of(context);
-    final viewModel = ref.read(requiredPasswordViewModelProvider.notifier);
+    final viewModel = ref.read(changePasswordViewModelProvider.notifier);
     if (!await viewModel.save(_current.text, _password)) return;
     toasts.show('Kata sandi diperbarui · perangkat lain keluar', kind: ToastKind.success);
   }
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(requiredPasswordViewModelProvider);
+    final status = ref.watch(changePasswordViewModelProvider);
     final isCurrentWrong = status.errorCode == 'PASSWORD_LAMA_SALAH';
     return AuthPage(
       icon: LucideIcons.keyRound,

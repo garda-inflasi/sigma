@@ -16,7 +16,9 @@ import 'package:garda_lapangan/ui/core/ui/gl_text_field.dart';
 import 'package:garda_lapangan/ui/core/ui/otp_field.dart';
 
 import '../../../testing/fakes/app_fakes.dart';
+import '../../../testing/finders.dart';
 
+const _linkToken = 'a1b2c3d4e5f6a7b8';
 const _password = 'Rahasia-Pasar-2026';
 
 void main() {
@@ -245,7 +247,7 @@ void main() {
 
     testWidgets('a reset link leads back to Masuk', (tester) async {
       await fakes.pumpApp(tester);
-      go(tester, '/reset-password?token=t-1');
+      fakes.links.add(Uri.parse('https://web.example/reset-password?token=$_linkToken'));
       await tester.pumpAndSettle();
       expect(find.byType(ResetPasswordScreen), findsOneWidget);
       await tester.tap(button('Simpan kata sandi'));
@@ -254,20 +256,20 @@ void main() {
       await fill(tester);
       await tester.tap(button('Simpan kata sandi'));
       await tester.pumpAndSettle();
-      expect(fakes.auth.calls, ['reset t-1']);
+      expect(fakes.auth.calls, ['reset $_linkToken']);
       expect(find.byType(SignInScreen), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
     testWidgets('an invitation signs in', (tester) async {
       await fakes.pumpApp(tester);
-      go(tester, '/activation?token=u-1');
+      fakes.links.add(Uri.parse('https://web.example/aktivasi?token=$_linkToken'));
       await tester.pumpAndSettle();
       expect(find.byType(ActivationScreen), findsOneWidget);
       await fill(tester);
       await tester.tap(button('Aktifkan akun'));
       await tester.pumpAndSettle();
-      expect(fakes.auth.calls, ['activate u-1']);
+      expect(fakes.auth.calls, ['activate $_linkToken']);
       expect(find.byType(FloatingNav), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
@@ -279,8 +281,7 @@ void main() {
       await fakes.pumpApp(tester);
       go(tester, '/profile');
       await tester.pumpAndSettle();
-      await tester.tap(button('Keluar'));
-      await tester.pumpAndSettle();
+      await tester.reachAndTap(find.text('Keluar'));
     }
 
     testWidgets('all devices need a signal; the sheet stays open without one', (tester) async {

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/network_state.dart';
 import '../../../domain/models/price_entry.dart';
-import '../../../domain/models/session_state.dart';
 import '../../../domain/models/sync_overview.dart';
 import '../../services/device/background_sync_service.dart';
 import '../../services/device/connectivity_service.dart';
@@ -23,6 +22,9 @@ abstract interface class SyncRepository {
 
   /// There is never more than one round at a time. A round that was interrupted is tried again on its own.
   Future<SyncResult> syncNow(SyncTrigger trigger);
+
+  /// Sends the photo of one entry now: also over mobile data, and also when it was refused before.
+  Future<SyncResult> sendPhotoNow(String localId);
 
   /// Starts sending and waits a moment for the answer to one price.
   Future<DeliveryState> sendSoon(String localId);
@@ -53,9 +55,7 @@ final syncRepositoryProvider = Provider<SyncRepository>((ref) {
 
 /// The one source of every number about the queue: pill, badge, banner, sync screen and sign-out sheet.
 final syncQueueProvider = StreamProvider<SyncOverview>((ref) {
-  final accountId = ref.watch(
-    sessionProvider.select((session) => session is SignedIn ? session.accountId : null),
-  );
+  final accountId = ref.watch(sessionProvider.select((session) => session.accountId));
   return accountId == null
       ? Stream.value(const SyncOverview())
       : ref.watch(syncRepositoryProvider).watchQueue();
@@ -96,11 +96,16 @@ class SdkSyncRepository implements SyncRepository {
   Stream<NetworkState> watchNetwork() => NetworkMonitor(_openSdk, _connectivity).watch();
 
   @override
-  Future<SyncResult> syncNow(SyncTrigger trigger) => guardSdk(() async {
+  Future<SyncResult> syncNow(SyncTrigger trigger) => _sync(trigger);
+
+  @override
+  Future<SyncResult> sendPhotoNow(String localId) => _sync(SyncTrigger.manual, photoOf: localId);
+
+  Future<SyncResult> _sync(SyncTrigger trigger, {String? photoOf}) => guardSdk(() async {
     _nextRound?.cancel();
     final sdk = await _openSdk();
     final isOnWifi = await _connectivity.current() == NetworkState.wifi;
-    final summary = await sdk.syncNow(trigger: trigger.toSdk(), isOnWifi: isOnWifi);
+    final summary = await sdk.syncNow(trigger: trigger.toSdk(), isOnWifi: isOnWifi, photoOf: photoOf);
     if (summary.retryAfterMs case final milliseconds?) {
       _nextRound?.cancel();
       _nextRound = Timer(Duration(milliseconds: milliseconds), () => syncNow(SyncTrigger.automatic).ignore());

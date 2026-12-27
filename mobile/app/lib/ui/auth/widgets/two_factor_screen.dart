@@ -71,7 +71,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         title: 'Verifikasi 2 langkah',
         message: _isBackupCode
             ? 'Masukkan salah satu kode cadangan Anda. Satu kode hanya berlaku sekali.'
-            : 'Masukkan 6 digit dari aplikasi autentikator untuk $email.',
+            : 'Masukkan 6 digit dari aplikasi autentikator${email.isEmpty ? '' : ' untuk $email'}.',
         footer: [
           GlButton(
             label: 'Verifikasi',

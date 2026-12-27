@@ -28,10 +28,16 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Kamera dipakai untuk memotret bukti harga.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID dipakai untuk membuka kunci aplikasi. Wajah diperiksa oleh HP, bukan oleh aplikasi.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>PriceLocation</key>

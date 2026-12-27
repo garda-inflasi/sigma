@@ -7,7 +7,29 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `signed_in`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+
+/// Ties the answer of Google to one attempt.
+class GoogleSignInChallenge {
+  /// For Google.
+  final String nonce;
+
+  /// For [`Sdk::sign_in_with_google`].
+  final String state;
+
+  const GoogleSignInChallenge({required this.nonce, required this.state});
+
+  @override
+  int get hashCode => nonce.hashCode ^ state.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GoogleSignInChallenge &&
+          runtimeType == other.runtimeType &&
+          nonce == other.nonce &&
+          state == other.state;
+}
 
 /// Step the server demands before it opens anything else.
 enum RequiredAction { changePassword, enableTwoFactor }

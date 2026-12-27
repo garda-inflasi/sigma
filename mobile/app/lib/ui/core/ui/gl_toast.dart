@@ -9,14 +9,19 @@ import '../themes/app_motion.dart';
 import '../themes/app_text_styles.dart';
 import '../themes/app_tones.dart';
 import 'layout.dart';
+import 'pressable.dart';
 
 enum ToastKind { dark, success, error, accent }
 
 class GlToast extends StatelessWidget {
-  const GlToast({super.key, required this.message, this.kind = ToastKind.dark});
+  const GlToast({super.key, required this.message, this.kind = ToastKind.dark, this.action, this.onAction});
 
   final String message;
   final ToastKind kind;
+
+  /// Word at the end that runs [onAction]; the toast can only be tapped with one.
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +47,14 @@ class GlToast extends StatelessWidget {
             Icon(icon, size: 18, color: colors.surface),
             const SizedBox(width: 10),
             Expanded(child: Text(message, style: context.textStyles.body.medium.colored(colors.surface))),
+            if (action case final action?)
+              Pressable(
+                onPressed: onAction,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppDimens.space3),
+                  child: Text(action, style: context.textStyles.body.semiBold.colored(colors.surface)),
+                ),
+              ),
           ],
         ),
       ),
@@ -72,18 +85,32 @@ class ToastHostState extends State<ToastHost> with SingleTickerProviderStateMixi
     _controller = AnimationController(vsync: this);
   }
 
-  void show(String message, {ToastKind kind = ToastKind.dark}) {
+  void show(String message, {ToastKind kind = ToastKind.dark, String? action, VoidCallback? onAction}) {
     final motion = AppMotion.of(context);
     _timer?.cancel();
-    setState(() => _toast = GlToast(key: UniqueKey(), message: message, kind: kind));
+    setState(
+      () => _toast = GlToast(
+        key: UniqueKey(),
+        message: message,
+        kind: kind,
+        action: action,
+        onAction: () {
+          _hide();
+          onAction?.call();
+        },
+      ),
+    );
     _controller
       ..duration = motion.toastEnter
       ..reverseDuration = motion.toastExit
       ..forward(from: 0);
-    _timer = Timer(AppMotion.toastVisible, () async {
-      await _controller.reverse();
-      if (mounted && !(_timer?.isActive ?? false)) setState(() => _toast = null);
-    });
+    _timer = Timer(AppMotion.toastVisible, _hide);
+  }
+
+  Future<void> _hide() async {
+    _timer?.cancel();
+    await _controller.reverse();
+    if (mounted && !(_timer?.isActive ?? false)) setState(() => _toast = null);
   }
 
   @override
@@ -103,6 +130,7 @@ class ToastHostState extends State<ToastHost> with SingleTickerProviderStateMixi
           left: AppDimens.screenPadding,
           right: AppDimens.screenPadding,
           child: IgnorePointer(
+            ignoring: toast.action == null,
             child: AnimatedBuilder(
               animation: _controller,
               builder: (_, child) {

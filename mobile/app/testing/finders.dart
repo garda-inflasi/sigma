@@ -13,6 +13,13 @@ extension FieldTester on WidgetTester {
     await pumpAndSettle();
   }
 
+  /// Scrolls to [finder] first.
+  Future<void> reachAndTap(Finder finder) async {
+    await ensureVisible(finder);
+    await pumpAndSettle();
+    await tapAndSettle(finder);
+  }
+
   /// Types on the keypad of Input.
   Future<void> typePrice(String keys) async {
     for (final key in keys.split('')) {

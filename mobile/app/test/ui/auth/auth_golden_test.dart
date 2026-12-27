@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garda_lapangan/domain/models/app_failure.dart';
+import 'package:garda_lapangan/domain/models/app_lock.dart';
 import 'package:garda_lapangan/domain/models/session_state.dart';
 import 'package:garda_lapangan/ui/core/ui/gl_button.dart';
 
@@ -30,6 +31,20 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/two_factor.png'));
     // The caret blinks while the field has focus.
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sign-in with Google, while locked', (tester) async {
+    final fakes = AppFakes();
+    fakes.auth
+      ..isGoogleOffered = true
+      ..email = 'aulia@contoh.go.id'
+      ..session = const SignedIn('a');
+    fakes.appLock
+      ..lock = DeviceLock.biometric
+      ..stored = const AppLockSettings(isOn: true)
+      ..answer = UnlockResult.cancelled;
+    await fakes.pumpApp(tester, padding: const EdgeInsets.only(top: 44, bottom: 20));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/sign_in_google.png'));
   });
 
   testWidgets('required steps and signing out', (tester) async {

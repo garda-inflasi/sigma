@@ -49,3 +49,18 @@ app.*.map.json
 
 # Pictures of failed golden tests
 failures/
+
+# Google and Firebase of one flavor, copied from config/local.example.json
+/config/*.local.json
+
+# Never needed: the values above replace them
+google-services.json
+GoogleService-Info.plist
+
+# Keys of the stores
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+/android/key.properties

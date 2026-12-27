@@ -79,7 +79,4 @@ class FakeTaskRepository implements TaskRepository {
     completed.add(taskId);
     _replace(taskId, isCompletionQueued: true);
   }
-
-  @override
-  Future<OfficerProfile?> profile() async => SampleData.profile;
 }

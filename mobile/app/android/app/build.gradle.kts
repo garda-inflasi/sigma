@@ -1,8 +1,18 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+/** What Dart gets with --dart-define-from-file: the settings in git and, over them, the ones only on this machine. */
+fun flavorConfig(flavor: String): Map<String, String> =
+    listOf("$flavor.json", "$flavor.local.json")
+        .map { file("../../config/$it") }
+        .filter { it.exists() }
+        .flatMap { (JsonSlurper().parse(it) as Map<*, *>).entries }
+        .associate { "${it.key}" to "${it.value}" }
 
 android {
     namespace = "id.gardainflasi.lapangan"
@@ -27,6 +37,10 @@ android {
         versionName = flutter.versionName
     }
 
+    buildFeatures {
+        resValues = true
+    }
+
     flavorDimensions += "environment"
     productFlavors {
         create("dev") {
@@ -39,6 +53,20 @@ android {
         }
         create("prod") {
             manifestPlaceholders["appLabel"] = "Garda Lapangan"
+        }
+        configureEach {
+            val config = flavorConfig(name)
+            // Without a site the links belong to nobody: .invalid can never exist.
+            manifestPlaceholders["publicHost"] = config["PUBLIC_HOST"].orEmpty().ifEmpty { "unset.invalid" }
+            // Firebase starts from these before Dart runs, when a notification arrives while the app is closed.
+            mapOf(
+                "google_app_id" to "FIREBASE_ANDROID_APP_ID",
+                "google_api_key" to "FIREBASE_ANDROID_API_KEY",
+                "gcm_defaultSenderId" to "FIREBASE_SENDER_ID",
+                "project_id" to "FIREBASE_PROJECT_ID",
+            ).forEach { (resource, key) ->
+                config[key]?.takeIf { it.isNotEmpty() }?.let { resValue("string", resource, it) }
+            }
         }
     }
 

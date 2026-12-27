@@ -36,6 +36,7 @@ abstract final class AppDimens {
   static const radiusLarge = BorderRadius.all(Radius.circular(24));
   static const radiusKeypad = BorderRadius.all(Radius.circular(26));
   static const radiusSheet = BorderRadius.vertical(top: Radius.circular(28));
+  static const radiusAvatar = BorderRadius.all(Radius.circular(28));
   static const radiusHero = BorderRadius.all(Radius.circular(40));
   static const radiusFull = BorderRadius.all(Radius.circular(999));
 

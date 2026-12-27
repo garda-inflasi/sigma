@@ -9,6 +9,8 @@ config=config/$flavor.json
 # The SDK of a release accepts only https, so any other address could never work.
 grep -q '"API_BASE_URL": "https://' "app/$config" || { echo "app/$config has no https address" >&2; exit 2; }
 options=(--release --flavor "$flavor" --dart-define-from-file="$config")
+# Google and Firebase, not in git; see app/config/local.example.json. Without them those features stay off.
+if [[ -f app/config/$flavor.local.json ]]; then options+=(--dart-define-from-file="config/$flavor.local.json"); fi
 
 case "${1:-}" in
 android)

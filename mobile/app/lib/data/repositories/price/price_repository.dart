@@ -21,7 +21,7 @@ abstract interface class PriceRepository {
   /// Throws a [LocationException]. Shows the question of the system only with [mayAsk].
   Future<RecordedLocation> findLocation({required bool mayAsk});
 
-  Future<void> openMap(RecordedLocation location);
+  Future<void> openMap(double latitude, double longitude);
 
   Future<void> openSettings();
 
@@ -66,9 +66,8 @@ class SdkPriceRepository implements PriceRepository {
   Future<RecordedLocation> findLocation({required bool mayAsk}) => _locations.find(mayAsk: mayAsk);
 
   @override
-  Future<void> openMap(RecordedLocation location) => _links.open(
-    'https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}',
-  );
+  Future<void> openMap(double latitude, double longitude) =>
+      _links.open('https://www.google.com/maps/search/?api=1&query=$latitude,$longitude');
 
   @override
   Future<void> openSettings() => _locations.openSettings();

@@ -16,6 +16,13 @@ abstract final class Routes {
   static const profile = '/profile';
   static const sync = '/sync';
   static const conflicts = '/conflicts';
+  static const editProfile = '/profile/edit';
+  static const changePassword = '/profile/password';
+  static const twoFactor = '/profile/two-factor';
+  static const twoFactorSetup = '/profile/two-factor/setup';
+  static const appLock = '/profile/app-lock';
+  static const devices = '/profile/devices';
+  static const signInHistory = '/profile/sign-in-history';
   static const codeOfConduct = '/profile/code-of-conduct';
 
   static String conflict(String entryId) => '$conflicts/$entryId';

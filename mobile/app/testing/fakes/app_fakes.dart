@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,24 +8,39 @@ import 'package:garda_lapangan/data/repositories/auth/auth_repository.dart';
 import 'package:garda_lapangan/data/repositories/code_of_conduct/code_of_conduct_repository.dart';
 import 'package:garda_lapangan/data/repositories/conflict/conflict_repository.dart';
 import 'package:garda_lapangan/data/repositories/device/device_privacy_repository.dart';
+import 'package:garda_lapangan/data/repositories/history/history_repository.dart';
+import 'package:garda_lapangan/data/repositories/performance/performance_repository.dart';
 import 'package:garda_lapangan/data/repositories/price/price_repository.dart';
+import 'package:garda_lapangan/data/repositories/profile/profile_repository.dart';
+import 'package:garda_lapangan/data/repositories/push/push_repository.dart';
 import 'package:garda_lapangan/data/repositories/reference_data/reference_data_repository.dart';
+import 'package:garda_lapangan/data/repositories/security/app_lock_repository.dart';
+import 'package:garda_lapangan/data/repositories/security/session_repository.dart';
+import 'package:garda_lapangan/data/repositories/security/two_factor_repository.dart';
 import 'package:garda_lapangan/data/repositories/sync/sync_repository.dart';
 import 'package:garda_lapangan/data/repositories/tasks/task_repository.dart';
 import 'package:garda_lapangan/domain/models/session_state.dart';
 import 'package:garda_lapangan/main.dart';
+import 'package:garda_lapangan/routing/deep_link_router.dart';
 import 'package:garda_lapangan/routing/router.dart';
 
 import '../app_tester.dart';
+import 'fake_app_lock_repository.dart';
 import 'fake_app_version_repository.dart';
 import 'fake_auth_repository.dart';
 import 'fake_code_of_conduct_repository.dart';
 import 'fake_conflict_repository.dart';
 import 'fake_device_privacy_repository.dart';
+import 'fake_history_repository.dart';
+import 'fake_performance_repository.dart';
 import 'fake_price_repository.dart';
+import 'fake_profile_repository.dart';
+import 'fake_push_repository.dart';
 import 'fake_reference_data_repository.dart';
+import 'fake_session_repository.dart';
 import 'fake_sync_repository.dart';
 import 'fake_task_repository.dart';
+import 'fake_two_factor_repository.dart';
 
 /// The whole app on fakes of all repositories. What is saved shows up in the queue and in the checklist.
 class AppFakes {
@@ -34,6 +51,16 @@ class AppFakes {
   final codeOfConduct = FakeCodeOfConductRepository();
   final sync = FakeSyncRepository();
   final tasks = FakeTaskRepository();
+  final history = FakeHistoryRepository();
+  final performance = FakePerformanceRepository();
+  final profile = FakeProfileRepository();
+  final devices = FakeSessionRepository();
+  final twoFactor = FakeTwoFactorRepository();
+  final appLock = FakeAppLockRepository();
+  final push = FakePushRepository();
+
+  /// Links the phone gives to the app; the site of the emails is `web.example`.
+  final links = StreamController<Uri>.broadcast();
   late final prices = FakePriceRepository((entry) {
     if (tasks.items.containsKey('pny')) {
       tasks.record('pny', entry.commodityId, entry.price, entry.localId);
@@ -78,6 +105,15 @@ class AppFakes {
           taskRepositoryProvider.overrideWithValue(tasks),
           priceRepositoryProvider.overrideWithValue(prices),
           conflictRepositoryProvider.overrideWithValue(conflicts),
+          historyRepositoryProvider.overrideWithValue(history),
+          performanceRepositoryProvider.overrideWithValue(performance),
+          profileRepositoryProvider.overrideWithValue(profile),
+          sessionRepositoryProvider.overrideWithValue(devices),
+          twoFactorRepositoryProvider.overrideWithValue(twoFactor),
+          appLockRepositoryProvider.overrideWithValue(appLock),
+          pushRepositoryProvider.overrideWithValue(push),
+          deepLinksProvider.overrideWithValue(() => links.stream),
+          publicHostProvider.overrideWithValue('web.example'),
         ],
         child: const GardaLapanganApp(),
       ),

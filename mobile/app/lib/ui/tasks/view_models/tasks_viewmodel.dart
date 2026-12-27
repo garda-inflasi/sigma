@@ -4,15 +4,13 @@ import '../../../data/repositories/auth/auth_repository.dart';
 import '../../../data/repositories/sync/sync_repository.dart';
 import '../../../data/repositories/tasks/task_repository.dart';
 import '../../../domain/models/app_failure.dart';
-import '../../../domain/models/session_state.dart';
 import '../../../domain/models/task.dart';
 
 class TasksState {
-  const TasksState({required this.tasks, this.profile, this.filter});
+  const TasksState({required this.tasks, this.filter});
 
   /// Late ones first, then by due time; finished ones last.
   final List<FieldTask> tasks;
-  final OfficerProfile? profile;
 
   /// Null shows every task.
   final TaskStatus? filter;
@@ -45,18 +43,17 @@ class TasksViewModel extends AsyncNotifier<TasksState> {
 
   @override
   Future<TasksState> build() async {
-    ref.watch(sessionProvider.select((session) => session is SignedIn ? session.accountId : null));
+    ref.watch(sessionProvider.select((session) => session.accountId));
     // Prices on this phone count, so every change of the queue may change a task.
     ref.listen(syncQueueProvider, (previous, current) {
       final (before, after) = (previous?.value?.lastSyncedAt, current.value?.lastSyncedAt);
       // A finished round may have closed a task; only the server knows.
       after != null && before != after ? refresh().ignore() : _showCached();
     });
-    final profile = await _repository.profile();
     final known = await _repository.cached();
-    if (known == null) return TasksState(tasks: _sorted(await _repository.load()), profile: profile);
+    if (known == null) return TasksState(tasks: _sorted(await _repository.load()));
     refresh().ignore();
-    return TasksState(tasks: _sorted(known), profile: profile);
+    return TasksState(tasks: _sorted(known));
   }
 
   /// Pulling down. Null when it worked, otherwise what to tell the officer.
@@ -75,7 +72,7 @@ class TasksViewModel extends AsyncNotifier<TasksState> {
   void select(TaskStatus? filter) {
     final current = state.value;
     if (current == null) return;
-    state = AsyncData(TasksState(tasks: current.tasks, profile: current.profile, filter: filter));
+    state = AsyncData(TasksState(tasks: current.tasks, filter: filter));
   }
 
   Future<void> _showCached() async {
@@ -92,8 +89,7 @@ class TasksViewModel extends AsyncNotifier<TasksState> {
     if (!ref.mounted) return;
     await future;
     if (!ref.mounted) return;
-    final current = state.value;
-    state = AsyncData(TasksState(tasks: _sorted(tasks), profile: current?.profile, filter: current?.filter));
+    state = AsyncData(TasksState(tasks: _sorted(tasks), filter: state.value?.filter));
   }
 
   static List<FieldTask> _sorted(List<FieldTask> tasks) {

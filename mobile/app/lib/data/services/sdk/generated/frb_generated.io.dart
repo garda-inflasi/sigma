@@ -6,9 +6,12 @@
 import 'api/auth.dart';
 import 'api/code_of_conduct.dart';
 import 'api/error.dart';
+import 'api/history.dart';
 import 'api/price.dart';
+import 'api/profile.dart';
 import 'api/reference_data.dart';
 import 'api/sdk.dart';
+import 'api/security.dart';
 import 'api/sync.dart';
 import 'api/tasks.dart';
 import 'dart:async';
@@ -63,6 +66,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  Activity dco_decode_activity(dynamic raw);
+
+  @protected
+  ActivityPage dco_decode_activity_page(dynamic raw);
+
+  @protected
   AppEvent dco_decode_app_event(dynamic raw);
 
   @protected
@@ -72,10 +81,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   CodeOfConduct dco_decode_box_autoadd_code_of_conduct(dynamic raw);
 
   @protected
   Conflict dco_decode_box_autoadd_conflict(dynamic raw);
+
+  @protected
+  EntryDetail dco_decode_box_autoadd_entry_detail(dynamic raw);
+
+  @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
@@ -84,10 +102,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Location dco_decode_box_autoadd_location(dynamic raw);
 
   @protected
+  LocationSource dco_decode_box_autoadd_location_source(dynamic raw);
+
+  @protected
   MedianReference dco_decode_box_autoadd_median_reference(dynamic raw);
 
   @protected
   NewPriceEntry dco_decode_box_autoadd_new_price_entry(dynamic raw);
+
+  @protected
+  Performance dco_decode_box_autoadd_performance(dynamic raw);
 
   @protected
   PriceDeviation dco_decode_box_autoadd_price_deviation(dynamic raw);
@@ -109,6 +133,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Session dco_decode_box_autoadd_session(dynamic raw);
+
+  @protected
+  SignInMethod dco_decode_box_autoadd_sign_in_method(dynamic raw);
 
   @protected
   TaskDetail dco_decode_box_autoadd_task_detail(dynamic raw);
@@ -135,6 +162,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviationLevel dco_decode_deviation_level(dynamic raw);
 
   @protected
+  DeviceSession dco_decode_device_session(dynamic raw);
+
+  @protected
+  EntryDetail dco_decode_entry_detail(dynamic raw);
+
+  @protected
   EntryState dco_decode_entry_state(dynamic raw);
 
   @protected
@@ -142,6 +175,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  GoogleSignInChallenge dco_decode_google_sign_in_challenge(dynamic raw);
+
+  @protected
+  History dco_decode_history(dynamic raw);
+
+  @protected
+  HistoryEntry dco_decode_history_entry(dynamic raw);
+
+  @protected
+  HistoryFilter dco_decode_history_filter(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -156,19 +201,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<Activity> dco_decode_list_activity(dynamic raw);
+
+  @protected
   List<CodeOfConductPoint> dco_decode_list_code_of_conduct_point(dynamic raw);
 
   @protected
   List<Commodity> dco_decode_list_commodity(dynamic raw);
 
   @protected
+  List<DeviceSession> dco_decode_list_device_session(dynamic raw);
+
+  @protected
+  List<HistoryEntry> dco_decode_list_history_entry(dynamic raw);
+
+  @protected
   List<Market> dco_decode_list_market(dynamic raw);
+
+  @protected
+  List<PriceChange> dco_decode_list_price_change(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   List<QueuedEntry> dco_decode_list_queued_entry(dynamic raw);
+
+  @protected
+  List<SignInEvent> dco_decode_list_sign_in_event(dynamic raw);
 
   @protected
   List<Task> dco_decode_list_task(dynamic raw);
@@ -198,10 +258,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   CodeOfConduct? dco_decode_opt_box_autoadd_code_of_conduct(dynamic raw);
 
   @protected
   Conflict? dco_decode_opt_box_autoadd_conflict(dynamic raw);
+
+  @protected
+  EntryDetail? dco_decode_opt_box_autoadd_entry_detail(dynamic raw);
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -210,7 +279,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Location? dco_decode_opt_box_autoadd_location(dynamic raw);
 
   @protected
+  LocationSource? dco_decode_opt_box_autoadd_location_source(dynamic raw);
+
+  @protected
   MedianReference? dco_decode_opt_box_autoadd_median_reference(dynamic raw);
+
+  @protected
+  Performance? dco_decode_opt_box_autoadd_performance(dynamic raw);
 
   @protected
   PriceDeviation? dco_decode_opt_box_autoadd_price_deviation(dynamic raw);
@@ -234,6 +309,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Session? dco_decode_opt_box_autoadd_session(dynamic raw);
 
   @protected
+  SignInMethod? dco_decode_opt_box_autoadd_sign_in_method(dynamic raw);
+
+  @protected
   TaskDetail? dco_decode_opt_box_autoadd_task_detail(dynamic raw);
 
   @protected
@@ -243,7 +321,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  Performance dco_decode_performance(dynamic raw);
+
+  @protected
   PhotoState dco_decode_photo_state(dynamic raw);
+
+  @protected
+  PriceChange dco_decode_price_change(dynamic raw);
 
   @protected
   PriceDeviation dco_decode_price_deviation(dynamic raw);
@@ -274,6 +361,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Session dco_decode_session(dynamic raw);
+
+  @protected
+  SignInEvent dco_decode_sign_in_event(dynamic raw);
+
+  @protected
+  SignInEventKind dco_decode_sign_in_event_kind(dynamic raw);
+
+  @protected
+  SignInHistoryPage dco_decode_sign_in_history_page(dynamic raw);
+
+  @protected
+  SignInMethod dco_decode_sign_in_method(dynamic raw);
 
   @protected
   SyncOutcome dco_decode_sync_outcome(dynamic raw);
@@ -357,6 +456,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  Activity sse_decode_activity(SseDeserializer deserializer);
+
+  @protected
+  ActivityPage sse_decode_activity_page(SseDeserializer deserializer);
+
+  @protected
   AppEvent sse_decode_app_event(SseDeserializer deserializer);
 
   @protected
@@ -366,10 +471,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CodeOfConduct sse_decode_box_autoadd_code_of_conduct(SseDeserializer deserializer);
 
   @protected
   Conflict sse_decode_box_autoadd_conflict(SseDeserializer deserializer);
+
+  @protected
+  EntryDetail sse_decode_box_autoadd_entry_detail(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
@@ -378,10 +492,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Location sse_decode_box_autoadd_location(SseDeserializer deserializer);
 
   @protected
+  LocationSource sse_decode_box_autoadd_location_source(SseDeserializer deserializer);
+
+  @protected
   MedianReference sse_decode_box_autoadd_median_reference(SseDeserializer deserializer);
 
   @protected
   NewPriceEntry sse_decode_box_autoadd_new_price_entry(SseDeserializer deserializer);
+
+  @protected
+  Performance sse_decode_box_autoadd_performance(SseDeserializer deserializer);
 
   @protected
   PriceDeviation sse_decode_box_autoadd_price_deviation(SseDeserializer deserializer);
@@ -403,6 +523,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Session sse_decode_box_autoadd_session(SseDeserializer deserializer);
+
+  @protected
+  SignInMethod sse_decode_box_autoadd_sign_in_method(SseDeserializer deserializer);
 
   @protected
   TaskDetail sse_decode_box_autoadd_task_detail(SseDeserializer deserializer);
@@ -429,6 +552,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviationLevel sse_decode_deviation_level(SseDeserializer deserializer);
 
   @protected
+  DeviceSession sse_decode_device_session(SseDeserializer deserializer);
+
+  @protected
+  EntryDetail sse_decode_entry_detail(SseDeserializer deserializer);
+
+  @protected
   EntryState sse_decode_entry_state(SseDeserializer deserializer);
 
   @protected
@@ -436,6 +565,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  GoogleSignInChallenge sse_decode_google_sign_in_challenge(SseDeserializer deserializer);
+
+  @protected
+  History sse_decode_history(SseDeserializer deserializer);
+
+  @protected
+  HistoryEntry sse_decode_history_entry(SseDeserializer deserializer);
+
+  @protected
+  HistoryFilter sse_decode_history_filter(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -450,19 +591,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<Activity> sse_decode_list_activity(SseDeserializer deserializer);
+
+  @protected
   List<CodeOfConductPoint> sse_decode_list_code_of_conduct_point(SseDeserializer deserializer);
 
   @protected
   List<Commodity> sse_decode_list_commodity(SseDeserializer deserializer);
 
   @protected
+  List<DeviceSession> sse_decode_list_device_session(SseDeserializer deserializer);
+
+  @protected
+  List<HistoryEntry> sse_decode_list_history_entry(SseDeserializer deserializer);
+
+  @protected
   List<Market> sse_decode_list_market(SseDeserializer deserializer);
+
+  @protected
+  List<PriceChange> sse_decode_list_price_change(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   List<QueuedEntry> sse_decode_list_queued_entry(SseDeserializer deserializer);
+
+  @protected
+  List<SignInEvent> sse_decode_list_sign_in_event(SseDeserializer deserializer);
 
   @protected
   List<Task> sse_decode_list_task(SseDeserializer deserializer);
@@ -492,10 +648,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   CodeOfConduct? sse_decode_opt_box_autoadd_code_of_conduct(SseDeserializer deserializer);
 
   @protected
   Conflict? sse_decode_opt_box_autoadd_conflict(SseDeserializer deserializer);
+
+  @protected
+  EntryDetail? sse_decode_opt_box_autoadd_entry_detail(SseDeserializer deserializer);
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
@@ -504,7 +669,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Location? sse_decode_opt_box_autoadd_location(SseDeserializer deserializer);
 
   @protected
+  LocationSource? sse_decode_opt_box_autoadd_location_source(SseDeserializer deserializer);
+
+  @protected
   MedianReference? sse_decode_opt_box_autoadd_median_reference(SseDeserializer deserializer);
+
+  @protected
+  Performance? sse_decode_opt_box_autoadd_performance(SseDeserializer deserializer);
 
   @protected
   PriceDeviation? sse_decode_opt_box_autoadd_price_deviation(SseDeserializer deserializer);
@@ -528,6 +699,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Session? sse_decode_opt_box_autoadd_session(SseDeserializer deserializer);
 
   @protected
+  SignInMethod? sse_decode_opt_box_autoadd_sign_in_method(SseDeserializer deserializer);
+
+  @protected
   TaskDetail? sse_decode_opt_box_autoadd_task_detail(SseDeserializer deserializer);
 
   @protected
@@ -537,7 +711,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  Performance sse_decode_performance(SseDeserializer deserializer);
+
+  @protected
   PhotoState sse_decode_photo_state(SseDeserializer deserializer);
+
+  @protected
+  PriceChange sse_decode_price_change(SseDeserializer deserializer);
 
   @protected
   PriceDeviation sse_decode_price_deviation(SseDeserializer deserializer);
@@ -568,6 +751,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Session sse_decode_session(SseDeserializer deserializer);
+
+  @protected
+  SignInEvent sse_decode_sign_in_event(SseDeserializer deserializer);
+
+  @protected
+  SignInEventKind sse_decode_sign_in_event_kind(SseDeserializer deserializer);
+
+  @protected
+  SignInHistoryPage sse_decode_sign_in_history_page(SseDeserializer deserializer);
+
+  @protected
+  SignInMethod sse_decode_sign_in_method(SseDeserializer deserializer);
 
   @protected
   SyncOutcome sse_decode_sync_outcome(SseDeserializer deserializer);
@@ -666,6 +861,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_activity(Activity self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_activity_page(ActivityPage self, SseSerializer serializer);
+
+  @protected
   void sse_encode_app_event(AppEvent self, SseSerializer serializer);
 
   @protected
@@ -675,10 +876,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_code_of_conduct(CodeOfConduct self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_conflict(Conflict self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_entry_detail(EntryDetail self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_i_64(PlatformInt64 self, SseSerializer serializer);
@@ -687,10 +897,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_location(Location self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_location_source(LocationSource self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_median_reference(MedianReference self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_new_price_entry(NewPriceEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_performance(Performance self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_price_deviation(PriceDeviation self, SseSerializer serializer);
@@ -712,6 +928,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_session(Session self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_sign_in_method(SignInMethod self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_task_detail(TaskDetail self, SseSerializer serializer);
@@ -738,6 +957,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_deviation_level(DeviationLevel self, SseSerializer serializer);
 
   @protected
+  void sse_encode_device_session(DeviceSession self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_entry_detail(EntryDetail self, SseSerializer serializer);
+
+  @protected
   void sse_encode_entry_state(EntryState self, SseSerializer serializer);
 
   @protected
@@ -745,6 +970,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_google_sign_in_challenge(GoogleSignInChallenge self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history(History self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_entry(HistoryEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_filter(HistoryFilter self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -759,19 +996,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_activity(List<Activity> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_code_of_conduct_point(List<CodeOfConductPoint> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_commodity(List<Commodity> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_device_session(List<DeviceSession> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_history_entry(List<HistoryEntry> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_market(List<Market> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_price_change(List<PriceChange> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(Uint8List self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_queued_entry(List<QueuedEntry> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_sign_in_event(List<SignInEvent> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_task(List<Task> self, SseSerializer serializer);
@@ -801,10 +1053,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_code_of_conduct(CodeOfConduct? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_conflict(Conflict? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_entry_detail(EntryDetail? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_64(PlatformInt64? self, SseSerializer serializer);
@@ -813,7 +1074,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_location(Location? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_location_source(LocationSource? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_median_reference(MedianReference? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_performance(Performance? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_price_deviation(PriceDeviation? self, SseSerializer serializer);
@@ -837,6 +1104,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_session(Session? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_sign_in_method(SignInMethod? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_task_detail(TaskDetail? self, SseSerializer serializer);
 
   @protected
@@ -846,7 +1116,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_list_prim_u_8_strict(Uint8List? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_performance(Performance self, SseSerializer serializer);
+
+  @protected
   void sse_encode_photo_state(PhotoState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_price_change(PriceChange self, SseSerializer serializer);
 
   @protected
   void sse_encode_price_deviation(PriceDeviation self, SseSerializer serializer);
@@ -877,6 +1156,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_session(Session self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_event(SignInEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_event_kind(SignInEventKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_history_page(SignInHistoryPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_method(SignInMethod self, SseSerializer serializer);
 
   @protected
   void sse_encode_sync_outcome(SyncOutcome self, SseSerializer serializer);

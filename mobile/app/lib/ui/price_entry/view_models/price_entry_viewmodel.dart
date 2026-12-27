@@ -11,11 +11,12 @@ import '../../../domain/models/evidence_photo.dart';
 import '../../../domain/models/location.dart';
 import '../../../domain/models/price_entry.dart';
 import '../../../domain/models/reference_data.dart';
-import '../../../domain/models/session_state.dart';
 import '../../../domain/models/sync_overview.dart';
 import '../../../domain/models/task.dart';
 import '../../core/formatters.dart';
 import '../../core/themes/app_motion.dart';
+import '../../core/view_models/app_lock_viewmodel.dart';
+import '../../core/view_models/profile_viewmodel.dart';
 
 /// A market to record in, with its task if the coordinator gave one.
 class MarketChoice {
@@ -176,7 +177,7 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
 
   @override
   PriceEntryState build() {
-    ref.watch(sessionProvider.select((session) => session is SignedIn ? session.accountId : null));
+    ref.watch(sessionProvider.select((session) => session.accountId));
     _data = null;
     ref.listen(syncQueueProvider, (_, _) => _refreshCommodities());
     Future.microtask(refresh);
@@ -188,7 +189,7 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
     try {
       final tasks = ref.read(taskRepositoryProvider);
       _data = await ref.read(referenceDataRepositoryProvider).cached();
-      _regencyCode = (await tasks.profile())?.regencyCode;
+      _regencyCode = (await ref.read(profileViewModelProvider.future))?.regencyCode;
       final open = [
         for (final task in await tasks.cached() ?? const <FieldTask>[])
           if (task.status != TaskStatus.completed) task,
@@ -213,14 +214,32 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
     if (state.isLoading) await refresh();
     final market = _data?.market(request.marketId);
     if (market == null) return;
-    final task = state.markets.where((choice) => choice.task?.id == request.taskId).firstOrNull?.task;
+    final task = await _taskOf(request);
     await _select(
       market,
       task: task,
       priceType: request.priceType,
       commodityId: request.commodityId,
       replaces: request.replaces,
+      price: request.price,
     );
+  }
+
+  /// The task that was asked for, or else the open one whose checklist has this commodity.
+  Future<FieldTask?> _taskOf(PriceEntryRequest request) async {
+    final tasks = state.markets.map((choice) => choice.task).nonNulls;
+    if (request.taskId case final taskId?) return tasks.where((task) => task.id == taskId).firstOrNull;
+    final repository = ref.read(taskRepositoryProvider);
+    for (final task in tasks) {
+      if (task.marketId != request.marketId || task.priceType != request.priceType) continue;
+      try {
+        final detail = await repository.cachedDetail(task.id);
+        if (detail?.items.any((item) => item.commodityId == request.commodityId) ?? false) return task;
+      } on AppFailure {
+        // The price can be recorded without a task.
+      }
+    }
+    return null;
   }
 
   Future<void> selectMarket(MarketChoice choice) =>
@@ -285,7 +304,9 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
   }
 
   Future<void> openMap() async {
-    if (state.location case final location?) await ref.read(priceRepositoryProvider).openMap(location);
+    if (state.location case final location?) {
+      await ref.read(priceRepositoryProvider).openMap(location.latitude, location.longitude);
+    }
   }
 
   Future<void> openSettings() => ref.read(priceRepositoryProvider).openSettings();
@@ -293,7 +314,8 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
   /// The new photo, or null when the officer changed their mind. Throws a [PhotoException].
   Future<EvidencePhoto?> takePhoto(PhotoOrigin origin) async {
     final repository = ref.read(priceRepositoryProvider);
-    final path = await repository.pickPhoto(origin);
+    final appLock = ref.read(appLockViewModelProvider.notifier);
+    final path = await appLock.runErrand(() => repository.pickPhoto(origin));
     if (path == null || !ref.mounted) return null;
     final commodityId = state.commodityId;
     state = state.copyWith(isCompressing: true);
@@ -403,6 +425,7 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
     required PriceType priceType,
     String? commodityId,
     String? replaces,
+    int? price,
   }) async {
     final selection = ++_selection;
     final commodities = await _commodities(market, task, priceType);
@@ -425,6 +448,7 @@ class PriceEntryViewModel extends Notifier<PriceEntryState> {
       commodities: commodities,
       commodityId: chosen,
       replaces: replaces,
+      digits: price == null ? '' : '$price',
       shakeCount: state.shakeCount,
       location: isSameMarket ? state.location : null,
       isLocating: isSameMarket && state.isLocating,

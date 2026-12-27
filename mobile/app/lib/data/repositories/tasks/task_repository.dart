@@ -19,8 +19,6 @@ abstract interface class TaskRepository {
 
   /// Works offline: sent after all prices of the task.
   Future<void> complete(String taskId);
-
-  Future<OfficerProfile?> profile();
 }
 
 final taskRepositoryProvider = Provider<TaskRepository>(
@@ -55,15 +53,4 @@ class SdkTaskRepository implements TaskRepository {
   @override
   Future<void> complete(String taskId) =>
       guardSdk(() async => (await _openSdk()).completeTask(taskId: taskId));
-
-  @override
-  Future<OfficerProfile?> profile() => guardSdk(() async {
-    final profile = await (await _openSdk()).loadProfile();
-    if (profile == null) return null;
-    return OfficerProfile(
-      name: profile.name,
-      regencyCode: profile.regencyCode,
-      regencyName: profile.regencyName,
-    );
-  });
 }

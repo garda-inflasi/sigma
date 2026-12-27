@@ -198,7 +198,11 @@ class GlChip extends StatelessWidget {
     required this.onPressed,
     this.count,
     this.height = 36,
+    this.semanticLabel,
   });
+
+  /// Replaces the label for the screen reader.
+  final String? semanticLabel;
 
   final String label;
   final int? count;
@@ -213,7 +217,7 @@ class GlChip extends StatelessWidget {
     return Pressable(
       onPressed: onPressed,
       isSelected: isSelected,
-      semanticLabel: count == null ? label : '$label, $count',
+      semanticLabel: semanticLabel ?? (count == null ? label : '$label, $count'),
       child: AnimatedContainer(
         duration: AppMotion.of(context).colorChange,
         constraints: BoxConstraints(minHeight: height),
@@ -283,4 +287,23 @@ class LocationTag extends StatelessWidget {
       child: content,
     );
   }
+}
+
+/// Short fact in words, next to a [LocationTag].
+class TextChip extends StatelessWidget {
+  const TextChip(this.label, this.tone, {super.key});
+
+  final String label;
+  final Tone tone;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 30),
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: BoxDecoration(color: tone.soft, borderRadius: AppDimens.radiusFull),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [Text(label, style: context.textStyles.caption.semiBold.colored(tone.ink))],
+    ),
+  );
 }

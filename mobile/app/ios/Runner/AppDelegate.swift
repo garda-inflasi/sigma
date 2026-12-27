@@ -6,6 +6,7 @@ import workmanager_apple
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var isScreenPrivate = false
+  private var isPreviewHidden = false
   private var cover: UIView?
 
   override func application(
@@ -48,6 +49,12 @@ import workmanager_apple
       case "setScreenPrivate":
         self?.isScreenPrivate = call.arguments as? Bool ?? false
         result(nil)
+      case "setPreviewHidden":
+        self?.isPreviewHidden = call.arguments as? Bool ?? false
+        result(nil)
+      case "openSecuritySettings":
+        if let settings = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(settings) }
+        result(nil)
       case "copySensitive":
         self?.copySensitive(call.arguments as? String ?? "")
         result(nil)
@@ -59,7 +66,7 @@ import workmanager_apple
 
   /// The app switcher keeps a picture of the last screen, so a private one is covered first.
   @objc private func hideContent(_ notification: Notification) {
-    guard isScreenPrivate, cover == nil,
+    guard isScreenPrivate || isPreviewHidden, cover == nil,
       let window = (notification.object as? UIWindowScene)?.windows.first
     else { return }
     let cover = UIView(frame: window.bounds)

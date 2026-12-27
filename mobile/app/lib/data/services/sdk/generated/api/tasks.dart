@@ -9,27 +9,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'price.dart';
 part 'tasks.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
-
-class Profile {
-  final String name;
-  final String? regencyCode;
-  final String? regencyName;
-
-  const Profile({required this.name, this.regencyCode, this.regencyName});
-
-  @override
-  int get hashCode => name.hashCode ^ regencyCode.hashCode ^ regencyName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Profile &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          regencyCode == other.regencyCode &&
-          regencyName == other.regencyName;
-}
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 class Task {
   final String id;

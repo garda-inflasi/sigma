@@ -68,21 +68,6 @@ class TaskDetail {
   final List<TaskItem> items;
 }
 
-class OfficerProfile {
-  const OfficerProfile({required this.name, this.regencyCode, this.regencyName});
-
-  final String name;
-  final String? regencyCode;
-  final String? regencyName;
-
-  String get firstName => name.trim().split(RegExp(r'\s+')).first;
-
-  String get initials {
-    final words = name.trim().split(RegExp(r'\s+')).where((word) => word.isNotEmpty);
-    return words.take(2).map((word) => word[0].toUpperCase()).join();
-  }
-}
-
 /// Asks Tugas to open the sheet of a task, e.g. right after a price was saved.
 class OpenTaskRequest {
   OpenTaskRequest(this.taskId);

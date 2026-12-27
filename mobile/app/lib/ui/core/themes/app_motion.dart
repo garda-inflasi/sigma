@@ -63,6 +63,9 @@ class AppMotion {
   /// A signal that comes and goes is announced at most this often.
   static const signalToastInterval = Duration(seconds: 3);
 
+  /// Longer than any page takes to slide away.
+  static const lockCover = Duration(milliseconds: 600);
+
   /// A GPS point may be used again for the same market.
   static const locationReuse = Duration(seconds: 60);
 

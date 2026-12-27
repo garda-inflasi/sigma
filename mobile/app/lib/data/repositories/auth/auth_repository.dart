@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/app_failure.dart';
 import '../../../domain/models/session_state.dart';
 import '../../../domain/models/two_factor_setup.dart';
+import '../../services/device/google_sign_in_service.dart';
 import '../../services/device/link_service.dart';
 import '../../services/sdk/generated/api/auth.dart' as sdk;
 import '../../services/sdk/generated/api/sdk.dart';
@@ -51,15 +53,39 @@ abstract interface class AuthRepository {
 
   Future<void> openAuthenticator(String otpauthUrl);
 
+  /// Hides everything until [unlock]. The session itself stays, so background sync goes on.
+  void lock();
+
+  /// Only after the phone has checked who is holding it.
+  void unlock();
+
+  /// Whether this phone and the server can both sign in with Google.
+  Future<bool> isGoogleAvailable();
+
+  /// Null when a two-factor code is needed. Throws [SignInCancelled] when the officer closed the picker.
+  Future<SignedIn?> signInWithGoogle();
+
   /// Works offline. [discardQueue] deletes the prices of this account that were not sent.
   Future<void> signOut({required bool discardQueue});
 
   /// Needs a signal; without it nothing is deleted either.
   Future<void> signOutEverywhere({required bool discardQueue});
+
+  /// Deletes the database, photos, keys and session of this account. Works offline.
+  Future<void> eraseLocalData();
+}
+
+/// The officer changed their mind, which is not an error.
+class SignInCancelled implements Exception {
+  const SignInCancelled();
 }
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  final repository = SdkAuthRepository(() => ref.read(sdkProvider.future), const LinkService());
+  final repository = SdkAuthRepository(
+    () => ref.read(sdkProvider.future),
+    const LinkService(),
+    const GoogleSignInService(),
+  );
   ref.onDispose(repository.dispose);
   return repository;
 });
@@ -78,15 +104,22 @@ class SessionNotifier extends Notifier<SessionState> {
 }
 
 class SdkAuthRepository implements AuthRepository {
-  SdkAuthRepository(this._openSdk, this._links);
+  SdkAuthRepository(this._openSdk, this._links, this._google);
+
+  /// Signing out never waits longer than this for the server.
+  static const _pushRemovalLimit = Duration(seconds: 3);
 
   final Future<Sdk> Function() _openSdk;
   final LinkService _links;
+  final GoogleSignInService _google;
   final _sessions = StreamController<SessionState>.broadcast();
   final _notices = StreamController<SessionNotice>.broadcast();
   StreamSubscription<AppEvent>? _events;
   SessionState _session = const SignedOut();
   SignedIn? _afterSetup;
+
+  /// Comes back with [unlock].
+  SignedIn? _behindLock;
 
   void dispose() {
     _events?.cancel();
@@ -123,6 +156,23 @@ class SdkAuthRepository implements AuthRepository {
   @override
   Future<SignedIn?> verifyTwoFactor(String code, {required bool isBackupCode}) =>
       _open((sdk) => sdk.verifyTwoFactor(code: code, isBackupCode: isBackupCode));
+
+  @override
+  Future<bool> isGoogleAvailable() async =>
+      _google.isConfigured && await guardSdk(() async => (await _openSdk()).isGoogleSignInAvailable());
+
+  @override
+  Future<SignedIn?> signInWithGoogle() async {
+    final challenge = await guardSdk(() async => (await _openSdk()).startGoogleSignIn());
+    final String? idToken;
+    try {
+      idToken = await _google.requestIdToken(challenge.nonce);
+    } on GoogleSignInFailed {
+      throw const AppFailure('Google belum bisa dipakai di HP ini. Masuk dengan email dan kata sandi.');
+    }
+    if (idToken == null) throw const SignInCancelled();
+    return _open((sdk) => sdk.signInWithGoogle(idToken: idToken!, state: challenge.state));
+  }
 
   @override
   void cancelTwoFactor() => _openSdk().then((sdk) => sdk.cancelTwoFactor()).ignore();
@@ -168,16 +218,45 @@ class SdkAuthRepository implements AuthRepository {
   @override
   Future<void> signOut({required bool discardQueue}) => guardSdk(() async {
     final sdk = await _openSdk();
+    await _removePushToken(sdk);
     await sdk.signOut(discardQueue: discardQueue);
     _publish(const SignedOut());
     sdk.revokePendingSessions().ignore();
   });
+
+  /// Best effort: ending the session stops the notifications too.
+  Future<void> _removePushToken(Sdk sdk) async {
+    try {
+      await sdk.removePushToken().timeout(_pushRemovalLimit);
+    } on Exception {
+      // Without a signal, or too slow.
+    }
+  }
 
   @override
   Future<void> signOutEverywhere({required bool discardQueue}) => guardSdk(() async {
     await (await _openSdk()).signOutEverywhere(discardQueue: discardQueue);
     _publish(const SignedOut());
   });
+
+  @override
+  Future<void> eraseLocalData() => guardSdk(() async {
+    await (await _openSdk()).eraseLocalData();
+    _publish(const SignedOut());
+  });
+
+  @override
+  void lock() {
+    if (_session case final SignedIn session) {
+      _behindLock = session;
+      _publish(SessionLocked(session.accountId));
+    }
+  }
+
+  @override
+  void unlock() {
+    if ((_session, _behindLock) case (SessionLocked(), final session?)) _publish(session);
+  }
 
   Future<SignedIn?> _open(Future<sdk.Session?> Function(Sdk sdk) call) => guardSdk(() async {
     final session = await call(await _openSdk());
@@ -195,8 +274,14 @@ class SdkAuthRepository implements AuthRepository {
         _publish(const SignedOut());
         _notices.add(SessionNotice.ended);
       case AppEvent_ActionRequired(:final field0):
-        if (_session case SignedIn(:final accountId)) {
-          _publish(SignedIn(accountId, requiredAction: _convertAction(field0)));
+        final action = _convertAction(field0);
+        switch (_session) {
+          case SignedIn(:final accountId):
+            _publish(SignedIn(accountId, requiredAction: action));
+          case SessionLocked(:final accountId):
+            _behindLock = SignedIn(accountId, requiredAction: action);
+          case SignedOut():
+            break;
         }
       case AppEvent_LocalDataLost():
         _notices.add(SessionNotice.localDataLost);

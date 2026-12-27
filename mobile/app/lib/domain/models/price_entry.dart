@@ -115,8 +115,10 @@ class PriceEntryRequest {
     required this.commodityId,
     this.priceType = PriceType.retail,
     this.replaces,
+    this.price,
   });
 
+  /// Null uses the open task that asks for this commodity, if there is one.
   final String? taskId;
   final String marketId;
   final String commodityId;
@@ -124,4 +126,7 @@ class PriceEntryRequest {
 
   /// Local id of the entry to change.
   final String? replaces;
+
+  /// Already filled in, e.g. that of a refused entry.
+  final int? price;
 }

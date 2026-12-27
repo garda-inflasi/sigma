@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../domain/models/initials.dart';
 import '../themes/app_colors.dart';
 import '../themes/app_dimens.dart';
 import '../themes/app_text_styles.dart';
@@ -30,7 +31,7 @@ class PhotoTile extends StatelessWidget {
   /// Used without [size].
   final double height;
 
-  /// Gives the initial and its colour when there is no photo.
+  /// Without a photo: gives a thumbnail its initials, and any size its colour.
   final String? name;
 
   /// Under the icon of a large tile.
@@ -47,6 +48,10 @@ class PhotoTile extends StatelessWidget {
     };
     final image = this.image;
     final name = this.name;
+    // The same name always gets the same colour.
+    final pair = name == null || name.isEmpty
+        ? null
+        : colors.initials[name.codeUnits.fold(0, (sum, unit) => sum + unit) % colors.initials.length];
     final Widget content;
     Color background = colors.fillStrong;
     if (state == PhotoTileState.ready && image != null) {
@@ -62,18 +67,18 @@ class PhotoTile extends StatelessWidget {
           errorBuilder: (_, _, _) => Icon(LucideIcons.image, color: colors.textMuted),
         ),
       );
-    } else if (state == PhotoTileState.none && size != null && name != null && name.isNotEmpty) {
-      final (soft, ink) =
-          colors.initials[name.codeUnits.fold(0, (sum, unit) => sum + unit) % colors.initials.length];
-      background = soft;
+    } else if (state == PhotoTileState.none && size != null && pair != null) {
+      background = pair.$1;
       content = Text(
-        name[0].toUpperCase(),
+        initialsOf(name!),
         textScaler: TextScaler.noScaling,
-        style: context.textStyles.cardTitle.colored(ink),
+        style: context.textStyles.cardTitle.colored(pair.$2),
       );
     } else {
-      final ink = state == PhotoTileState.failed ? context.tones.danger.ink : colors.textMedium;
-      if (state == PhotoTileState.failed) background = context.tones.danger.soft;
+      final (soft, ink) = state == PhotoTileState.failed
+          ? (context.tones.danger.soft, context.tones.danger.ink)
+          : pair ?? (background, colors.textMedium);
+      background = soft;
       final isWorking = state == PhotoTileState.compressing;
       content = Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -94,7 +99,7 @@ class PhotoTile extends StatelessWidget {
           if (size == null && message != null)
             Text(
               message!,
-              style: context.textStyles.body.sized(13).colored(ink),
+              style: context.textStyles.body.semiBold.sized(13).colored(ink),
               textAlign: TextAlign.center,
             ),
         ],

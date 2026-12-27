@@ -52,13 +52,27 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Future<void> _signIn() async {
     final viewModel = ref.read(signInViewModelProvider.notifier);
     if (ref.read(signInViewModelProvider).isBusy) return;
-    final toasts = ToastHost.of(context);
     FocusScope.of(context).unfocus();
     final step = await viewModel.signIn(_email.text, _password.text);
+    if (!mounted) return;
     // The password never outlives a try: not after a refusal, not behind the code screen.
-    if (mounted && _password.text.isNotEmpty) _password.clear();
+    if (_password.text.isNotEmpty) _password.clear();
+    await _goOn(step);
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (ref.read(signInViewModelProvider).isBusy) return;
+    ToastHost.of(context).show('Membuka pilihan akun Google…');
+    FocusScope.of(context).unfocus();
+    final step = await ref.read(signInViewModelProvider.notifier).signInWithGoogle();
+    if (mounted) await _goOn(step);
+  }
+
+  Future<void> _goOn(SignInStep step) async {
+    final viewModel = ref.read(signInViewModelProvider.notifier);
+    final toasts = ToastHost.of(context);
     switch (step) {
-      case SignInStep.refused:
+      case SignInStep.refused || SignInStep.cancelled:
         break;
       case SignInStep.needsCode:
         if (mounted) await context.push(Routes.verifyTwoFactor);
@@ -145,10 +159,39 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 isEnabled: !status.isWaiting,
                 onPressed: _signIn,
               ),
+              if (ref.watch(googleAvailabilityProvider).value ?? false) ...[
+                const _Or(),
+                GlButton(
+                  label: 'Masuk dengan Google',
+                  variant: GlButtonVariant.secondary,
+                  leading: const GoogleIcon(),
+                  isEnabled: !status.isBusy && !status.isWaiting,
+                  onPressed: _signInWithGoogle,
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Or extends StatelessWidget {
+  const _Or();
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Expanded(
+      child: ColoredBox(color: context.colors.border, child: const SizedBox(height: 1)),
+    );
+    return Row(
+      spacing: AppDimens.space3,
+      children: [
+        line,
+        Text('atau', style: context.textStyles.caption),
+        line,
+      ],
     );
   }
 }

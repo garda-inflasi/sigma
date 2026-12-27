@@ -2,7 +2,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../sdk/generated/dart_token_vault.dart';
 
-/// Keychain on iOS, Keystore on Android. Holds the refresh token and the database keys, written only by the SDK.
+/// Keychain on iOS, Keystore on Android. Holds the refresh token and the database keys, written only by the
+/// SDK, and the setting of the app lock.
 class TokenVaultService {
   const TokenVaultService([
     this._storage = const FlutterSecureStorage(
@@ -16,6 +17,15 @@ class TokenVaultService {
   final FlutterSecureStorage _storage;
 
   Future<VaultAnswer> read(String key) => _answer(() => _storage.read(key: key));
+
+  /// For the app itself, which has to tell "nothing stored" from "cannot be read".
+  Future<({String? value, bool isReadable})> readSetting(String key) async {
+    try {
+      return (value: await _storage.read(key: key), isReadable: true);
+    } catch (_) {
+      return (value: null, isReadable: false);
+    }
+  }
 
   /// Writing null deletes [key].
   Future<VaultAnswer> write(String key, String? value) => _answer(() async {

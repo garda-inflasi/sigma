@@ -2,13 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/auth/auth_repository.dart';
 import '../../../domain/models/password_rules.dart';
-import '../../core/view_models/form_status.dart';
+import 'form_status.dart';
 
-final requiredPasswordViewModelProvider = NotifierProvider.autoDispose<RequiredPasswordViewModel, FormStatus>(
-  RequiredPasswordViewModel.new,
+final changePasswordViewModelProvider = NotifierProvider.autoDispose<ChangePasswordViewModel, FormStatus>(
+  ChangePasswordViewModel.new,
 );
 
-class RequiredPasswordViewModel extends Notifier<FormStatus> with FormSubmission {
+class ChangePasswordViewModel extends Notifier<FormStatus> with FormSubmission {
   Future<bool> save(String currentPassword, PasswordRules password) async {
     if (currentPassword.isEmpty) {
       reject('Isi kata sandi lama dulu', code: 'PASSWORD_LAMA_SALAH');

@@ -2,6 +2,10 @@
 library;
 
 const _days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const _monthNames = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', //
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 /// 68000 is "68.000".
@@ -64,3 +68,34 @@ bool isSameDay(DateTime first, DateTime second) {
 /// The time alone today, with the day otherwise.
 String formatMoment(DateTime time, DateTime now) =>
     isSameDay(time, now) ? formatTime(time) : '${formatDay(time)} ${formatTime(time)}';
+
+/// Heading of a day: "Hari ini", "Kemarin", or "Sen, 21 Des".
+String formatDayHeading(DateTime time, DateTime now) {
+  if (isSameDay(time, now)) return 'Hari ini';
+  final (day, today) = (toWib(time), toWib(now));
+  final isYesterday =
+      DateTime.utc(day.year, day.month, day.day + 1) == DateTime.utc(today.year, today.month, today.day);
+  return isYesterday ? 'Kemarin' : formatDay(time);
+}
+
+/// `2026-12` is "Desember 2026".
+String formatMonth(String month) {
+  final parts = month.split('-');
+  final number = parts.length == 2 ? int.tryParse(parts[1]) ?? 0 : 0;
+  return number < 1 || number > 12 ? month : '${_monthNames[number - 1]} ${parts[0]}';
+}
+
+/// "2 jam lalu"
+String formatAgo(DateTime time, DateTime now) {
+  final passed = now.difference(time);
+  if (passed.inMinutes < 1) return 'baru saja';
+  if (passed.inHours < 1) return '${passed.inMinutes} menit lalu';
+  if (passed.inDays < 1) return '${passed.inHours} jam lalu';
+  return passed.inDays < 30 ? '${passed.inDays} hari lalu' : formatDay(time);
+}
+
+/// Digits after +62, as people read them: "812 6677 4410".
+String formatLocalPhone(String digits) => [
+  for (var start = 0; start < digits.length; start = start == 0 ? 3 : start + 4)
+    digits.substring(start, (start == 0 ? 3 : start + 4).clamp(0, digits.length)),
+].join(' ');

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/device/clipboard_service.dart';
 import '../../services/device/device_privacy_service.dart';
 
 abstract interface class DevicePrivacyRepository {
@@ -12,13 +13,14 @@ abstract interface class DevicePrivacyRepository {
 }
 
 final devicePrivacyRepositoryProvider = Provider<DevicePrivacyRepository>(
-  (ref) => PlatformDevicePrivacyRepository(const DevicePrivacyService()),
+  (ref) => PlatformDevicePrivacyRepository(const DevicePrivacyService(), const ClipboardService()),
 );
 
 class PlatformDevicePrivacyRepository implements DevicePrivacyRepository {
-  PlatformDevicePrivacyRepository(this._service);
+  PlatformDevicePrivacyRepository(this._service, this._clipboard);
 
   final DevicePrivacyService _service;
+  final ClipboardService _clipboard;
 
   /// Two private screens overlap while one slides over the other.
   int _screens = 0;
@@ -34,5 +36,5 @@ class PlatformDevicePrivacyRepository implements DevicePrivacyRepository {
   }
 
   @override
-  Future<void> copySensitive(String text) => _service.copySensitive(text);
+  Future<void> copySensitive(String text) => _clipboard.copySensitive(text);
 }

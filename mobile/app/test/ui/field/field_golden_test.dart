@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garda_lapangan/domain/models/app_failure.dart';
+import 'package:garda_lapangan/domain/models/app_lock.dart';
 import 'package:garda_lapangan/domain/models/network_state.dart';
 import 'package:garda_lapangan/domain/models/sync_overview.dart';
 import 'package:garda_lapangan/routing/routes.dart';
@@ -92,8 +93,63 @@ void main() {
     fakes.sync.hold(SampleData.queue());
     fakes.go(tester, Routes.profile);
     await tester.pumpAndSettle();
-    await tester.tapAndSettle(button('Keluar'));
+    await tester.reachAndTap(find.text('Keluar'));
     await compare('sign_out_unsent');
+  });
+
+  testAtNine('history and details', (tester) async {
+    fakes.sync.hold([SampleData.conflict(), ...SampleData.queue()]);
+    await open(tester, Routes.history);
+    await compare('history');
+    await tester.reachAndTap(find.text('Telur Ayam Ras'));
+    await compare('entry_photo_failed');
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
+    await tester.reachAndTap(find.text('Bawang Putih'));
+    await compare('entry_rejected');
+  });
+
+  testAtNine('profile', (tester) async {
+    fakes.sync
+      ..network = NetworkState.wifi
+      ..hold(SampleData.queue());
+    await open(tester, Routes.profile);
+    await compare('profile');
+    await tester.ensureVisible(find.text('Keluar'));
+    await tester.pumpAndSettle();
+    await compare('profile_end');
+    fakes.go(tester, Routes.editProfile);
+    await tester.pumpAndSettle();
+    await compare('edit_profile');
+  });
+
+  testAtNine('security', (tester) async {
+    fakes.appLock.lock = DeviceLock.biometric;
+    fakes.sync
+      ..network = NetworkState.wifi
+      ..hold([]);
+    for (final (location, name) in [
+      (Routes.changePassword, 'change_password'),
+      (Routes.twoFactor, 'two_factor_settings'),
+      (Routes.twoFactorSetup, 'two_factor_setup'),
+      (Routes.devices, 'devices'),
+      (Routes.signInHistory, 'sign_in_history'),
+      (Routes.appLock, 'app_lock'),
+    ]) {
+      await open(tester, location);
+      await compare(name);
+      await tester.close();
+    }
+    await open(tester, Routes.twoFactor);
+    await tester.tapAndSettle(button('Nonaktifkan verifikasi 2 langkah'));
+    await compare('two_factor_disable');
+    await tester.close();
+    fakes.appLock
+      ..stored = const AppLockSettings(isOn: true)
+      ..answer = UnlockResult.cancelled;
+    await open(tester, Routes.tasks);
+    await compare('locked');
+    await tester.close();
   });
 
   testAtNine('first download', (tester) async {

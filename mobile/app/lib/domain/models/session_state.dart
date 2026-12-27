@@ -4,6 +4,9 @@ enum RequiredAction { changePassword, enableTwoFactor }
 /// Whether someone is signed in on this phone.
 sealed class SessionState {
   const SessionState();
+
+  /// Whose data this phone shows, locked or not.
+  String? get accountId => null;
 }
 
 class SignedOut extends SessionState {
@@ -14,12 +17,14 @@ class SignedOut extends SessionState {
 class SessionLocked extends SessionState {
   const SessionLocked(this.accountId);
 
+  @override
   final String accountId;
 }
 
 class SignedIn extends SessionState {
   const SignedIn(this.accountId, {this.accountName, this.requiredAction});
 
+  @override
   final String accountId;
 
   /// Only known right after signing in.

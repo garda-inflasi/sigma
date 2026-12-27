@@ -18,6 +18,9 @@ class FakeAuthRepository implements AuthRepository {
   SignedIn? accepted = const SignedIn('a', accountName: 'Aulia Rahman');
   SignedIn afterCode = const SignedIn('a', accountName: 'Aulia Rahman');
   String? email;
+  SignedIn? _behindLock;
+  bool isGoogleOffered = false;
+  bool isGoogleCancelled = false;
   final calls = <String>[];
   final sessions = StreamController<SessionState>.broadcast();
   final notices = StreamController<SessionNotice>.broadcast();
@@ -54,6 +57,16 @@ class FakeAuthRepository implements AuthRepository {
   Future<SignedIn?> verifyTwoFactor(String code, {required bool isBackupCode}) async {
     _call(isBackupCode ? 'backup $code' : 'code $code');
     return _open(afterCode);
+  }
+
+  @override
+  Future<bool> isGoogleAvailable() async => isGoogleOffered;
+
+  @override
+  Future<SignedIn?> signInWithGoogle() async {
+    if (isGoogleCancelled) throw const SignInCancelled();
+    _call('google');
+    return _open(accepted);
   }
 
   @override
@@ -94,6 +107,27 @@ class FakeAuthRepository implements AuthRepository {
   void finishTwoFactorSetup() => _open(const SignedIn('a'));
   @override
   Future<void> openAuthenticator(String otpauthUrl) async => calls.add('open');
+
+  @override
+  void lock() {
+    calls.add('lock');
+    if (session case final SignedIn open) {
+      _behindLock = open;
+      sessions.add(session = SessionLocked(open.accountId));
+    }
+  }
+
+  @override
+  void unlock() {
+    calls.add('unlock');
+    _open(_behindLock);
+  }
+
+  @override
+  Future<void> eraseLocalData() async {
+    _call('erase');
+    sessions.add(session = const SignedOut());
+  }
 
   @override
   Future<void> signOut({required bool discardQueue}) async {

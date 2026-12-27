@@ -72,7 +72,7 @@ cd "$GARDA_ROOT"
 #  Validate the service name
 # ------------------------------------------------------------------------------
 INFRA_SERVICES=(postgres redis mongodb)
-APP_SERVICES=(api worker ml ml-worker crawler web caddy backup)
+APP_SERVICES=(api api-mobile worker ml ml-worker crawler web caddy backup)
 
 if [[ "$SERVICE" != "all" ]]; then
   valid=0
@@ -81,7 +81,7 @@ if [[ "$SERVICE" != "all" ]]; then
   done
   if [[ "$valid" -ne 1 ]]; then
     die "Service tidak dikenal: '$SERVICE'" \
-        "Pilih salah satu: api, worker, ml, ml-worker, crawler, web, caddy, backup, postgres, redis, mongodb, all"
+        "Pilih salah satu: api, api-mobile, worker, ml, ml-worker, crawler, web, caddy, backup, postgres, redis, mongodb, all"
   fi
 fi
 

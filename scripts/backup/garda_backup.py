@@ -102,7 +102,7 @@ class Konfig:
             "BACKUP_KONFIG", ".env .env.tags compose docker db/migrations ../caddy-gardainflasi"
         ).split()
         self.penulis = get(
-            "BACKUP_PENULIS", "garda-web garda-api garda-worker garda-crawler garda-ml-worker garda-ml"
+            "BACKUP_PENULIS", "garda-web garda-api garda-api-mobile garda-worker garda-crawler garda-ml-worker garda-ml"
         ).split()
         if self.retensi_hari < 1 or self.min_simpan < 1 or self.lokal_simpan < 0:
             raise Gagal("Retensi minimal 1 hari dan BACKUP_S3_MIN_SIMPAN minimal 1.")

@@ -56,6 +56,7 @@ print_kv "VM"         "${VM_USER}@${VM_HOST}"
 print_kv "Caddy dir"  "$GATEWAY_CADDY_DIR"
 print_kv "Public"     "$PUBLIC_HOST"
 print_kv "Apex"       "${APEX_HOST:-<none>}"
+print_kv "Mobile"     "${MOBILE_HOST:-<none>}"
 
 # Build Caddyfile content dynamically in memory.
 APEX_BLOCK=""
@@ -68,6 +69,50 @@ http://${APEX_HOST} {
 ${APEX_HOST} {
     header Strict-Transport-Security \"max-age=63072000; includeSubDomains; preload\"
     redir https://${PUBLIC_HOST}{uri} permanent
+}
+"
+fi
+
+# API aplikasi mobile di host sendiri (MOBILE_HOST di .env.deploy); kosong berarti tidak dipublikasikan.
+MOBILE_BLOCK=""
+if [[ -n "${MOBILE_HOST:-}" ]]; then
+  MOBILE_BLOCK="
+http://${MOBILE_HOST} {
+    redir https://${MOBILE_HOST}{uri} permanent
+}
+
+${MOBILE_HOST} {
+    encode gzip zstd
+
+    request_body {
+        max_size 10MB
+    }
+
+    log {
+        output stdout
+        format json
+    }
+
+    header {
+        Strict-Transport-Security \"max-age=63072000; includeSubDomains; preload\"
+        X-Content-Type-Options \"nosniff\"
+        X-Robots-Tag \"noindex, nofollow, noarchive\"
+        -Server
+        -Via
+        defer
+    }
+
+    # X-Forwarded-For ditimpa: API membaca nilai pertama. flush_interval -1 wajib untuk SSE.
+    handle /v1/* {
+        reverse_proxy garda-api-mobile:8080 {
+            flush_interval -1
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+
+    handle {
+        respond 404
+    }
 }
 "
 fi
@@ -185,6 +230,7 @@ ${PUBLIC_HOST} {
     }
 }
 ${APEX_BLOCK}
+${MOBILE_BLOCK}
 EOF
 )
 

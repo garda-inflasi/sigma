@@ -18,6 +18,11 @@ services:
       - garda_inflasi_net
       - caddy_edge
 
+  api-mobile:
+    networks:
+      - garda_inflasi_net
+      - caddy_edge
+
   web:
     environment:
       PORT: "3000"

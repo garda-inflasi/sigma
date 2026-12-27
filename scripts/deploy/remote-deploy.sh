@@ -117,9 +117,9 @@ if [[ -n "$ONLY_RAW" ]]; then
   IFS=',' read -r -a DEPLOY_SERVICES <<< "$ONLY_RAW"
 else
   if [[ "$GATEWAY_MODE" == "builtin" ]]; then
-    DEPLOY_SERVICES=(api worker ml web caddy)
+    DEPLOY_SERVICES=(worker api api-mobile ml web caddy)
   else
-    DEPLOY_SERVICES=(api worker ml web)
+    DEPLOY_SERVICES=(worker api api-mobile ml web)
   fi
   if [[ "$WITH_PIPELINE" -eq 1 ]]; then
     DEPLOY_SERVICES+=(crawler ml-worker)
@@ -127,6 +127,7 @@ else
 fi
 
 NEED_API_IMG=0
+NEED_API_MOBILE_IMG=0
 NEED_WORKER_IMG=0
 NEED_WEB_IMG=0
 NEED_ML_IMG=0
@@ -137,6 +138,7 @@ RUN_MIGRATE=0
 for svc in "${DEPLOY_SERVICES[@]}"; do
   case "$svc" in
     api)          NEED_API_IMG=1; RUN_MIGRATE=1 ;;
+    api-mobile)   NEED_API_MOBILE_IMG=1; RUN_MIGRATE=1 ;;
     worker)       NEED_WORKER_IMG=1; RUN_MIGRATE=1 ;;
     web)          NEED_WEB_IMG=1 ;;
     ml|ml-worker) NEED_ML_IMG=1 ;;
@@ -231,6 +233,7 @@ else
   cat > ./.env.tags <<EOF
 IMAGE_TAG=latest
 API_IMAGE_TAG=latest
+API_MOBILE_IMAGE_TAG=latest
 WORKER_IMAGE_TAG=latest
 WEB_IMAGE_TAG=latest
 ML_IMAGE_TAG=latest
@@ -242,6 +245,7 @@ fi
 
 export IMAGE_TAG="${RELEASE_TAG}"
 export API_IMAGE_TAG="${API_IMAGE_TAG:-latest}"
+export API_MOBILE_IMAGE_TAG="${API_MOBILE_IMAGE_TAG:-latest}"
 export WORKER_IMAGE_TAG="${WORKER_IMAGE_TAG:-latest}"
 export WEB_IMAGE_TAG="${WEB_IMAGE_TAG:-latest}"
 export ML_IMAGE_TAG="${ML_IMAGE_TAG:-latest}"
@@ -319,6 +323,7 @@ else
   [[ -d "$BUILD_SRC_DIR" ]] || die "Direktori staging source tidak ditemukan: ${BUILD_SRC_DIR}"
 
   [[ "$NEED_API_IMG" -eq 1 ]]     && build_vm_image "api"
+  [[ "$NEED_API_MOBILE_IMG" -eq 1 ]] && build_vm_image "api-mobile"
   [[ "$NEED_WORKER_IMG" -eq 1 ]]  && build_vm_image "worker"
   [[ "$NEED_ML_IMG" -eq 1 ]]      && build_vm_image "ml"
   [[ "$NEED_CRAWLER_IMG" -eq 1 ]] && build_vm_image "crawler"
@@ -350,6 +355,7 @@ check_image() {
 }
 
 [[ "$NEED_API_IMG" -eq 1 ]]     && { check_image api;     export API_IMAGE_TAG="$RELEASE_TAG"; }
+[[ "$NEED_API_MOBILE_IMG" -eq 1 ]] && { check_image api-mobile; export API_MOBILE_IMAGE_TAG="$RELEASE_TAG"; }
 [[ "$NEED_WORKER_IMG" -eq 1 ]]  && { check_image worker;  export WORKER_IMAGE_TAG="$RELEASE_TAG"; }
 [[ "$NEED_WEB_IMG" -eq 1 ]]     && { check_image web;     export WEB_IMAGE_TAG="$RELEASE_TAG"; }
 [[ "$NEED_ML_IMG" -eq 1 ]]      && { check_image ml;      export ML_IMAGE_TAG="$RELEASE_TAG"; }
@@ -359,13 +365,14 @@ check_image() {
 cat > ./.env.tags <<EOF
 IMAGE_TAG=${RELEASE_TAG}
 API_IMAGE_TAG=${API_IMAGE_TAG}
+API_MOBILE_IMAGE_TAG=${API_MOBILE_IMAGE_TAG}
 WORKER_IMAGE_TAG=${WORKER_IMAGE_TAG}
 WEB_IMAGE_TAG=${WEB_IMAGE_TAG}
 ML_IMAGE_TAG=${ML_IMAGE_TAG}
 CRAWLER_IMAGE_TAG=${CRAWLER_IMAGE_TAG}
 CADDY_IMAGE_TAG=${CADDY_IMAGE_TAG}
 EOF
-log_info "Tag aktif: API=${API_IMAGE_TAG}, WORKER=${WORKER_IMAGE_TAG}, WEB=${WEB_IMAGE_TAG}, ML=${ML_IMAGE_TAG}, CRAWLER=${CRAWLER_IMAGE_TAG}"
+log_info "Tag aktif: API=${API_IMAGE_TAG}, API_MOBILE=${API_MOBILE_IMAGE_TAG}, WORKER=${WORKER_IMAGE_TAG}, WEB=${WEB_IMAGE_TAG}, ML=${ML_IMAGE_TAG}, CRAWLER=${CRAWLER_IMAGE_TAG}"
 compose_app config --quiet || die "Validasi konfigurasi compose dengan .env.tags baru gagal."
 
 # ------------------------------------------------------------------------------
@@ -420,11 +427,54 @@ else
   log_section "6/8 — Migrasi dilewati (service non-API: ${DEPLOY_SERVICES[*]})"
 fi
 
+check_container_cmd() {
+  local container="$1" desc="$2" cmd="$3"
+  local i
+  for i in $(seq 1 "$HTTP_HEALTH_RETRIES"); do
+    if docker exec "$container" sh -c "$cmd" >/dev/null 2>&1; then
+      log_success "${container}: ${desc} OK"
+      return 0
+    fi
+    sleep "$HTTP_HEALTH_DELAY"
+  done
+  log_error "${container}: ${desc} gagal setelah $((HTTP_HEALTH_RETRIES * HTTP_HEALTH_DELAY))s."
+  docker logs --tail=80 "$container" || true
+  return 1
+}
+
+check_service() {
+  local svc="$1"
+  case "$svc" in
+    api)       check_container_cmd "garda-api"       "/readyz"     "/usr/local/bin/api healthcheck" ;;
+    api-mobile) check_container_cmd "garda-api-mobile" "/readyz"  "/usr/local/bin/api-mobile healthcheck" ;;
+    worker)    check_container_cmd "garda-worker"    ":9092"       "/usr/local/bin/worker healthcheck" ;;
+    ml)        check_container_cmd "garda-ml"        ":9093"       "/usr/local/bin/ml healthcheck" ;;
+    ml-worker) check_container_cmd "garda-ml-worker" ":9093"       "/usr/local/bin/ml healthcheck" ;;
+    crawler)   check_container_cmd "garda-crawler"   ":9094"       "/usr/local/bin/crawler healthcheck" ;;
+    web)       check_container_cmd "garda-web"       ":3000/"      "node -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"" ;;
+    caddy)     check_container_cmd "garda-caddy"     "health"      "true" ;;
+  esac
+}
+
 # ------------------------------------------------------------------------------
 #  7. Bring up target services (--no-deps preserves infra & gateway)
 # ------------------------------------------------------------------------------
+# Worker first, on the migrated schema: the API writes events that an older worker would mark as unknown and drop.
 log_section "7/8 — Up layanan: ${DEPLOY_SERVICES[*]}"
-compose_app up -d --no-build --no-deps --force-recreate "${DEPLOY_SERVICES[@]}"
+OTHER_SERVICES=()
+WORKER_FIRST=0
+for svc in "${DEPLOY_SERVICES[@]}"; do
+  if [[ "$svc" == "worker" ]]; then WORKER_FIRST=1; else OTHER_SERVICES+=("$svc"); fi
+done
+if [[ "$WORKER_FIRST" -eq 1 ]]; then
+  compose_app up -d --no-build --no-deps --force-recreate worker
+  check_service worker || die "Worker baru tidak sehat; layanan lain tidak disentuh."
+elif [[ " ${DEPLOY_SERVICES[*]} " == *" api "* || " ${DEPLOY_SERVICES[*]} " == *" api-mobile "* ]]; then
+  log_warn "API dideploy tanpa worker (worker tetap ${WORKER_IMAGE_TAG}). Bila API baru punya jenis peristiwa baru, sertakan worker."
+fi
+if [[ "${#OTHER_SERVICES[@]}" -gt 0 ]]; then
+  compose_app up -d --no-build --no-deps --force-recreate "${OTHER_SERVICES[@]}"
+fi
 
 # Routing engine: only with the `routing` profile, and only when its tiles were copied to this server.
 # A failure here must not roll back the release: without it distances fall back to a marked estimate.
@@ -441,31 +491,8 @@ fi
 # ------------------------------------------------------------------------------
 log_section "8/8 — Healthcheck layanan ter-deploy"
 
-check_container_cmd() {
-  local container="$1" desc="$2" cmd="$3"
-  local i
-  for i in $(seq 1 "$HTTP_HEALTH_RETRIES"); do
-    if docker exec "$container" sh -c "$cmd" >/dev/null 2>&1; then
-      log_success "${container}: ${desc} OK"
-      return 0
-    fi
-    sleep "$HTTP_HEALTH_DELAY"
-  done
-  log_error "${container}: ${desc} gagal setelah $((HTTP_HEALTH_RETRIES * HTTP_HEALTH_DELAY))s."
-  docker logs --tail=80 "$container" || true
-  return 1
-}
-
 for svc in "${DEPLOY_SERVICES[@]}"; do
-  case "$svc" in
-    api)       check_container_cmd "garda-api"       "/readyz"     "/usr/local/bin/api healthcheck" ;;
-    worker)    check_container_cmd "garda-worker"    ":9092"       "/usr/local/bin/worker healthcheck" ;;
-    ml)        check_container_cmd "garda-ml"        ":9093"       "/usr/local/bin/ml healthcheck" ;;
-    ml-worker) check_container_cmd "garda-ml-worker" ":9093"       "/usr/local/bin/ml healthcheck" ;;
-    crawler)   check_container_cmd "garda-crawler"   ":9094"       "/usr/local/bin/crawler healthcheck" ;;
-    web)       check_container_cmd "garda-web"       ":3000/"      "node -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"" ;;
-    caddy)     check_container_cmd "garda-caddy"     "health"      "true" ;;
-  esac
+  check_service "$svc"
 done
 
 [[ -f .last-deploy ]] && cp .last-deploy .previous-deploy

@@ -373,6 +373,10 @@ make status
 curl -fsS https://app.garda.id/healthz
 ```
 
+Urutan di VM: migrasi, lalu `worker` sampai sehat, lalu layanan lain. Worker baru yang tidak sehat menghentikan deploy sebelum API
+disentuh. Deploy penuh juga memuat `api-mobile`; tanpa `MOBILE_HOST` di `.env.deploy` ia berjalan tetapi tidak dipublikasikan. Rollback
+memakai urutan terbalik: API dulu, worker terakhir.
+
 ---
 
 ## 8. Referensi Perintah
@@ -383,6 +387,8 @@ curl -fsS https://app.garda.id/healthz
 | `make deploy ARGS=--skip-build` | Pakai image lokal yang sudah ada |
 | `make deploy ARGS=--skip-transfer` | Tarball sudah ada di VM |
 | `make deploy ARGS=--only=api` | Hanya build & deploy service `api` |
+| `make docker/demo/up` | Hanya di laptop: stack demo di volume dan port sendiri. Menolak bila stack dev menyala |
+| `make deploy/uji` | Uji urutan deploy dengan docker tiruan, tanpa server |
 | `make deploy ARGS=--dry-run` | Print perintah, **tidak menyentuh VM** |
 | `make deploy ARGS=--allow-dirty` | Izinkan build dari working tree kotor |
 | `make deploy ARGS=--backup` | `pg_dump` sebelum deploy |
@@ -564,6 +570,24 @@ Catatan operasional:
 
 ---
 
+## 10c. Retensi foto bukti harga
+
+Foto tidak pernah dihapus selama `FOTO_RETENSI_HARI` kosong. Di produksi `worker` mengingatkannya dengan satu `WARN` saat mulai.
+Untuk menyalakannya:
+
+1. Tentukan masa simpan bersama pemilik data. Contoh aman: `730` (dua tahun). Nilai di bawah 30 ditolak.
+2. Pastikan kunci S3 di `.env` VM boleh menghapus objek; tanpa itu putaran melaporkan `gagal` dan tidak ada yang hilang. Pastikan juga
+   bucket punya versi objek atau salinan bila foto lama masih mungkin diminta; penghapusan tidak bisa dibatalkan.
+3. Isi `FOTO_RETENSI_HARI=730` di `.env` VM, lalu nyalakan ulang `worker`. Tanpa S3 atau dengan nilai salah, `worker` menolak start.
+4. Job `foto_retensi` berjalan sekali sehari, paling banyak 5.000 foto per putaran. Jalankan sekarang juga dengan
+   `docker exec garda-worker worker run foto_retensi`; hasilnya jumlah `dihapus` dan `gagal`.
+
+Yang dihapus hanya foto dan kecilannya yang lebih tua dari batas itu, milik harga yang sudah divalidasi, dipublikasi, atau ditolak.
+Harga, riwayat, dan foto yang lebih baru tetap. Tiap kelompok tercatat di audit sebagai `FOTO_RETENSI`; foto yang gagal dihapus
+dicoba lagi di putaran berikutnya.
+
+---
+
 ## 11. Ganti Domain / SSL
 
 ### 11.1 Domain
@@ -723,7 +747,13 @@ Lihat §3.6 untuk template lengkap. Variable kunci:
 | `SSO_GOOGLE_CLIENT_ID` / `SSO_GOOGLE_CLIENT_SECRET` / `SSO_GOOGLE_REDIRECT_URL` | Masuk dengan Google (opsional; kosong = nonaktif, tombol disembunyikan). Redirect URL = `https://<domain>/api/auth/sso/google/callback`. Lihat §3.7 |
 | `SSO_GOOGLE_ISSUER` / `SSO_GOOGLE_HOSTED_DOMAIN` | Penerbit OIDC (kosong = `https://accounts.google.com`) dan pembatas domain Workspace (opsional) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | Relay email produksi. `SMTP_HOST` kosong = email tidak dikirim. `SMTP_USERNAME` kosong = tanpa autentikasi (relay internal tepercaya); isi untuk memakai AUTH PLAIN. **Jangan** memakai `COMPOSE_PROFILES=mailpit` di VM: Mailpit hanya untuk dev/demo (`make docker/demo/up`, UI di `127.0.0.1:${MAILPIT_PORT:-8025}`) |
-| `API_RATE_LIMIT_PER_MENIT` | Batas permintaan API per menit per IP klien (bawaan 600) |
+| `API_RATE_LIMIT_IP_PER_MENIT` | Batas permintaan API web per menit per IP klien (bawaan 3000, kira-kira 50 orang di balik satu IP kantor). Tidak memengaruhi batas masuk. `API_RATE_LIMIT_PER_MENIT` yang lama tidak dibaca lagi |
+| `API_RATE_LIMIT_PENGGUNA_PER_MENIT` | Batas per akun per menit di API web (bawaan 600) |
+| `API_RATE_LIMIT_ADMIN_PER_MENIT` | Batas rute admin per menit per IP klien (bawaan 600) |
+| `MOBILE_RATE_LIMIT_IP_PER_MENIT` / `MOBILE_RATE_LIMIT_PENGGUNA_PER_MENIT` | Batas `api-mobile` per IP (bawaan 12000, satu IP operator dipakai banyak ponsel) dan per akun (300) |
+| `MOBILE_RATE_LIMIT_MASUK_PER_MENIT` | Percobaan masuk, 2FA, dan reset sandi di `api-mobile` per menit per IP (bawaan 60), terpisah dari web. Akun terkunci setelah 5 sandi salah |
+| `PUSH_JAM_TENANG` | Jam WIB tanpa push selain pengingat tenggat (kosong = `21:00-06:00`, `mati` = kapan pun) |
+| `FOTO_RETENSI_HARI` | Hari foto bukti harga disimpan, minimal 30; contoh aman `730`. Kosong atau `0` = tidak pernah dihapus (bawaan), dan `worker` produksi mencatat satu `WARN` saat mulai. Lihat §10c |
 | `AUTH_RATE_LIMIT_PER_MENIT` | Batas percobaan per menit per IP klien ke endpoint auth publik di Go: login, validasi OTP, lupa/atur ulang kata sandi (satu ember) dan mulai/selesai SSO (ember sendiri). Bawaan `10`. Caddy membuka `/api/v1/*` langsung ke Go sehingga jalur itu melewati batas laju login BFF (5/menit/IP); ini pagar penebakan kredensial lintas email di sana. Kelebihan dijawab 429 `RATE_LIMITED` + `Retry-After` (BFF meneruskannya tanpa diubah). IP klien = `X-Forwarded-For` hanya dari `TRUSTED_PROXIES`. Jangan dinaikkan di produksi (stack demo memakai `100000` hanya untuk e2e) |
 | `TRUSTED_PROXIES` | CIDR proxy tepercaya untuk `X-Forwarded-For` (bawaan jaringan privat tempat Caddy berada) |
 | `GO_API_BASE_URL` | `http://api:8080/v1` (internal) |

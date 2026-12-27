@@ -92,9 +92,9 @@ elif [[ -f "${GARDA_ROOT}/.last-build-services" ]]; then
   read -r -a TARGET_SERVICES < "${GARDA_ROOT}/.last-build-services"
 else
   if [[ "${GATEWAY_MODE:-external}" == "builtin" ]]; then
-    TARGET_SERVICES=(api worker ml web caddy)
+    TARGET_SERVICES=(worker api api-mobile ml web caddy)
   else
-    TARGET_SERVICES=(api worker ml web)
+    TARGET_SERVICES=(worker api api-mobile ml web)
   fi
 fi
 
@@ -111,12 +111,13 @@ add_image_target() {
 for svc in "${TARGET_SERVICES[@]}"; do
   case "$svc" in
     api|worker) add_image_target "api" ;;
+    api-mobile) add_image_target "api-mobile" ;;
     web)        add_image_target "web" ;;
     ml)         add_image_target "ml" ;;
     ml-worker)  add_image_target "ml-pipeline" ;;
     crawler)    add_image_target "crawler" ;;
     caddy)      add_image_target "caddy" ;;
-    *) die "Service tidak dikenal: '$svc'" "Pilih dari: api, worker, web, ml, ml-worker, crawler, caddy." ;;
+    *) die "Service tidak dikenal: '$svc'" "Pilih dari: api, api-mobile, worker, web, ml, ml-worker, crawler, caddy." ;;
   esac
 done
 

@@ -4,7 +4,7 @@ import type { IkonKomoditas } from "./reference";
 export type TipeHarga = "PRODUSEN" | "KONSUMEN";
 export type Kualitas = "PREMIUM" | "MEDIUM" | "ASALAN";
 export type StatusEntri =
-  "DRAF" | "DIAJUKAN" | "DIVALIDASI" | "DIPUBLIKASI" | "DITOLAK";
+  "DRAF" | "DIAJUKAN" | "DIVALIDASI" | "DIPUBLIKASI" | "DITOLAK" | "KONFLIK";
 
 export interface EntriHarga {
   /** ID BIGINT dari API, string angka tak bermakna ("1024"); dipakai untuk tautan dan aksi massal. */

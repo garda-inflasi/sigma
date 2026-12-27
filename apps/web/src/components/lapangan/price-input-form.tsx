@@ -13,7 +13,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -181,6 +181,8 @@ export function PriceInputForm() {
   const [catatan, setCatatan] = useState("");
   const [foto, setFoto] = useState<string>();
   const [etik, setEtik] = useState(false);
+  // Tetap sama antar-render: fungsi baru membuat modal memuat ulang kode etik dan menimpa centang petugas.
+  const saatEtikDisetujui = useCallback(() => setEtik(true), []);
   const [geo, setGeo] = useState<Geo | null>(null);
   const [geoErr, setGeoErr] = useState<string | null>(null);
   const [sukses, setSukses] = useState(false);
@@ -332,7 +334,7 @@ export function PriceInputForm() {
       <KodeEtikModal
         userId={user?.id}
         online={online}
-        onDisetujui={() => setEtik(true)}
+        onDisetujui={saatEtikDisetujui}
       />
       {tugasKom?.length ? (
         <p className="rounded-xl bg-data-50/80 px-4 py-2.5 text-sm text-data-800 dark:bg-data-500/10 dark:text-data-200">

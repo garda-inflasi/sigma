@@ -104,6 +104,7 @@ const ATURAN: Record<string, readonly Segmen[]> = {
         "DIVALIDASI",
         "DIPUBLIKASI",
         "DITOLAK",
+        "KONFLIK",
       ],
       bawaan: "semua",
       kueri: ["status"],

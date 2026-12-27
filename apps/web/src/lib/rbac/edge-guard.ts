@@ -46,6 +46,8 @@ export const PUBLIC_ROUTES = [
   "/api/auth/reset-password",
   "/api/auth/aktivasi",
   "/healthz",
+  // Dibaca Android dan iOS untuk mengaitkan domain dengan aplikasi (lib/keamanan/asosiasi-app.ts).
+  "/.well-known",
   "/akses-ditolak",
   "/offline",
   "/_next/static",

@@ -188,12 +188,15 @@ export interface FlagValidasiResponse {
   bentrok: boolean;
   median?: number;
   jarak_meter?: number;
+  /** Lokasi palsu menurut ponsel; hanya dikirim bila benar. */
+  lokasi_simulasi?: boolean;
 }
 
 export interface HargaDetailResponse extends EntriHargaResponse {
   lat?: number | null;
   lng?: number | null;
   foto_url?: string | null;
+  catatan?: string | null;
   flag_validasi: FlagValidasiResponse;
 }
 
@@ -202,6 +205,8 @@ export interface DetailHarga {
   lat?: number;
   lng?: number;
   fotoUrl?: string;
+  /** Penjelasan petugas, mis. mengapa harganya berbeda. */
+  catatan?: string;
   median?: number;
   jarakMeter?: number;
   /** Bendera yang menyala, berurut dari yang paling berat, dengan label siap tampil. */
@@ -211,8 +216,9 @@ export interface DetailHarga {
 const LABEL_BENDERA: [keyof Omit<FlagValidasiResponse, "median" | "jarak_meter">, string][] = [
   ["di_luar_rentang", "Di luar rentang harga wajar"],
   ["outlier", "Menyimpang jauh dari histori harga"],
-  ["bentrok", "Berbeda dari harga petugas lain (dipertahankan petugas)"],
+  ["bentrok", "Berbeda dari harga petugas lain"],
   ["duplikat", "Duplikat: pasar, komoditas, dan pedagang sama dalam 3 jam"],
+  ["lokasi_simulasi", "Lokasi simulasi (GPS palsu)"],
   ["luar_geofence", "Di luar geofence pasar"],
   ["tanpa_lokasi", "Tanpa koordinat GPS"],
 ];
@@ -227,6 +233,7 @@ export function toDetailHarga(r: HargaDetailResponse): DetailHarga {
     lat: r.lat ?? undefined,
     lng: r.lng ?? undefined,
     fotoUrl: r.foto_url ?? undefined,
+    catatan: r.catatan || undefined,
     median: r.flag_validasi.median || undefined,
     jarakMeter: r.flag_validasi.jarak_meter || undefined,
     bendera: toBendera(r.flag_validasi),

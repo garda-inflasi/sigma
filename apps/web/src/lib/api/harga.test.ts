@@ -210,8 +210,14 @@ describe("toDetailHarga", () => {
     assert.equal(detail.fotoUrl, undefined);
   });
 
+  it("membawa catatan petugas untuk entri bentrok", () => {
+    const detail = toDetailHarga({ ...dasar, catatan: "Penjual grosir", flag_validasi: { ...bersih, bentrok: true } });
+    assert.equal(detail.catatan, "Penjual grosir");
+    assert.deepEqual(detail.bendera, [{ kode: "bentrok", label: "Berbeda dari harga petugas lain" }]);
+  });
+
   it("entri bersih tidak punya bendera", () => {
-    assert.deepEqual(toDetailHarga({ ...dasar, lat: null, lng: null, flag_validasi: bersih }), { lat: undefined, lng: undefined, fotoUrl: undefined, median: undefined, jarakMeter: undefined, bendera: [] });
+    assert.deepEqual(toDetailHarga({ ...dasar, lat: null, lng: null, flag_validasi: bersih }), { lat: undefined, lng: undefined, fotoUrl: undefined, catatan: undefined, median: undefined, jarakMeter: undefined, bendera: [] });
   });
 });
 

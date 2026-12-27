@@ -38,7 +38,16 @@
 | 500, 503, 504 | `KESALAHAN_SERVER`, `LAYANAN_TIDAK_TERSEDIA`, `WAKTU_HABIS`                                  | Tanpa rincian internal                |
 
 `GET /v1/app/version?platform=android|ios` (publik) → `min_version`, `latest_version`, `force_update`, `store_url`, `pesan`.
-`force_update` benar bila `X-App-Version` di bawah `min_version`.
+`force_update` benar bila `X-App-Version` di bawah `min_version`. `store_url` bernilai `null` selama aplikasi belum ada di toko.
+
+**Kesepakatan dengan tim Flutter**
+
+- OS minimum: Android 9.0 (minSdk 28) dan iOS 15.0.
+- **Wajib perbarui** (426 atau `force_update: true`): hanya untuk perubahan yang merusak. Tampilkan `pesan`, blokir layar lain, dan jangan
+  hapus antrean luring.
+- **Disarankan perbarui:** `latest_version` lebih baru daripada yang terpasang dan `force_update` salah. Tawarkan dengan tombol "Nanti";
+  petugas tetap bisa bekerja. Bandingkan per angka, bukan sebagai teks (`1.10.0` lebih baru daripada `1.9.0`).
+- `store_url: null`: sembunyikan tombol "Perbarui" dan tampilkan `pesan`. Tautannya bisa diisi lewat env tanpa merilis ulang server.
 
 ## Task
 

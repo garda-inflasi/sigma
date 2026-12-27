@@ -83,10 +83,14 @@ fn tabel() -> RouteTable {
 }
 
 fn app(per_ip: u64) -> Router {
+    app_versi(per_ip, versi())
+}
+
+fn app_versi(per_ip: u64, versi: Arc<KebijakanVersi>) -> Router {
     let router = Router::new()
         .route(
             http_mobile::VERSI_PATH,
-            get(versi_app).layer(axum::Extension(versi())),
+            get(versi_app).layer(axum::Extension(versi.clone())),
         )
         .route("/v1/ok", get(|| async { "ok" }))
         .route("/v1/rahasia", get(|| async { "ok" }))
@@ -121,7 +125,7 @@ fn app(per_ip: u64) -> Router {
             rate_limiter: Some(rate_limiter),
             user_limiter: Some(user_limiter),
             bearer_auth: Some(masuk()),
-            periksa_awal: Some(http_mobile::periksa_awal(tabel(), versi(), None)),
+            periksa_awal: Some(http_mobile::periksa_awal(tabel(), versi, None)),
             tulis_galat: Some(http_mobile::tulis_galat()),
             ..StackConfig::default()
         },
@@ -294,6 +298,47 @@ async fn an_old_version_is_told_to_update_before_anything_else() {
     );
     assert_eq!(kirim(&app, tanpa(http_mobile::VERSI_PATH)).await.0, 400);
     assert_eq!(kirim(&app, tanpa("/v1/app/version?platform=web")).await.0, 400);
+}
+
+#[tokio::test]
+async fn an_app_that_is_not_in_a_store_yet_gets_null_instead_of_a_link() {
+    let android = VersiPlatform::baru(
+        Some("1.0.0"),
+        Some("1.1.0"),
+        Some(" "),
+        Some("Minta APK ke koordinator."),
+    );
+    let app = app_versi(
+        1000,
+        Arc::new(KebijakanVersi {
+            android: android.unwrap(),
+            ios: VersiPlatform::default(),
+        }),
+    );
+    // A minor version behind the newest one is not blocked.
+    for (terpasang, wajib) in [("1.0.0", false), ("0.9.0", true)] {
+        let versi = Kirim {
+            versi: Some(terpasang),
+            ..ambil(http_mobile::VERSI_PATH, "")
+        };
+        let (status, _, isi) = kirim(&app, versi).await;
+        assert_eq!(status, 200, "{isi}");
+        assert_eq!(
+            isi["data"],
+            json!({ "min_version": "1.0.0", "latest_version": "1.1.0", "force_update": wajib,
+                    "store_url": null, "pesan": "Minta APK ke koordinator." })
+        );
+    }
+    let lama = Kirim {
+        versi: Some("0.9.0"),
+        ..ambil("/v1/ok", "akun-a")
+    };
+    let (status, _, isi) = kirim(&app, lama).await;
+    assert_eq!(
+        (status, &isi["error"]["details"]["store_url"]),
+        (426, &Value::Null)
+    );
+    assert_eq!(isi["error"]["message"], "Minta APK ke koordinator.");
 }
 
 #[tokio::test]

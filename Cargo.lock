@@ -215,6 +215,7 @@ dependencies = [
  "sso-oidc",
  "tokio",
  "tower",
+ "tracing",
  "tracing-subscriber",
  "uuid",
 ]

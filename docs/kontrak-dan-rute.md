@@ -101,6 +101,11 @@ penanda fakta. Narasi yang memuat angka sendiri ditolak, lalu brief memakai temp
 `ANTHROPIC_API_KEY`, brief selalu memakai templat. Brief yang sudah diajukan atau disetujui tidak bisa ditimpa, dan
 penyusun tidak bisa menyetujui brief-nya sendiri.
 
+### Versi aplikasi mobile
+
+`GET /v1/app/version` di `api-mobile` menjawab `store_url: null` selama aplikasi belum ada di toko. Aplikasi mendukung Android 9.0 (API 28)
+dan iOS 15.0 ke atas. `min_version` memblokir (426) dan hanya naik untuk perubahan yang merusak; `latest_version` hanya menawarkan.
+
 ## Kalender Aceh
 
 Semua jawaban memakai amplop `{ code, data }`; galat `{ code, message, detail }`. Tanggal `YYYY-MM-DD`, waktu RFC 3339.

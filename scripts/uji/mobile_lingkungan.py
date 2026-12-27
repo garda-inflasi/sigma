@@ -305,6 +305,7 @@ def layanan(nama, citra=None, **env):
         "S3_ACCESS_KEY_ID": "uji", "S3_SECRET_ACCESS_KEY": "uji-saja", "AUTH_RATE_LIMIT_PER_MENIT": "100000",
         "MOBILE_ANDROID_MIN_VERSION": "1.2.0", "MOBILE_ANDROID_LATEST_VERSION": "1.4.0",
         "MOBILE_ANDROID_STORE_URL": "https://play.google.com/store/apps/details?id=uji",
+        "MOBILE_IOS_MIN_VERSION": "1.0.0", "S3_PREFIX_LAPANGAN": "/lapangan//",
         "SSO_GOOGLE_ENABLED": "true", "SSO_GOOGLE_CLIENT_ID": "klien-uji", "SSO_GOOGLE_CLIENT_SECRET": "uji-saja",
     } | env
     jalankan("docker", "rm", "-fv", f"uji-mobile-{nama}", boleh_gagal=True)

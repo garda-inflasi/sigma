@@ -84,6 +84,9 @@ Bila belum dijawab saat filenya dikerjakan, kolom "Bawaan" yang dipakai. P3 suda
 | P5  | Median 7 hari per pasar sering kurang sampel                                                                                                                 | Pakai median kabupaten dan tandai cakupannya                                                                     | 04   |
 | P6  | Push `HARGA_KONFLIK` dikirim ke siapa?                                                                                                                       | Pemilik entri yang berstatus `KONFLIK`                                                                           | 14   |
 
+OS minimum aplikasi: **Android 9.0 (API 28)** dan **iOS 15.0**. `min_version` hanya dinaikkan untuk perubahan yang merusak; versi minor
+cukup ditawarkan. Rinciannya di [01](01-kontrak-http-dan-versi-app.md).
+
 ## 5. Yang tidak dikerjakan di sini
 
 Spesifikasi mencakup petugas lapangan. Fitur lain di PRD §5 (EWS, dashboard, prediksi, intervensi, brief, cold storage, peta,

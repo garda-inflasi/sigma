@@ -1547,6 +1547,7 @@
                 "type": "boolean"
               },
               "latest_version": {
+                "description": "Bila lebih baru daripada yang terpasang dan `force_update` salah: tawarkan pembaruan, jangan memblokir.",
                 "example": "1.6.2",
                 "type": [
                   "string",
@@ -1562,6 +1563,7 @@
                 ]
               },
               "pesan": {
+                "description": "Pesan pengelola, mis. di mana versi baru bisa diambil.",
                 "example": "Ada perbaikan penting. Perbarui aplikasi.",
                 "type": [
                   "string",
@@ -1569,6 +1571,7 @@
                 ]
               },
               "store_url": {
+                "description": "Halaman unduh atau toko; `null` selama aplikasi dibagikan langsung. Tombol \"Perbarui\" disembunyikan bila `null`.",
                 "example": "https://play.google.com/store/apps/details?id=contoh",
                 "type": [
                   "string",

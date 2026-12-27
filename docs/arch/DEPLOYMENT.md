@@ -582,6 +582,35 @@ Untuk menyalakannya:
 4. Job `foto_retensi` berjalan sekali sehari, paling banyak 5.000 foto per putaran. Jalankan sekarang juga dengan
    `docker exec garda-worker worker run foto_retensi`; hasilnya jumlah `dihapus` dan `gagal`.
 
+### Folder `lapangan/` di bucket
+
+Foto asli dan kecilannya disimpan di `<bucket>/lapangan/foto/<uuid>.<jpg|png|webp>` dan `<uuid>.thumb.<ekstensi>`. Foldernya diatur
+`S3_PREFIX_LAPANGAN` (bawaan `lapangan`); garis miring berlebih dibuang, dan nilai di luar `lapangan` atau folder di dalamnya
+menggagalkan start. Unggah, unduh, dan hapus membentuk kuncinya di satu tempat, jadi retensi tidak bisa menyentuh objek di luar folder
+itu. `api`, `api-mobile`, dan `worker` harus memakai nilai yang sama; compose sudah memberikannya ke semuanya. Jangan diganti setelah
+ada foto, karena yang lama tidak dipindahkan.
+
+Izin paling sempit untuk kunci yang hanya melayani foto:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::<bucket>/lapangan/*"
+    }
+  ]
+}
+```
+
+- **Jangan pasang policy ini pada kunci S3 yang sekarang.** Semua layanan memakai kunci yang sama, dan crawler, ML, arsip, serta backup
+  menulis di luar `lapangan/`. Policy ini baru berguna setelah layanan foto diberi kunci sendiri, dan itu butuh perubahan kode.
+- Di Cloudflare R2, token API permanen hanya bisa dibatasi per bucket, bukan per folder. Di sana pembatasan folder datang dari aplikasi.
+
+### Yang dihapus
+
 Yang dihapus hanya foto dan kecilannya yang lebih tua dari batas itu, milik harga yang sudah divalidasi, dipublikasi, atau ditolak.
 Harga, riwayat, dan foto yang lebih baru tetap. Tiap kelompok tercatat di audit sebagai `FOTO_RETENSI`; foto yang gagal dihapus
 dicoba lagi di putaran berikutnya.
@@ -753,6 +782,8 @@ Lihat §3.6 untuk template lengkap. Variable kunci:
 | `MOBILE_RATE_LIMIT_IP_PER_MENIT` / `MOBILE_RATE_LIMIT_PENGGUNA_PER_MENIT` | Batas `api-mobile` per IP (bawaan 12000, satu IP operator dipakai banyak ponsel) dan per akun (300) |
 | `MOBILE_RATE_LIMIT_MASUK_PER_MENIT` | Percobaan masuk, 2FA, dan reset sandi di `api-mobile` per menit per IP (bawaan 60), terpisah dari web. Akun terkunci setelah 5 sandi salah |
 | `PUSH_JAM_TENANG` | Jam WIB tanpa push selain pengingat tenggat (kosong = `21:00-06:00`, `mati` = kapan pun) |
+| `S3_PREFIX_LAPANGAN` | Folder foto lapangan di bucket (bawaan `lapangan`). Lihat §10c |
+| `MOBILE_ANDROID_*` / `MOBILE_IOS_*`: `MIN_VERSION`, `LATEST_VERSION`, `STORE_URL`, `PESAN` | Versi aplikasi per platform. `STORE_URL` boleh kosong selama aplikasi belum ada di toko; isi `PESAN` dengan tempat unduhnya |
 | `FOTO_RETENSI_HARI` | Hari foto bukti harga disimpan, minimal 30; contoh aman `730`. Kosong atau `0` = tidak pernah dihapus (bawaan), dan `worker` produksi mencatat satu `WARN` saat mulai. Lihat §10c |
 | `AUTH_RATE_LIMIT_PER_MENIT` | Batas percobaan per menit per IP klien ke endpoint auth publik di Go: login, validasi OTP, lupa/atur ulang kata sandi (satu ember) dan mulai/selesai SSO (ember sendiri). Bawaan `10`. Caddy membuka `/api/v1/*` langsung ke Go sehingga jalur itu melewati batas laju login BFF (5/menit/IP); ini pagar penebakan kredensial lintas email di sana. Kelebihan dijawab 429 `RATE_LIMITED` + `Retry-After` (BFF meneruskannya tanpa diubah). IP klien = `X-Forwarded-For` hanya dari `TRUSTED_PROXIES`. Jangan dinaikkan di produksi (stack demo memakai `100000` hanya untuk e2e) |
 | `TRUSTED_PROXIES` | CIDR proxy tepercaya untuk `X-Forwarded-For` (bawaan jaringan privat tempat Caddy berada) |

@@ -13,6 +13,8 @@ name: garda-app
 x-s3-env: &s3-env
   DEPLOY_ENV: "${DEPLOY_ENV:-}"
   S3_REGION: "${S3_REGION:-auto}"
+  # Folder foto lapangan di bucket: api, api-mobile, dan worker harus memakai nilai yang sama.
+  S3_PREFIX_LAPANGAN: "${S3_PREFIX_LAPANGAN:-lapangan}"
   S3_ENDPOINT: "${S3_ENDPOINT:-}"
   S3_ENDPOINT_DEV: "${S3_ENDPOINT_DEV:-}"
   S3_ENDPOINT_STAGING: "${S3_ENDPOINT_STAGING:-}"

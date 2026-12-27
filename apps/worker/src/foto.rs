@@ -43,8 +43,8 @@ fn peringatan(hari: Option<i64>, app_env: &str) -> Option<&'static str> {
 pub fn periksa_awal() -> Result<(), KernelError> {
     let hari = retensi_env().map_err(KernelError::Internal)?;
     if let Some(hari) = hari {
-        penyimpanan()?;
-        tracing::info!(hari, "foto bukti yang lebih lama dari ini dihapus sekali sehari");
+        let folder = penyimpanan()?.folder_foto().to_string();
+        tracing::info!(hari, folder, "foto bukti yang lebih lama dari ini dihapus sekali sehari");
     }
     if let Some(pesan) = peringatan(hari, &std::env::var("APP_ENV").unwrap_or_default()) {
         tracing::warn!("{pesan}");

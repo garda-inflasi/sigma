@@ -101,17 +101,17 @@ impl VersiPlatform {
         let store_url = isi(store_url)
             .map(|u| validate_safe_url("tautan store", &u, true).map_err(|e| e.to_string()))
             .transpose()?;
-        if minimum.is_some() && store_url.is_none() {
-            return Err(
-                "versi minimum butuh tautan store, supaya pengguna yang diblokir bisa memperbarui".into(),
-            );
-        }
         Ok(Self {
             minimum,
             terbaru,
             store_url,
             pesan: isi(pesan),
         })
+    }
+
+    /// Someone below the minimum is blocked and gets no link; the message has to say where the new version is.
+    pub fn memblokir_tanpa_tautan(&self) -> bool {
+        self.minimum.is_some() && self.store_url.is_none()
     }
 
     fn wajib_perbarui(&self, terpasang: Option<VersiApp>) -> bool {
@@ -164,11 +164,14 @@ pub struct VersiDto {
     /// `null`: tidak ada versi yang diblokir.
     #[schema(example = "1.4.0")]
     pub min_version: Option<String>,
+    /// Bila lebih baru daripada yang terpasang dan `force_update` salah: tawarkan pembaruan, jangan memblokir.
     #[schema(example = "1.6.2")]
     pub latest_version: Option<String>,
     /// Benar bila `X-App-Version` di bawah `min_version`.
     pub force_update: bool,
+    /// Halaman unduh atau toko; `null` selama aplikasi dibagikan langsung. Tombol "Perbarui" disembunyikan bila `null`.
     pub store_url: Option<String>,
+    /// Pesan pengelola, mis. di mana versi baru bisa diambil.
     pub pesan: Option<String>,
 }
 
@@ -230,7 +233,6 @@ mod tests {
         for (min, baru, url) in [
             (Some("satu"), None, url),
             (Some("2.0.0"), Some("1.9.0"), url),
-            (Some("1.0.0"), None, None),
             (Some("1.0.0"), None, Some("http://contoh.id")),
         ] {
             assert!(
@@ -238,5 +240,17 @@ mod tests {
                 "{min:?} {baru:?} {url:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_minimum_without_a_store_link_is_allowed_and_known() {
+        for url in [None, Some(""), Some("  ")] {
+            let v = VersiPlatform::baru(Some("1.0.0"), None, url, None).unwrap();
+            assert_eq!(v.store_url, None);
+            assert!(v.memblokir_tanpa_tautan() && v.wajib_perbarui(VersiApp::parse("0.9.9")));
+        }
+        let unduh =
+            VersiPlatform::baru(Some("1.0.0"), None, Some("https://unduh.contoh.id/app"), None).unwrap();
+        assert!(!unduh.memblokir_tanpa_tautan() && !VersiPlatform::default().memblokir_tanpa_tautan());
     }
 }

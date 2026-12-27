@@ -67,7 +67,7 @@ membutuhkan token, bukan tautan penyimpanan. Galat: 413 `FOTO_TERLALU_BESAR`, 41
 
 ## Catatan
 
-Lama penyimpanan foto belum ditentukan. Sampai ada keputusan, foto tidak dihapus otomatis.
+Foto disimpan di folder `lapangan/` (`S3_PREFIX_LAPANGAN`). Kode menolak folder di luar itu, untuk simpan, ambil, maupun hapus.
 
 `api` (web) tetap menerima isi berkas mentah dan menjawab 415 untuk multipart; formulir web di `/lapangan` mengirim multipart, jadi
 unggahannya belum bisa dipakai. Halaman itu sedang ditutup. Perbaiki bila dibuka lagi.

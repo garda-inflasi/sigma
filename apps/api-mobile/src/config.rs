@@ -18,10 +18,19 @@ fn platform(awalan: &str) -> Result<VersiPlatform, String> {
 
 /// Minimum and latest version per platform; without values nothing is blocked.
 pub fn versi() -> Result<KebijakanVersi, String> {
-    Ok(KebijakanVersi {
+    let kebijakan = KebijakanVersi {
         android: platform("MOBILE_ANDROID")?,
         ios: platform("MOBILE_IOS")?,
-    })
+    };
+    for (nama, v) in [("android", &kebijakan.android), ("ios", &kebijakan.ios)] {
+        if v.memblokir_tanpa_tautan() {
+            tracing::info!(
+                platform = nama,
+                "versi minimum tanpa STORE_URL: aplikasi lama diblokir tanpa tautan unduh"
+            );
+        }
+    }
+    Ok(kebijakan)
 }
 
 /// Mobile operators put many phones behind one address (CGNAT): room for about 200 officers who send their prices at the

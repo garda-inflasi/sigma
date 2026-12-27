@@ -214,9 +214,11 @@ def konflik():
 
 def jam_salah():
     p = petugas("jam")
-    j = harap(kirim(p["token"], harga("KTG", 15000, menit=-24 * 60)), 422, "WAKTU_MASA_DEPAN")
+    # Komoditas sendiri: data demo punya harga petugas lain di jam-jam tertentu kemarin, dan itu menjadi konflik.
+    sql("INSERT INTO komoditas (kode, nama, satuan, kategori, harga_acuan, shelf_life_hari) VALUES ('UJI-JAM', 'Uji', 'kg', 'UJI', 15000, 7)")
+    j = harap(kirim(p["token"], harga("UJI-JAM", 15000, menit=-24 * 60)), 422, "WAKTU_MASA_DEPAN")
     assert j.isi["error"]["message"], "pesan kosong"
-    j = harap(kirim(p["token"], harga("KTG", 15000, menit=24 * 60)), 201)
+    j = harap(kirim(p["token"], harga("UJI-JAM", 15000, menit=24 * 60)), 201)
     beda = float(sql(f"SELECT EXTRACT(EPOCH FROM dibuat_pada - dicatat_pada) / 3600 FROM entri_harga WHERE id = {j.data['id']}"))
     assert 23.9 < beda < 24.1, f"beda waktu {beda} jam"
     return f"maju 1 hari ditolak, mundur 1 hari diterima dengan beda {beda:.1f} jam"
@@ -227,6 +229,8 @@ def akun_dan_perangkat():
     p = petugas("akun")
     t = p["token"]
     harap(minta("GET", "/v1/app/version"), 200)
+    ios = harap(minta("GET", "/v1/app/version?platform=ios"), 200).data
+    sama((ios["min_version"], ios["store_url"], ios["force_update"]), ("1.0.0", None, False), "versi tanpa tautan toko")
     harap(minta("GET", "/v1/auth/sso/status"), 200)
     harap(minta("POST", "/v1/auth/sso/google/mobile/mulai"), 200)
     harap(minta("PATCH", "/v1/auth/me", t, {"nama": "Nama Baru"}), 200)
@@ -379,6 +383,8 @@ def retensi_foto():
         return {n: minta("GET", f"/v1/lapangan/harga/{e}/foto", p["token"]).status for n, e in entri.items()}
 
     objek = len(L.S3Tiruan.objek)
+    luar = [k for k in L.S3Tiruan.objek if not re.fullmatch(r"/uji/lapangan/foto/[0-9a-f-]{36}(\.thumb)?\.(jpg|png|webp)", k)]
+    sama(luar, [], "objek di luar lapangan/")
     mati = jalan("")
     assert '"mati"' in mati, mati
     sama((ada(), len(L.S3Tiruan.objek)), ({"lama": 200, "baru": 200, "menunggu": 200}, objek), "retensi mati")

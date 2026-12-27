@@ -174,6 +174,7 @@ pub async fn layani(
         sso_enabled = sso.is_enabled(),
         geoip_loaded = geoip.is_loaded(),
         s3_bucket = s3.as_ref().map_or("-", |s| s.bucket()),
+        folder_foto = s3.as_ref().map(|s| s.folder_foto().to_string()),
         ml_http_enabled = ml_client.is_some(),
         valhalla_enabled = valhalla.is_live_enabled(),
         claude_enabled = claude.is_live_enabled(),

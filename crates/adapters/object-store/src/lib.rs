@@ -27,6 +27,7 @@ pub struct ObjectStoreConfig {
 pub struct S3ArchiveReader {
     store: Arc<dyn ObjectStore>,
     bucket: String,
+    folder_foto: foto::FolderFoto,
 }
 
 impl std::fmt::Debug for S3ArchiveReader {
@@ -57,6 +58,7 @@ impl S3ArchiveReader {
         Ok(Self {
             store,
             bucket: cfg.bucket.clone(),
+            folder_foto: foto::FolderFoto::default(),
         })
     }
 
@@ -66,6 +68,7 @@ impl S3ArchiveReader {
         if !env.is_configured() {
             return Ok(None);
         }
+        let folder = foto::FolderFoto::baca(std::env::var("S3_PREFIX_LAPANGAN").ok().as_deref())?;
         Self::from_config(&ObjectStoreConfig {
             endpoint: env.endpoint,
             region: env.region,
@@ -73,7 +76,7 @@ impl S3ArchiveReader {
             access_key_id: env.access_key_id,
             secret_access_key: env.secret_access_key,
         })
-        .map(Some)
+        .map(|s3| Some(s3.dengan_folder_foto(folder)))
     }
 
     /// Reader over any object store, e.g. `object_store::memory::InMemory` in tests and local tools.
@@ -81,7 +84,18 @@ impl S3ArchiveReader {
         Self {
             store,
             bucket: bucket.into(),
+            folder_foto: foto::FolderFoto::default(),
         }
+    }
+
+    /// Same bucket, with the photo evidence in `folder`.
+    #[must_use]
+    pub fn dengan_folder_foto(self, folder: foto::FolderFoto) -> Self {
+        Self { folder_foto: folder, ..self }
+    }
+
+    pub fn folder_foto(&self) -> &foto::FolderFoto {
+        &self.folder_foto
     }
 
     /// Reader over an empty in-memory store, for tests of code that only holds an `S3ArchiveReader`.

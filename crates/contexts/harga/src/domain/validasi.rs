@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::bentrok::RincianKonflik;
+
 /// Producer price is estimated as this share of the consumer reference price.
 pub const RASIO_PRODUSEN: f64 = 0.72;
 pub const HARI_HISTORI: i64 = 30;
@@ -20,7 +22,7 @@ const PENALTI_GEOFENCE: f64 = 0.1;
 const PENALTI_DUPLIKAT: f64 = 0.2;
 const PENALTI_TANPA_LOKASI: f64 = 0.05;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FlagValidasi {
     pub di_luar_rentang: bool,
@@ -33,6 +35,14 @@ pub struct FlagValidasi {
     pub median: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jarak_meter: Option<i64>,
+    /// The phone reported a mocked location. Shown to the validator; it does not change the score.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lokasi_simulasi: bool,
+    /// The officer has a photo that is still to be uploaded.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub foto_menyusul: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub konflik: Option<RincianKonflik>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -59,7 +69,11 @@ pub struct HasilValidasi {
 
 pub fn acuan_tipe(harga_acuan: i32, tipe: &str) -> f64 {
     let acuan = f64::from(harga_acuan);
-    if tipe == "PRODUSEN" { (acuan * RASIO_PRODUSEN).round() } else { acuan }
+    if tipe == "PRODUSEN" {
+        (acuan * RASIO_PRODUSEN).round()
+    } else {
+        acuan
+    }
 }
 
 fn median(nilai: &[f64]) -> f64 {
@@ -90,13 +104,24 @@ fn banding(harga: f64, k: &KonteksValidasi) -> (f64, f64) {
     let tengah = median(&nilai);
     let simpangan: Vec<f64> = nilai.iter().map(|v| (v - tengah).abs()).collect();
     let sebaran = (MAD_KE_SIGMA * median(&simpangan)).max(LANTAI_SEBARAN_PERSEN * tengah);
-    (tengah, if sebaran > 0.0 { (harga - tengah) / sebaran } else { 0.0 })
+    (
+        tengah,
+        if sebaran > 0.0 {
+            (harga - tengah) / sebaran
+        } else {
+            0.0
+        },
+    )
 }
 
 pub fn validasi(harga: i32, lokasi: Option<(f64, f64)>, k: &KonteksValidasi) -> HasilValidasi {
     let nilai = f64::from(harga);
     let (tengah, z) = banding(nilai, k);
-    let deviasi_pct = if tengah > 0.0 { ((nilai - tengah) / tengah * 1000.0).round() / 10.0 } else { 0.0 };
+    let deviasi_pct = if tengah > 0.0 {
+        ((nilai - tengah) / tengah * 1000.0).round() / 10.0
+    } else {
+        0.0
+    };
     let jarak = lokasi.map(|(lat, lng)| jarak_meter(lat, lng, k.pasar_lat, k.pasar_lng));
     let flag = FlagValidasi {
         di_luar_rentang: k.batas.is_some_and(|(min, maks)| harga < min || harga > maks),
@@ -107,6 +132,7 @@ pub fn validasi(harga: i32, lokasi: Option<(f64, f64)>, k: &KonteksValidasi) -> 
         bentrok: false,
         median: (tengah > 0.0).then(|| tengah.round() as i64),
         jarak_meter: jarak.map(|m| m.round() as i64),
+        ..FlagValidasi::default()
     };
     let bobot = |aktif: bool, nilai: f64| if aktif { nilai } else { 0.0 };
     let skor = (deviasi_pct.abs() / SKALA_DEVIASI_PCT).max(z.abs() / (2.0 * AMBANG_OUTLIER))
@@ -143,7 +169,14 @@ mod tests {
         let h = validasi(14_100, Some((5.55, 95.32)), &konteks());
         assert_eq!(h.deviasi_pct, 0.7);
         assert!(h.dalam_geofence && h.skor_anomali < 0.1);
-        assert_eq!(h.flag, FlagValidasi { median: Some(14_000), jarak_meter: Some(0), ..FlagValidasi::default() });
+        assert_eq!(
+            h.flag,
+            FlagValidasi {
+                median: Some(14_000),
+                jarak_meter: Some(0),
+                ..FlagValidasi::default()
+            }
+        );
     }
 
     #[test]
@@ -155,7 +188,10 @@ mod tests {
 
     #[test]
     fn short_history_falls_back_to_the_reference_price() {
-        let k = KonteksValidasi { histori: vec![50_000], ..konteks() };
+        let k = KonteksValidasi {
+            histori: vec![50_000],
+            ..konteks()
+        };
         let h = validasi(15_400, None, &k);
         assert_eq!((h.deviasi_pct, h.flag.median), (10.0, Some(14_000)));
         assert!(h.flag.tanpa_lokasi && !h.flag.outlier && h.dalam_geofence);

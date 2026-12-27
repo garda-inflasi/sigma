@@ -9,6 +9,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
+use harga::application::HargaError;
+use harga::application::ports::inbound::{HasilKirim, Kebijakan, KirimHargaCommand};
+use harga::domain::kiriman::KirimanMentah;
 use harga::transisi::AksiHarga;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use http_core::{LimitedJson, ProblemCode, RoutePolicy, RouteTable, map_kernel_error as map_err};
@@ -17,7 +20,7 @@ use kernel::{
     validate_code, validate_komoditas_kode, validate_price_idr,
 };
 use postgres_primary::{
-    CakupanPeran, CreateHargaInput, HargaFilter, HasilKirimHarga, MAKS_LIMIT_HARGA, PgOps0510,
+    CakupanPeran, HargaFilter, MAKS_LIMIT_HARGA, PgOps0510,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,7 +31,7 @@ use crate::umum::{BulkReq, Halaman, catatan_bersih, galat, naikkan_epoch_dashboa
 
 /// Largest `ids` list of one bulk action: the validation table can select every row it loaded.
 const MAKS_BULK_HARGA: usize = 1000;
-const STATUS_ENTRI: &[&str] = &["DRAF", "DIAJUKAN", "DIVALIDASI", "DIPUBLIKASI", "DITOLAK"];
+const STATUS_ENTRI: &[&str] = &["DRAF", "DIAJUKAN", "DIVALIDASI", "DIPUBLIKASI", "DITOLAK", "KONFLIK"];
 const TIDAK_DITEMUKAN: &str = "entri harga tidak ditemukan";
 
 pub const HARGA_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
@@ -291,25 +294,48 @@ fn kode_bersih(nama: &str, nilai: Option<&str>, maks: usize) -> Result<Option<St
     }
 }
 
-fn masukan(headers: &HeaderMap, body: CreateHargaReq) -> Result<CreateHargaInput, KernelError> {
+fn masukan(headers: &HeaderMap, body: CreateHargaReq, p: Principal, uid: Uuid) -> Result<KirimHargaCommand, KernelError> {
     validate_price_idr(i64::from(body.harga), 1, MAX_REASONABLE_PRICE_IDR)?;
     if let (Some(lat), Some(lng)) = (body.lat, body.lng) {
         validate_aceh_coords(lat, lng)?;
     }
     let kunci = headers.get("idempotency-key").and_then(|v| v.to_str().ok()).filter(|s| !s.trim().is_empty());
-    Ok(CreateHargaInput {
+    let kiriman = KirimanMentah {
         komoditas_kode: validate_komoditas_kode(&body.komoditas_kode)?,
         pasar_id: validate_code("pasar_id", &body.pasar_id, 1, 64)?,
         tipe: teks(body.tipe).unwrap_or_else(|| "KONSUMEN".into()).to_ascii_uppercase(),
-        harga: body.harga,
+        harga: body.harga.into(),
         kualitas: teks(body.kualitas),
         kode_pedagang: kode_bersih("kode_pedagang", body.kode_pedagang.as_deref(), 32)?,
         catatan: catatan_bersih("catatan", body.catatan.as_deref(), 500)?,
-        idempotency_key: kode_bersih("idempotency_key", kunci.or(body.idempotency_key.as_deref()), 128)?,
         dicatat_pada: body.dicatat_pada,
         lat: body.lat,
         lng: body.lng,
-        pertahankan: body.pertahankan,
+        ..KirimanMentah::default()
+    };
+    Ok(KirimHargaCommand {
+        petugas_id: uid,
+        pelaku: p,
+        kunci: kode_bersih("idempotency_key", kunci.or(body.idempotency_key.as_deref()), 128)?,
+        tugas_id: None,
+        kiriman,
+        perangkat_id: None,
+        versi_app: None,
+        kebijakan: Kebijakan::Web { pertahankan: body.pertahankan },
+    })
+}
+
+/// The web shows every rule that is broken as `400`.
+fn galat_kirim(e: HargaError) -> Response {
+    map_err(match e {
+        HargaError::Repo(e) => KernelError::Internal(e.to_string()),
+        HargaError::Kiriman(_)
+        | HargaError::AcuanTidakAktif
+        | HargaError::KodeEtikBelum
+        | HargaError::TugasTidakCocok
+        | HargaError::KunciDipakaiUlang => KernelError::Validation(e.to_string()),
+        HargaError::EntriTidakDitemukan => KernelError::NotFound(e.to_string()),
+        HargaError::Ditolak(_) => KernelError::Conflict(e.to_string()),
     })
 }
 
@@ -324,25 +350,31 @@ pub async fn kirim_lapangan(
         Ok(v) => v,
         Err(r) => return *r,
     };
-    let Some(ops) = deps.and_then(|Extension(d)| d.ops_05_10) else {
+    let Some(uc) = deps.and_then(|Extension(d)| d.harga) else {
         return tidak_siap("harga");
     };
-    let input = match masukan(&headers, body) {
+    let cmd = match masukan(&headers, body, p, uid) {
         Ok(v) => v,
         Err(e) => return map_err(e),
     };
-    match ops.create_harga_tx(uid, &p.role, &input, Some(&p)).await {
-        Ok(HasilKirimHarga::Tersimpan { id, status }) => {
-            let data = json!({ "id": id.to_string(), "status": status });
+    match uc.kirim.jalankan(cmd).await {
+        Ok(HasilKirim::Tersimpan(e) | HasilKirim::Konflik(e, ..)) => {
+            let data = json!({ "id": e.id, "status": e.status.nama() });
             (StatusCode::CREATED, Json(json!({ "code": "CREATED", "data": data }))).into_response()
         }
-        Ok(HasilKirimHarga::Diulang { id, status }) => {
-            let mut resp = ok(json!({ "id": id.to_string(), "status": status }));
+        Ok(HasilKirim::Diulang(e)) => {
+            let mut resp = ok(json!({ "id": e.id, "status": e.status.nama() }));
             resp.headers_mut().insert("idempotent-replayed", HeaderValue::from_static("true"));
             resp
         }
         // The offline queue of the web shows both prices and lets the officer choose.
-        Ok(HasilKirimHarga::Bentrok(versi_server)) => {
+        Ok(HasilKirim::Bentrok(lain)) => {
+            let versi_server = json!({
+                "id": lain.id,
+                "harga": lain.harga,
+                "dicatat_pada": lain.dicatat_pada.to_rfc3339(),
+                "petugas": lain.petugas_nama,
+            });
             let isi = json!({
                 "code": "409",
                 "message": "petugas lain sudah mencatat harga berbeda untuk pasar dan komoditas ini",
@@ -350,7 +382,7 @@ pub async fn kirim_lapangan(
             });
             (StatusCode::CONFLICT, Json(isi)).into_response()
         }
-        Err(e) => map_err(e),
+        Err(e) => galat_kirim(e),
     }
 }
 

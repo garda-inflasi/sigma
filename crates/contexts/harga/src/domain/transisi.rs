@@ -61,7 +61,7 @@ impl AksiHarga {
 
     fn dari(self) -> &'static [&'static str] {
         match self {
-            Self::Ajukan => &["DRAF"],
+            Self::Ajukan => &["DRAF", "KONFLIK"],
             Self::Validasi | Self::Tolak => &["DIAJUKAN"],
             Self::Publikasi => &["DIVALIDASI"],
             Self::Kembalikan => &["DIAJUKAN", "DIVALIDASI"],
@@ -91,10 +91,16 @@ mod tests {
 
     #[test]
     fn status_order_is_enforced() {
-        assert_eq!(AksiHarga::Publikasi.periksa("DIAJUKAN", false, false), Some(SEBAB_STATUS));
+        assert_eq!(
+            AksiHarga::Publikasi.periksa("DIAJUKAN", false, false),
+            Some(SEBAB_STATUS)
+        );
         assert_eq!(AksiHarga::Publikasi.periksa("DIVALIDASI", false, false), None);
         assert_eq!(AksiHarga::Kembalikan.periksa("DIVALIDASI", false, true), None);
-        assert_eq!(AksiHarga::Validasi.periksa("DITOLAK", false, false), Some(SEBAB_STATUS));
+        assert_eq!(
+            AksiHarga::Validasi.periksa("DITOLAK", false, false),
+            Some(SEBAB_STATUS)
+        );
     }
 
     #[test]
@@ -102,9 +108,36 @@ mod tests {
         for aksi in [AksiHarga::Validasi, AksiHarga::Tolak] {
             assert_eq!(aksi.periksa("DIAJUKAN", true, false), Some(SEBAB_PEMISAHAN_TUGAS));
         }
-        assert_eq!(AksiHarga::Publikasi.periksa("DIVALIDASI", false, true), Some(SEBAB_PEMISAHAN_TUGAS));
-        assert_eq!(AksiHarga::Ajukan.periksa("DRAF", false, false), Some(SEBAB_BUKAN_PEMILIK));
+        assert_eq!(
+            AksiHarga::Publikasi.periksa("DIVALIDASI", false, true),
+            Some(SEBAB_PEMISAHAN_TUGAS)
+        );
+        assert_eq!(
+            AksiHarga::Ajukan.periksa("DRAF", false, false),
+            Some(SEBAB_BUKAN_PEMILIK)
+        );
         assert_eq!(AksiHarga::Ajukan.periksa("DRAF", true, false), None);
+    }
+
+    #[test]
+    fn a_conflict_is_settled_by_its_owner_only() {
+        assert_eq!(AksiHarga::Ajukan.periksa("KONFLIK", true, false), None);
+        assert_eq!(
+            AksiHarga::Ajukan.periksa("KONFLIK", false, false),
+            Some(SEBAB_BUKAN_PEMILIK)
+        );
+        for aksi in [
+            AksiHarga::Validasi,
+            AksiHarga::Tolak,
+            AksiHarga::Publikasi,
+            AksiHarga::Kembalikan,
+        ] {
+            assert_eq!(
+                aksi.periksa("KONFLIK", false, false),
+                Some(SEBAB_STATUS),
+                "{aksi:?}"
+            );
+        }
     }
 
     #[test]

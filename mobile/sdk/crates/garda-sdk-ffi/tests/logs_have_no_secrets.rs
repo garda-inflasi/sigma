@@ -286,6 +286,7 @@ async fn secrets_never_reach_the_log() {
         trigger: SyncTrigger::Manual,
         is_on_wifi: true,
         time_limit: None,
+        photo_of: None,
     };
     printed.push(format!("{:?}", sync.execute(&vault, round).await));
     printed.push(format!("{:?}", storage.entries().unwrap()));

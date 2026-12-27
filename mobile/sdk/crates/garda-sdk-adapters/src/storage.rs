@@ -2,13 +2,15 @@
 
 mod installation;
 mod migrations;
+mod photo_cache;
 mod queue;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use garda_sdk::application::ports::{CacheEntry, LocalStorage, StorageChange, StorageFactory};
+use chrono::{DateTime, Utc};
+use garda_sdk::application::ports::{CacheEntry, CachedPhoto, LocalStorage, StorageChange, StorageFactory};
 use garda_sdk::domain::error::{ErrorKind, SdkError};
 use garda_sdk::domain::queued_entry::{QueuedEntry, QueuedJob};
 use garda_sdk::domain::secret::Secret;
@@ -154,6 +156,30 @@ impl LocalStorage for SqliteStorage {
     fn photo_path(&self, name: &str) -> String {
         self.photo_folder.join(name).display().to_string()
     }
+
+    fn read_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<CachedPhoto>, SdkError> {
+        photo_cache::read(&self.db(), entry_id, size, now)
+    }
+
+    fn write_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        photo: &CachedPhoto,
+        now: DateTime<Utc>,
+        limit_bytes: u64,
+    ) -> Result<(), SdkError> {
+        photo_cache::write(&mut self.db(), entry_id, size, photo, now, limit_bytes)
+    }
+
+    fn forget_cached_photo(&self, entry_id: &str) -> Result<(), SdkError> {
+        photo_cache::forget(&self.db(), entry_id)
+    }
 }
 
 /// Private app folder that holds the file of every account.
@@ -187,6 +213,25 @@ impl StorageFactory for SqliteStorageFactory {
         Ok(())
     }
 
+    fn erase(&self, account_id: Uuid) -> Result<(), SdkError> {
+        let is_gone = |result: std::io::Result<()>| match result {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(&e)),
+            _ => Ok(()),
+        };
+        let path = self.path(account_id);
+        for middle in ["", ".unreadable"] {
+            for suffix in ["", "-wal", "-shm"] {
+                is_gone(std::fs::remove_file(format!(
+                    "{}{middle}{suffix}",
+                    path.display()
+                )))?;
+            }
+            let photos = self.0.join(format!("photos-{account_id}{middle}"));
+            is_gone(std::fs::remove_dir_all(photos))?;
+        }
+        Ok(())
+    }
+
     fn open(&self, account_id: Uuid, key: &Secret) -> Result<Arc<dyn LocalStorage>, SdkError> {
         std::fs::create_dir_all(&self.0).map_err(|e| file_error(&e))?;
         let photo_folder = self.0.join(format!("photos-{account_id}"));
@@ -202,7 +247,6 @@ impl StorageFactory for SqliteStorageFactory {
 pub(crate) mod tests {
     use super::*;
     use crate::system::SystemRandom;
-    use chrono::Utc;
     use garda_sdk::application::ports::RandomSource;
     use garda_sdk::domain::price::{PriceAmount, PriceType};
     use garda_sdk::domain::queued_entry::JobKind;
@@ -410,6 +454,68 @@ pub(crate) mod tests {
             .unwrap();
         assert!(storage.entries().unwrap().is_empty() && storage.jobs().unwrap().is_empty());
         assert_eq!(storage.read_value("a").unwrap(), None);
+    }
+
+    #[test]
+    fn erasing_removes_every_file_of_one_account_only() {
+        let dir = TempDir::new();
+        let factory = SqliteStorageFactory(dir.0.join("data"));
+        let key = SystemRandom.generate_key().unwrap();
+        let (gone, stays) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let source = dir.0.join("camera.jpg");
+        std::fs::write(&source, b"photo").unwrap();
+        for account_id in [gone, gone, stays] {
+            if account_id == gone {
+                factory.set_aside(gone).unwrap();
+            }
+            let storage = factory.open(account_id, &key).unwrap();
+            storage.import_photo(&source, "1.jpg").unwrap();
+        }
+        factory.erase(gone).unwrap();
+        factory.erase(gone).unwrap();
+        let names: Vec<String> = std::fs::read_dir(dir.0.join("data"))
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(!names.is_empty());
+        assert!(
+            names.iter().all(|name| name.contains(&stays.to_string())),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn photos_that_were_not_used_make_room() {
+        let dir = TempDir::new();
+        let key = SystemRandom.generate_key().unwrap();
+        let storage = SqliteStorageFactory(dir.0.clone())
+            .open(Uuid::from_u128(1), &key)
+            .unwrap();
+        let at = |seconds| DateTime::from_timestamp(seconds, 0).unwrap();
+        let photo = CachedPhoto {
+            bytes: vec![7; 40],
+            etag: Some("a".into()),
+        };
+        storage
+            .write_cached_photo("1", "thumb", &photo, at(1), 100)
+            .unwrap();
+        storage
+            .write_cached_photo("2", "thumb", &photo, at(2), 100)
+            .unwrap();
+        assert_eq!(
+            storage.read_cached_photo("1", "thumb", at(3)).unwrap(),
+            Some(photo.clone())
+        );
+        storage
+            .write_cached_photo("3", "asli", &photo, at(4), 100)
+            .unwrap();
+        let is_kept = |id, size| storage.read_cached_photo(id, size, at(5)).unwrap().is_some();
+        assert_eq!(
+            [is_kept("1", "thumb"), is_kept("2", "thumb"), is_kept("3", "asli")],
+            [true, false, true]
+        );
+        storage.forget_cached_photo("3").unwrap();
+        assert!(!is_kept("3", "asli"));
     }
 
     #[test]

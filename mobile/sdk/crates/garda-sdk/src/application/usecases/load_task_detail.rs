@@ -4,16 +4,17 @@ use chrono::{DateTime, Utc};
 
 use crate::application::ports::{ApiRequest, CacheEntry, Clock, HttpMethod, LocalStorage, TokenVault};
 use crate::application::session_manager::SessionManager;
-use crate::application::sync_queue::SyncQueue;
+use crate::application::sync_queue::{ServerNews, SyncQueue};
 use crate::application::usecases::cached_fetch::{CachedFetch, Reader, Timestamped, cached};
-use crate::contract::types::{DetailTugasDto, EntriSayaDto, RincianDto};
+use crate::application::usecases::load_history::{HistoryFilter, LoadHistory, known_row};
+use crate::contract::types::{DetailTugasDto, RincianDto};
 use crate::domain::error::SdkError;
 use crate::domain::queued_entry::{JobKind, QueuedEntry, ServerStatus};
 use crate::domain::sync_queue::EntryState;
 use crate::domain::task::{Task, TaskDetail, TaskItem, TaskItemState, TaskProgress, TaskStatus};
 
-/// Latest own entries on the server, newest first.
-pub(crate) const HISTORY: &str = "history";
+/// Pages of the history to look for prices that were recorded on another phone.
+const MAX_HISTORY_PAGES: usize = 3;
 
 pub(crate) fn detail_source(task_id: &str) -> String {
     format!("task.{task_id}")
@@ -36,7 +37,7 @@ fn merge(
     task_id: &str,
     counted_at: DateTime<Utc>,
     entries: &[QueuedEntry],
-    history: &[EntriSayaDto],
+    price_in_history: impl Fn(&str) -> Option<i64>,
 ) -> TaskItem {
     let is_server_entry = |entry: &QueuedEntry| {
         let server_id = entry.server.as_ref().map(|server| server.id.as_str());
@@ -76,15 +77,9 @@ fn merge(
         None if item.terisi => on_server(server_status.unwrap_or(ServerStatus::Submitted)),
         None => TaskItemState::NotFilled,
     };
-    let from_history = || {
-        let known = history
-            .iter()
-            .find(|entry| Some(&entry.id) == item.harga_id.as_ref())?;
-        Some(i64::from(known.harga))
-    };
     let price = local
         .map(|entry| entry.current_price().rupiah())
-        .or_else(from_history);
+        .or_else(|| price_in_history(item.harga_id.as_deref()?));
     TaskItem {
         price,
         local_id: local.map(|entry| entry.local_id),
@@ -105,13 +100,16 @@ pub(crate) fn to_detail(
     answer: Timestamped<DetailTugasDto>,
 ) -> Result<Timestamped<TaskDetail>, SdkError> {
     let entries = storage.entries()?;
-    let history = cached::<Vec<EntriSayaDto>>(storage, HISTORY)?.map_or_else(Vec::new, |known| known.value);
+    let price_in_history = |id: &str| {
+        let row = known_row(storage, id).ok()??;
+        Some(i64::from(row.harga))
+    };
     let detail = answer.value;
     let is_completion_queued = is_completion_queued(storage, &detail.id)?;
     let items: Vec<TaskItem> = detail
         .rincian_komoditas
         .into_iter()
-        .map(|item| merge(item, &detail.id, answer.server_time, &entries, &history))
+        .map(|item| merge(item, &detail.id, answer.server_time, &entries, price_in_history))
         .collect();
     // The checklist knows each commodity, so nothing is counted twice.
     let completed_count = items.iter().filter(|item| item.state.is_filled()).count() as u32;
@@ -189,26 +187,35 @@ impl LoadTaskDetail {
         }
         // The task does not carry prices, so those recorded on another phone come from the history. Without it the line
         // only says that it is filled.
-        let request = ApiRequest {
-            query: vec![("limit", "100".to_owned())],
-            ..ApiRequest::new(HttpMethod::Get, "/v1/harga/saya")
+        let history = LoadHistory {
+            sessions: self.sessions.clone(),
+            queue: self.queue.clone(),
+            clock: self.clock.clone(),
         };
-        let history = fetch.execute::<Vec<EntriSayaDto>>(reader, HISTORY, request).await;
-        if let Err(error) = history {
-            tracing::warn!(error = ?error, "history was not loaded");
+        let mut detail = detail;
+        for page in 0..MAX_HISTORY_PAGES {
+            let result = if page == 0 {
+                history.renew_first_page(reader, HistoryFilter::All).await
+            } else {
+                history.append_page(reader, HistoryFilter::All).await
+            };
+            if let Err(error) = result {
+                tracing::warn!(error = ?error, "history was not loaded");
+                break;
+            }
+            let Some(known) = cached::<DetailTugasDto>(&*storage, &detail_source(task_id))? else {
+                break;
+            };
+            let known = Timestamped {
+                is_from_cache: false,
+                ..known
+            };
+            detail = to_detail(&*storage, self.sessions.server_now(), known)?;
+            if !detail.value.items.iter().any(is_price_missing) {
+                break;
+            }
         }
-        let known = cached::<DetailTugasDto>(&*storage, &detail_source(task_id))?;
-        match known {
-            Some(known) => to_detail(
-                &*storage,
-                self.sessions.server_now(),
-                Timestamped {
-                    is_from_cache: false,
-                    ..known
-                },
-            ),
-            None => Ok(detail),
-        }
+        Ok(detail)
     }
 
     /// Decisions of the validator about entries on this phone.
@@ -217,29 +224,17 @@ impl LoadTaskDetail {
         storage: &dyn LocalStorage,
         answer: &Timestamped<DetailTugasDto>,
     ) -> Result<(), SdkError> {
-        self.queue.edit(storage, |edit| {
-            for item in &answer.value.rincian_komoditas {
-                let (Some(id), Some(status)) = (&item.harga_id, &item.status_harga) else {
-                    continue;
-                };
-                let status = ServerStatus::from_contract(status);
-                let known = edit.entries().iter().find(|entry| {
-                    entry.state == EntryState::Done
-                        && entry.server.as_ref().is_some_and(|server| {
-                            server.id == *id
-                                && server.status != status
-                                && server.stored_at <= answer.server_time
-                        })
-                });
-                if let Some(mut entry) = known.cloned() {
-                    if let Some(server) = &mut entry.server {
-                        server.status = status;
-                    }
-                    edit.put(entry);
-                }
-            }
-            Ok(())
-        })
+        let known = answer.value.rincian_komoditas.iter();
+        let news: Vec<ServerNews<'_>> = known
+            .filter_map(|item| {
+                Some(ServerNews {
+                    id: item.harga_id.as_deref()?,
+                    status: ServerStatus::from_contract(item.status_harga.as_deref()?),
+                    content: None,
+                })
+            })
+            .collect();
+        self.queue.learn(storage, &news, answer.server_time)
     }
 }
 

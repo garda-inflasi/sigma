@@ -14,6 +14,6 @@ pub use event_publisher::{EventPublisher, SdkEvent};
 pub use preferences::Preferences;
 pub use queue_observer::QueueObserver;
 pub use random_source::RandomSource;
-pub use storage::{CacheEntry, LocalStorage, StorageChange, StorageFactory};
+pub use storage::{CacheEntry, CachedPhoto, LocalStorage, StorageChange, StorageFactory};
 pub use token_vault::TokenVault;
 pub use transport::{ApiRequest, ApiResponse, HttpMethod, PhotoUpload, TimeoutPolicy, Transport};

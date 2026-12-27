@@ -37,6 +37,16 @@ pub enum LocationSource {
     Simulated,
 }
 
+impl From<location::LocationSource> for LocationSource {
+    fn from(source: location::LocationSource) -> Self {
+        match source {
+            location::LocationSource::Gps => Self::Gps,
+            location::LocationSource::Network => Self::Network,
+            location::LocationSource::Simulated => Self::Simulated,
+        }
+    }
+}
+
 pub struct Location {
     pub latitude: f64,
     pub longitude: f64,
@@ -68,11 +78,7 @@ impl From<location::Location> for Location {
             latitude: from.latitude,
             longitude: from.longitude,
             accuracy_meters: from.accuracy_meters,
-            source: match from.source {
-                location::LocationSource::Gps => LocationSource::Gps,
-                location::LocationSource::Network => LocationSource::Network,
-                location::LocationSource::Simulated => LocationSource::Simulated,
-            },
+            source: from.source.into(),
         }
     }
 }
@@ -106,6 +112,19 @@ pub enum EntryState {
     Rejected,
 }
 
+impl From<sync_queue::EntryState> for EntryState {
+    fn from(state: sync_queue::EntryState) -> Self {
+        match state {
+            sync_queue::EntryState::Pending => Self::Pending,
+            sync_queue::EntryState::Sending => Self::Sending,
+            sync_queue::EntryState::PhotoPending => Self::PhotoPending,
+            sync_queue::EntryState::Done => Self::Done,
+            sync_queue::EntryState::Conflict => Self::Conflict,
+            sync_queue::EntryState::Rejected => Self::Rejected,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum PhotoState {
     None,
@@ -113,6 +132,18 @@ pub enum PhotoState {
     WaitingForWifi,
     Failed,
     Uploaded,
+}
+
+impl From<sync_queue::PhotoState> for PhotoState {
+    fn from(state: sync_queue::PhotoState) -> Self {
+        match state {
+            sync_queue::PhotoState::None => Self::None,
+            sync_queue::PhotoState::Local => Self::Local,
+            sync_queue::PhotoState::WaitingForWifi => Self::WaitingForWifi,
+            sync_queue::PhotoState::Failed => Self::Failed,
+            sync_queue::PhotoState::Uploaded => Self::Uploaded,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -198,21 +229,8 @@ impl QueuedEntry {
             recorded_at: entry.recorded_at.timestamp_millis(),
             location: entry.location.map(Into::into),
             task_id: entry.task_id,
-            state: match entry.state {
-                sync_queue::EntryState::Pending => EntryState::Pending,
-                sync_queue::EntryState::Sending => EntryState::Sending,
-                sync_queue::EntryState::PhotoPending => EntryState::PhotoPending,
-                sync_queue::EntryState::Done => EntryState::Done,
-                sync_queue::EntryState::Conflict => EntryState::Conflict,
-                sync_queue::EntryState::Rejected => EntryState::Rejected,
-            },
-            photo_state: match entry.photo_state {
-                sync_queue::PhotoState::None => PhotoState::None,
-                sync_queue::PhotoState::Local => PhotoState::Local,
-                sync_queue::PhotoState::WaitingForWifi => PhotoState::WaitingForWifi,
-                sync_queue::PhotoState::Failed => PhotoState::Failed,
-                sync_queue::PhotoState::Uploaded => PhotoState::Uploaded,
-            },
+            state: entry.state.into(),
+            photo_state: entry.photo_state.into(),
             photo_path: entry.photo_file.as_deref().map(photo_path),
             server_status: entry.server.as_ref().map(|server| server.status.into()),
             server_id: entry.server.map(|server| server.id),
@@ -236,7 +254,7 @@ pub struct SavedPrice {
     pub is_clock_ahead: bool,
 }
 
-fn parse_id(id: &str) -> Result<garda_sdk::Uuid, SdkError> {
+pub(crate) fn parse_id(id: &str) -> Result<garda_sdk::Uuid, SdkError> {
     id.parse().map_err(|_| SdkError::server(404, "TIDAK_DITEMUKAN"))
 }
 

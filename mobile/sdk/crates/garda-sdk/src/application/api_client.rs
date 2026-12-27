@@ -35,6 +35,7 @@ impl ApiRequest {
             json: None,
             photo: None,
             is_repeatable: false,
+            expects_photo: false,
             timeout_policy: TimeoutPolicy::Standard,
             max_response_bytes: MAX_RESPONSE_BYTES,
         }
@@ -60,6 +61,8 @@ impl ApiRequest {
 pub struct ApiPayload {
     pub status: u16,
     pub data: Value,
+    /// Only for [`ApiRequest::expects_photo`].
+    pub photo: Vec<u8>,
     pub next_cursor: Option<String>,
     pub request_id: Option<String>,
     pub etag: Option<String>,
@@ -130,6 +133,7 @@ impl ApiClient {
         loop {
             let started_at = self.clock.now();
             let result = match self.transport.send(request).await {
+                Ok(response) if request.expects_photo => open_photo(response),
                 Ok(response) => open_envelope(response),
                 Err(kind) => Err(SdkError::local(kind)),
             };
@@ -208,12 +212,40 @@ struct ErrorBody {
     request_id: Option<String>,
 }
 
+/// JPEG, PNG or WebP by its first bytes. A login page of a Wi-Fi network is not a photo.
+fn is_photo(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\xff\xd8\xff")
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
+}
+
+fn open_photo(response: ApiResponse) -> Result<ApiPayload, SdkError> {
+    if !(200..300).contains(&response.status) {
+        return open_envelope(response);
+    }
+    if !is_photo(&response.body) {
+        return Err(SdkError::local(ErrorKind::MalformedResponse {
+            status: response.status,
+        }));
+    }
+    Ok(ApiPayload {
+        status: response.status,
+        data: Value::Null,
+        photo: response.body,
+        next_cursor: None,
+        request_id: None,
+        etag: response.etag,
+        server_time: response.server_time,
+    })
+}
+
 /// The only place where `{data, meta}` and `{error}` are opened.
 fn open_envelope(response: ApiResponse) -> Result<ApiPayload, SdkError> {
     let status = response.status;
     let mut payload = ApiPayload {
         status,
         data: Value::Null,
+        photo: Vec::new(),
         next_cursor: None,
         request_id: None,
         etag: response.etag,

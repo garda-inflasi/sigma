@@ -54,6 +54,8 @@ pub struct SyncRequest {
     pub is_on_wifi: bool,
     /// Time the system allows. The round stops between two requests.
     pub time_limit: Option<Duration>,
+    /// Entry whose photo the officer wants to send now: also over mobile data, and also when it was refused before.
+    pub photo_of: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +223,16 @@ impl SyncNow {
                 Ok(())
             })?;
         }
+        if let Some(local_id) = request.photo_of {
+            self.queue.edit(storage, |edit| {
+                edit.change(local_id, |entry| {
+                    if entry.photo_file.is_some() && entry.photo_state.is_waiting() {
+                        entry.apply(QueueEvent::PhotoReplaced);
+                    }
+                });
+                Ok(())
+            })?;
+        }
         if request.trigger != SyncTrigger::Manual && is_on(storage, IS_SYNC_MANUAL)? {
             return Ok(SyncSummary::new(SyncOutcome::Skipped));
         }
@@ -247,6 +259,7 @@ impl SyncNow {
             account_id,
             storage,
             is_on_wifi: request.is_on_wifi,
+            photo_of: request.photo_of,
             stop_at: request.time_limit.map(|limit| self.clock.now() + limit),
             tried: HashSet::new(),
             summary: SyncSummary::new(SyncOutcome::Finished),
@@ -323,6 +336,7 @@ struct Round<'a> {
     account_id: Uuid,
     storage: &'a dyn LocalStorage,
     is_on_wifi: bool,
+    photo_of: Option<Uuid>,
     stop_at: Option<DateTime<Utc>>,
     /// Sent in this round already. What came back waits for the next one.
     tried: HashSet<Uuid>,
@@ -816,25 +830,20 @@ impl Round<'_> {
 
     async fn send_photos(&mut self) -> Result<(), Halt> {
         let is_held = is_on(self.storage, DO_PHOTOS_NEED_WIFI)? && !self.is_on_wifi;
-        let waiting: Vec<QueuedEntry> = self
+        let (held, waiting): (Vec<QueuedEntry>, Vec<QueuedEntry>) = self
             .storage
             .entries()?
             .into_iter()
             .filter(QueuedEntry::has_photo_to_send)
-            .collect();
-        if is_held {
-            return Ok(self.edit(|edit| {
-                for entry in waiting
-                    .iter()
-                    .filter(|entry| entry.photo_state == PhotoState::Local)
-                {
-                    edit.change(entry.local_id, |entry| {
-                        entry.apply(QueueEvent::PhotoHeldForWifi);
-                    });
-                }
-                Ok(())
-            })?);
-        }
+            .partition(|entry| is_held && self.photo_of != Some(entry.local_id));
+        self.edit(|edit| {
+            for entry in held.iter().filter(|entry| entry.photo_state == PhotoState::Local) {
+                edit.change(entry.local_id, |entry| {
+                    entry.apply(QueueEvent::PhotoHeldForWifi);
+                });
+            }
+            Ok(())
+        })?;
         for (index, entry) in waiting.iter().enumerate() {
             self.check_time()?;
             self.progress(index, waiting.len());
@@ -890,7 +899,10 @@ impl Round<'_> {
             }
         })?;
         match refused {
-            None => self.summary.sent_photos += 1,
+            None => {
+                self.summary.sent_photos += 1;
+                self.storage.forget_cached_photo(&server.id)?;
+            }
             Some(error) => {
                 let notice = format!("Foto {}: {}", entry.commodity_name, error.message);
                 self.summary.notices.push(notice);

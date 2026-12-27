@@ -25,6 +25,15 @@ impl From<&TipeDto> for PriceType {
 }
 
 impl LocationSource {
+    pub(crate) fn from_contract(name: &str) -> Option<Self> {
+        match name {
+            "gps" => Some(Self::Gps),
+            "jaringan" => Some(Self::Network),
+            "simulasi" => Some(Self::Simulated),
+            _ => None,
+        }
+    }
+
     pub(crate) fn contract_name(self) -> &'static str {
         match self {
             Self::Gps => "gps",

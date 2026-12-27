@@ -2,11 +2,14 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::application::ports::{LocalStorage, QueueObserver, StorageChange};
 use crate::domain::error::SdkError;
-use crate::domain::queued_entry::{JobKind, QueuedEntry, QueuedJob};
+use crate::domain::price::PriceAmount;
+use crate::domain::queued_entry::{JobKind, QueuedEntry, QueuedJob, ServerStatus};
+use crate::domain::sync_queue::{EntryState, QueueEvent};
 
 /// Version and time of an acceptance on this phone, so the gate stays open while it is queued.
 pub(crate) const ACCEPTED_VERSION: &str = "code_of_conduct.accepted_version";
@@ -31,6 +34,43 @@ pub struct SyncProgress {
     pub is_running: bool,
     pub sent: u32,
     pub total: u32,
+}
+
+/// What the server said about one of its entries.
+pub(crate) struct ServerNews<'a> {
+    pub id: &'a str,
+    pub status: ServerStatus,
+    /// Version and price, when the answer names them.
+    pub content: Option<(i32, PriceAmount)>,
+}
+
+/// False when the entry is on its way, or nothing changed.
+fn learn(entry: &mut QueuedEntry, news: &ServerNews<'_>, told_at: DateTime<Utc>) -> bool {
+    let is_settled = matches!(
+        entry.state,
+        EntryState::Done | EntryState::PhotoPending | EntryState::Conflict
+    );
+    let Some(server) = &mut entry.server else {
+        return false;
+    };
+    let is_same = server.status == news.status
+        && news
+            .content
+            .is_none_or(|content| content == (server.version, entry.price));
+    if !is_settled || is_same || entry.resolution.is_some() || server.stored_at > told_at {
+        return false;
+    }
+    let was_conflict = server.status == ServerStatus::Conflict;
+    server.status = news.status;
+    if let Some((version, price)) = news.content {
+        server.version = version;
+        entry.price = price;
+    }
+    if news.status.is_decided() || (was_conflict && news.status != ServerStatus::Conflict) {
+        entry.apply(QueueEvent::ConflictSettled);
+        entry.conflict = None;
+    }
+    true
 }
 
 pub struct SyncQueue {
@@ -150,6 +190,28 @@ impl SyncQueue {
         drop(guard);
         self.observer.queue_changed();
         Ok(result)
+    }
+
+    /// Decisions of the validator about entries on this phone, and changes made elsewhere.
+    pub(crate) fn learn(
+        &self,
+        storage: &dyn LocalStorage,
+        news: &[ServerNews<'_>],
+        told_at: DateTime<Utc>,
+    ) -> Result<(), SdkError> {
+        self.edit(storage, |edit| {
+            for news in news {
+                let is_it =
+                    |entry: &&QueuedEntry| entry.server.as_ref().is_some_and(|server| server.id == news.id);
+                let known = edit.entries().iter().find(is_it).cloned();
+                if let Some(mut entry) = known
+                    && learn(&mut entry, news, told_at)
+                {
+                    edit.put(entry);
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Removes photo files that no entry refers to, e.g. after the app died while saving.

@@ -101,7 +101,7 @@ def main():
     try:
         jalankan("xcrun", "simctl", "boot", ponsel)
         L.pasang("api-mobile")
-        petugas, _, _ = siapkan_data()
+        petugas, *_ = siapkan_data()
         petugas_id, email = petugas[0]
         layani(JALUR, Jalur)
         layani(SAKLAR, Saklar)

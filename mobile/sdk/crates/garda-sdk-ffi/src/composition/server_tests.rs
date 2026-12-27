@@ -7,6 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use garda_sdk::application::ports::TokenVault;
+use garda_sdk::application::usecases::load_entry_detail::EntryKey;
+use garda_sdk::application::usecases::load_history::HistoryFilter;
+use garda_sdk::application::usecases::load_photo::PhotoSize;
 use garda_sdk::application::usecases::save_price::NewPriceEntry;
 use garda_sdk::application::usecases::sync_now::{SyncOutcome, SyncRequest, SyncSummary, SyncTrigger};
 use garda_sdk::domain::location::{Location, LocationSource};
@@ -143,6 +146,7 @@ const BY_HAND: SyncRequest = SyncRequest {
     trigger: SyncTrigger::Manual,
     is_on_wifi: true,
     time_limit: None,
+    photo_of: None,
 };
 
 impl Phone {
@@ -416,4 +420,252 @@ async fn two_phones_disagree_and_solve_it() {
         assert_eq!((entry.state, entry.price.rupiah()), (EntryState::Done, price));
         assert_eq!(entry.server.unwrap().status, ServerStatus::Submitted);
     }
+}
+
+#[tokio::test]
+#[ignore = "needs a server: scripts/uji/sdk_mobile.py"]
+async fn history_profile_and_the_other_phone() {
+    let email = setting("GARDA_TEST_OFFICER_5");
+    let (phone, other) = (Phone::sign_in(&email).await, Phone::sign_in(&email).await);
+    let (sdk, vault) = (&phone.sdk, &phone.vault);
+    phone.accept().await;
+    let photo = phone.folder.join("camera.png");
+    std::fs::write(&photo, std::fs::read(setting("GARDA_TEST_PHOTO")).unwrap()).unwrap();
+    let own = setting("GARDA_TEST_OWN");
+    let kinds: Vec<_> = own.split(',').collect();
+    let with_photo = phone
+        .record(NewPriceEntry {
+            photo_path: Some(photo),
+            ..Phone::new_price(kinds[0], 21_000)
+        })
+        .await;
+    phone.record(Phone::new_price(kinds[1], 22_000)).await;
+
+    // Unsent prices are in the history before the server knows them, and only once afterwards.
+    assert_eq!(
+        sdk.load_history
+            .cached(vault, HistoryFilter::All)
+            .await
+            .unwrap()
+            .entries
+            .len(),
+        2
+    );
+    phone.sync().await;
+    let history = sdk.load_history.execute(vault, HistoryFilter::All).await.unwrap();
+    assert_eq!(
+        (history.entries.len(), history.has_more, history.is_from_cache),
+        (2, false, false)
+    );
+    assert!(
+        history
+            .entries
+            .iter()
+            .all(|entry| !entry.is_unsent && entry.server_id.is_some())
+    );
+    let rejected = sdk
+        .load_history
+        .execute(vault, HistoryFilter::Rejected)
+        .await
+        .unwrap();
+    assert!(rejected.entries.is_empty());
+
+    // The other phone knows nothing of the queue: it gets the same prices, the detail and the photo from the server.
+    let elsewhere = other
+        .sdk
+        .load_history
+        .execute(&other.vault, HistoryFilter::All)
+        .await
+        .unwrap();
+    let entry = elsewhere
+        .entries
+        .iter()
+        .find(|entry| entry.price == 21_000)
+        .unwrap();
+    assert_eq!(
+        (elsewhere.entries.len(), entry.local_id),
+        (2, Some(with_photo.local_id))
+    );
+    let server_id = entry.server_id.clone().unwrap();
+    let key = EntryKey::Server(server_id.clone());
+    let detail = other
+        .sdk
+        .load_entry_detail
+        .execute(&other.vault, &key)
+        .await
+        .unwrap();
+    assert_eq!(
+        (detail.entry.price, detail.timeline.received_at.is_some()),
+        (21_000, true)
+    );
+    let bytes = other
+        .sdk
+        .load_photo
+        .execute(&other.vault, &server_id, PhotoSize::Full)
+        .await
+        .unwrap();
+    assert!(bytes.is_some_and(|bytes| !bytes.is_empty()));
+
+    let performance = sdk.load_performance.execute(vault).await.unwrap().value;
+    assert_eq!(performance.sent_entries, 2);
+    let profile = sdk
+        .update_profile
+        .execute(vault, "Aulia Uji", "812-3456-7890")
+        .await
+        .unwrap();
+    assert_eq!(
+        (profile.name.as_str(), profile.phone.as_deref()),
+        ("Aulia Uji", Some("+6281234567890"))
+    );
+    assert_eq!(
+        sdk.load_profile.execute(vault).await.unwrap().value.name,
+        "Aulia Uji"
+    );
+
+    assert!(
+        !sdk.load_sign_in_history
+            .execute(vault, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        !sdk.load_activity
+            .execute(vault, None)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let devices = sdk.load_sessions.execute(vault).await.unwrap();
+    assert_eq!(
+        (
+            devices.len(),
+            devices.iter().filter(|device| device.is_this_device).count()
+        ),
+        (2, 1)
+    );
+    assert_eq!(sdk.revoke_other_sessions.execute(vault).await.unwrap(), 1);
+    assert_eq!(sdk.load_sessions.execute(vault).await.unwrap().len(), 1);
+    // The one that was signed out notices it at its next question.
+    let refused = other
+        .sdk
+        .load_performance
+        .execute(&other.vault)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        refused.kind,
+        garda_sdk::domain::error::ErrorKind::Server { status: 401, .. }
+    ));
+}
+
+/// The code an authenticator shows `steps` half minutes from now.
+fn authenticator_code(secret: &Secret, steps: i64) -> Secret {
+    const PROGRAM: &str = "import base64,hmac,struct,sys,time
+key=sys.stdin.read().strip().upper(); key=base64.b32decode(key+'='*(-len(key)%8))
+d=hmac.new(key,struct.pack('>Q',int(time.time())//30+int(sys.argv[1])),'sha1').digest()
+o=d[-1]&15; print(f\"{(struct.unpack('>I',d[o:o+4])[0]&0x7fffffff)%1000000:06}\",end='')";
+    use std::io::Write;
+    let mut python = std::process::Command::new("python3")
+        .args(["-c", PROGRAM, &steps.to_string()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = python.stdin.take().unwrap();
+    input.write_all(secret.expose().as_bytes()).unwrap();
+    drop(input);
+    Secret::new(String::from_utf8(python.wait_with_output().unwrap().stdout).unwrap())
+}
+
+#[tokio::test]
+#[ignore = "needs a server: scripts/uji/sdk_mobile.py"]
+async fn two_factor_a_revoked_session_and_erasing() {
+    let email = setting("GARDA_TEST_OFFICER_6");
+    let password = Secret::new(setting("GARDA_TEST_PASSWORD"));
+    let phone = Phone::sign_in(&email).await;
+    let (sdk, vault) = (&phone.sdk, &phone.vault);
+    phone.accept().await;
+    phone.sync().await;
+
+    // K2: the session is revoked elsewhere while a price waits here.
+    let own = setting("GARDA_TEST_OWN");
+    let entry = phone
+        .record(Phone::new_price(own.split(',').next().unwrap(), 23_000))
+        .await;
+    let elsewhere = Phone::sign_in(&email).await;
+    assert_eq!(
+        elsewhere
+            .sdk
+            .revoke_other_sessions
+            .execute(&elsewhere.vault)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(sdk.load_sessions.execute(vault).await.is_err());
+    let _ = sdk.sync_now.execute(vault, BY_HAND).await;
+    let again = sdk.sign_in.execute(vault, &email, &password).await.unwrap();
+    assert!(matches!(again, SignInResult::SignedIn(_)));
+    assert_eq!(phone.entry(&entry).await.state, EntryState::Pending);
+    phone.sync().await;
+    assert!(phone.entry(&entry).await.server.is_some());
+
+    // K1: switched on, signed out, and in again with a new code.
+    let setup = sdk.set_up_two_factor.execute(vault).await.unwrap();
+    let code = authenticator_code(&setup.secret, 0);
+    let (_, backup_codes) = sdk.confirm_two_factor.execute(vault, &code).await.unwrap();
+    assert!(!backup_codes.is_empty());
+    assert!(
+        sdk.load_profile
+            .execute(vault)
+            .await
+            .unwrap()
+            .value
+            .is_two_factor_on
+    );
+    sdk.sign_out.execute(vault, false).await.unwrap();
+    let half = sdk.sign_in.execute(vault, &email, &password).await.unwrap();
+    assert!(matches!(half, SignInResult::TwoFactorRequired));
+    let code = authenticator_code(&setup.secret, 1);
+    let whole = sdk.verify_two_factor.execute(vault, &code, false).await.unwrap();
+    assert!(matches!(whole, SignInResult::SignedIn(_)));
+
+    // K4: with the account, its database, photos, key and tokens go.
+    let account_id = sdk.sessions.active_account().unwrap().to_string();
+    let files = || {
+        walk(&phone.folder)
+            .into_iter()
+            .filter(|name| name.contains(&account_id))
+            .count()
+    };
+    let keys = || {
+        vault
+            .0
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|key| key.contains(&account_id))
+            .count()
+    };
+    assert!(files() > 0 && keys() > 0);
+    sdk.erase_local_data.execute(vault).await.unwrap();
+    assert_eq!((files(), keys()), (0, 0));
+}
+
+fn walk(folder: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    entries
+        .flat_map(|path| {
+            let mut found = vec![path.display().to_string()];
+            if path.is_dir() {
+                found.extend(walk(&path));
+            }
+            found
+        })
+        .collect()
 }

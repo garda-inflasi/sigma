@@ -446,6 +446,39 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Signs out and deletes everything this phone holds about the account. The key goes first: without it the files are
+    /// unreadable, even when the app dies here.
+    pub(crate) async fn erase(&self, vault: &dyn TokenVault) -> Result<(), SdkError> {
+        let Some(account_id) = self.active_account() else {
+            return Ok(());
+        };
+        let mut access = self.access.lock().await;
+        let refresh_token = vault.read(&refresh_token_key(account_id)).await.ok().flatten();
+        self.storage.erase(vault, account_id).await?;
+        vault.delete(LAST_EMAIL).await?;
+        self.forget(vault, account_id, &mut access).await;
+        drop(access);
+        if let Some(token) = refresh_token
+            && let Err(error) = self.revoke(&token).await
+        {
+            tracing::warn!(error = ?error, "session was not ended on the server");
+        }
+        Ok(())
+    }
+
+    async fn revoke(&self, refresh_token: &Secret) -> Result<ApiPayload, SdkError> {
+        let mut body = KeluarReq {
+            refresh_token: Some(refresh_token.expose().to_owned()),
+        };
+        let request = ApiRequest::new(HttpMethod::Post, "/v1/auth/logout").with_json(&body);
+        body.refresh_token.zeroize();
+        let request = ApiRequest {
+            is_repeatable: true,
+            ..request?
+        };
+        self.client.request(&request).await
+    }
+
     /// The server has already ended every session of the account.
     pub(crate) async fn forget_session(&self, vault: &dyn TokenVault, account_id: Uuid) {
         let mut access = self.access.lock().await;
@@ -461,18 +494,10 @@ impl SessionManager {
         }
         let mut unsent = Vec::new();
         for token in tokens {
-            let mut body = KeluarReq {
-                refresh_token: Some(token),
-            };
-            let request = ApiRequest::new(HttpMethod::Post, "/v1/auth/logout").with_json(&body);
-            let Ok(request) = request else { continue };
-            let request = ApiRequest {
-                is_repeatable: true,
-                ..request
-            };
-            match self.client.request(&request).await {
-                Err(error) if error.action == RecoveryAction::Retry => unsent.extend(body.refresh_token),
-                _ => body.refresh_token.zeroize(),
+            let token = Secret::new(token);
+            match self.revoke(&token).await {
+                Err(error) if error.action == RecoveryAction::Retry => unsent.push(token.expose().to_owned()),
+                _ => {}
             }
         }
         self.store_pending_revocations(vault, unsent).await;

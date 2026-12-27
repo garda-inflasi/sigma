@@ -23,6 +23,19 @@ impl std::fmt::Debug for CacheEntry {
     }
 }
 
+/// A photo from the server, kept so it need not be downloaded again.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CachedPhoto {
+    pub bytes: Vec<u8>,
+    pub etag: Option<String>,
+}
+
+impl std::fmt::Debug for CachedPhoto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CachedPhoto({} bytes)", self.bytes.len())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum StorageChange {
     PutEntry(Box<QueuedEntry>),
@@ -56,6 +69,25 @@ pub trait LocalStorage: Send + Sync {
     fn photo_names(&self) -> Result<Vec<String>, SdkError>;
     /// Where the app can show it from.
     fn photo_path(&self, name: &str) -> String;
+
+    /// Reading counts as using it at `now`.
+    fn read_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<CachedPhoto>, SdkError>;
+    /// Afterwards the photos that were not used for the longest time go, until all together fit in `limit_bytes`.
+    fn write_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        photo: &CachedPhoto,
+        now: DateTime<Utc>,
+        limit_bytes: u64,
+    ) -> Result<(), SdkError>;
+    /// All sizes of the photo of one entry.
+    fn forget_cached_photo(&self, entry_id: &str) -> Result<(), SdkError>;
 }
 
 pub trait StorageFactory: Send + Sync {
@@ -64,4 +96,6 @@ pub trait StorageFactory: Send + Sync {
     /// Puts a file that can no longer be read out of the way.
     fn set_aside(&self, account_id: Uuid) -> Result<(), SdkError>;
     fn open(&self, account_id: Uuid, key: &Secret) -> Result<Arc<dyn LocalStorage>, SdkError>;
+    /// Deletes every file of this account, also those that were set aside. Succeeds when there is nothing.
+    fn erase(&self, account_id: Uuid) -> Result<(), SdkError>;
 }

@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::application::api_client::ApiClient;
 use crate::application::ports::{
-    ApiRequest, ApiResponse, CacheEntry, Clock, EventPublisher, LocalStorage, Preferences, QueueObserver,
-    RandomSource, SdkEvent, StorageChange, StorageFactory, TokenVault, Transport,
+    ApiRequest, ApiResponse, CacheEntry, CachedPhoto, Clock, EventPublisher, LocalStorage, Preferences,
+    QueueObserver, RandomSource, SdkEvent, StorageChange, StorageFactory, TokenVault, Transport,
 };
 use crate::application::session_manager::SessionManager;
 use crate::application::sync_queue::SyncQueue;
@@ -31,7 +31,12 @@ pub fn time(minute: u32) -> DateTime<Utc> {
 pub fn response(status: u16, body: &Value) -> ApiResponse {
     ApiResponse {
         status,
-        body: body.to_string().into_bytes(),
+        // These carry no body, whatever the test passes.
+        body: if matches!(status, 204 | 304) {
+            Vec::new()
+        } else {
+            body.to_string().into_bytes()
+        },
         etag: None,
         server_time: None,
         retry_after_seconds: None,
@@ -212,6 +217,7 @@ pub struct FakeStorage {
     jobs: Mutex<Vec<(Uuid, String)>>,
     values: Mutex<HashMap<&'static str, String>>,
     photos: Mutex<HashMap<String, Vec<u8>>>,
+    cached_photos: Mutex<HashMap<(String, &'static str), CachedPhoto>>,
     is_full: AtomicBool,
 }
 
@@ -309,6 +315,35 @@ impl LocalStorage for FakeStorage {
     fn photo_path(&self, name: &str) -> String {
         name.to_owned()
     }
+    fn read_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        _: DateTime<Utc>,
+    ) -> Result<Option<CachedPhoto>, SdkError> {
+        let photos = self.cached_photos.lock().unwrap();
+        Ok(photos.get(&(entry_id.to_owned(), size)).cloned())
+    }
+    fn write_cached_photo(
+        &self,
+        entry_id: &str,
+        size: &'static str,
+        photo: &CachedPhoto,
+        _: DateTime<Utc>,
+        _: u64,
+    ) -> Result<(), SdkError> {
+        self.check_space()?;
+        let mut photos = self.cached_photos.lock().unwrap();
+        photos.insert((entry_id.to_owned(), size), photo.clone());
+        Ok(())
+    }
+    fn forget_cached_photo(&self, entry_id: &str) -> Result<(), SdkError> {
+        self.cached_photos
+            .lock()
+            .unwrap()
+            .retain(|(id, _), _| id != entry_id);
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -330,6 +365,7 @@ pub struct SignedIn {
     pub sessions: Arc<SessionManager>,
     pub storage: Arc<FakeStorage>,
     pub queue: Arc<SyncQueue>,
+    factory: Arc<FakeStorageFactory>,
 }
 
 impl SignedIn {
@@ -369,9 +405,9 @@ impl SignedIn {
                 .insert(format!("{name}.{ACCOUNT}"), value);
         }
         let storage = Arc::new(FakeStorage::default());
-        let factory = FakeStorageFactory::default();
+        let factory = Arc::new(FakeStorageFactory::default());
         factory.0.lock().unwrap().insert(ACCOUNT, (key, storage.clone()));
-        let opened = OpenStorage::new(Arc::new(factory), Arc::new(FakeRandomSource));
+        let opened = OpenStorage::new(factory.clone(), Arc::new(FakeRandomSource));
         Self {
             sessions: Arc::new(SessionManager::new(
                 env.client,
@@ -384,8 +420,13 @@ impl SignedIn {
             clock: env.clock,
             vault,
             storage,
+            factory,
             queue: Arc::new(SyncQueue::new(Arc::new(FakeQueueObserver::default()))),
         }
+    }
+
+    pub fn has_files(&self, account_id: Uuid) -> bool {
+        self.factory.exists(account_id)
     }
 
     pub fn reader(&self) -> Reader<'_> {
@@ -404,6 +445,9 @@ impl StorageFactory for FakeStorageFactory {
     fn set_aside(&self, account_id: Uuid) -> Result<(), SdkError> {
         self.0.lock().unwrap().remove(&account_id);
         Ok(())
+    }
+    fn erase(&self, account_id: Uuid) -> Result<(), SdkError> {
+        self.set_aside(account_id)
     }
     fn exists(&self, account_id: Uuid) -> bool {
         self.0.lock().unwrap().contains_key(&account_id)
@@ -431,6 +475,11 @@ impl FakeTokenVault {
     pub fn get(&self, key: &str) -> Option<String> {
         let body = self.body.lock().unwrap();
         body.get(key).map(|value| value.expose().to_owned())
+    }
+    pub fn keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.body.lock().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
     }
     pub fn write_count(&self) -> usize {
         self.body.lock().unwrap().len()

@@ -8,6 +8,7 @@ use crate::application::sync_queue::SyncQueue;
 use crate::contract::types::DetailDto;
 use crate::domain::conflict::ConflictResolution;
 use crate::domain::error::SdkError;
+use crate::domain::location::{Location, LocationSource};
 use crate::domain::price::PriceAmount;
 use crate::domain::queued_entry::{QueuedEntry, ServerCopy, ServerStatus};
 use crate::domain::sync_queue::{EntryState, PhotoState, QueueEvent};
@@ -50,6 +51,11 @@ pub(crate) fn change_entry(
     Ok(())
 }
 
+fn location_of(detail: &DetailDto) -> Option<Location> {
+    let source = LocationSource::from_contract(detail.sumber_lokasi.as_deref()?)?;
+    Location::new(detail.lat?, detail.lng?, detail.akurasi_m?, source).ok()
+}
+
 /// Changes a price the validator has not decided about.
 #[derive(Debug)]
 pub struct ChangePrice {
@@ -86,6 +92,7 @@ impl ChangePrice {
         let payload = self.sessions.request(vault, account_id, request).await?;
         let detail: DetailDto = payload.decode()?;
         let status = ServerStatus::from_contract(&detail.status);
+        let location = location_of(&detail);
         let entry = QueuedEntry {
             local_id: detail
                 .local_id
@@ -99,7 +106,7 @@ impl ChangePrice {
             price_type: (&detail.tipe).into(),
             price: PriceAmount::new(detail.harga.into())?,
             recorded_at: detail.dicatat_pada,
-            location: None,
+            location,
             task_id: None,
             state: if status == ServerStatus::Conflict {
                 EntryState::Conflict

@@ -12,21 +12,38 @@ use garda_sdk::application::usecases::change_price::ChangePrice;
 use garda_sdk::application::usecases::check_app_version::CheckAppVersion;
 use garda_sdk::application::usecases::complete_task::CompleteTask;
 use garda_sdk::application::usecases::confirm_two_factor::ConfirmTwoFactor;
+use garda_sdk::application::usecases::create_backup_codes::CreateBackupCodes;
+use garda_sdk::application::usecases::disable_two_factor::DisableTwoFactor;
+use garda_sdk::application::usecases::erase_local_data::EraseLocalData;
+use garda_sdk::application::usecases::load_activity::LoadActivity;
 use garda_sdk::application::usecases::load_code_of_conduct::LoadCodeOfConduct;
+use garda_sdk::application::usecases::load_entry_detail::LoadEntryDetail;
+use garda_sdk::application::usecases::load_history::LoadHistory;
 use garda_sdk::application::usecases::load_my_tasks::LoadMyTasks;
+use garda_sdk::application::usecases::load_performance::LoadPerformance;
+use garda_sdk::application::usecases::load_photo::LoadPhoto;
 use garda_sdk::application::usecases::load_profile::LoadProfile;
 use garda_sdk::application::usecases::load_reference_data::LoadReferenceData;
+use garda_sdk::application::usecases::load_sessions::LoadSessions;
+use garda_sdk::application::usecases::load_sign_in_history::LoadSignInHistory;
 use garda_sdk::application::usecases::load_task_detail::LoadTaskDetail;
 use garda_sdk::application::usecases::open_storage::OpenStorage;
+use garda_sdk::application::usecases::register_push_token::RegisterPushToken;
+use garda_sdk::application::usecases::remove_push_token::RemovePushToken;
 use garda_sdk::application::usecases::request_password_reset::RequestPasswordReset;
 use garda_sdk::application::usecases::reset_password::ResetPassword;
 use garda_sdk::application::usecases::restore_session::RestoreSession;
+use garda_sdk::application::usecases::revoke_other_sessions::RevokeOtherSessions;
+use garda_sdk::application::usecases::revoke_session::RevokeSession;
 use garda_sdk::application::usecases::save_price::SavePrice;
 use garda_sdk::application::usecases::set_up_two_factor::SetUpTwoFactor;
 use garda_sdk::application::usecases::sign_in::SignIn;
+use garda_sdk::application::usecases::sign_in_with_google::SignInWithGoogle;
 use garda_sdk::application::usecases::sign_out::SignOut;
 use garda_sdk::application::usecases::sign_out_everywhere::SignOutEverywhere;
+use garda_sdk::application::usecases::start_google_sign_in::StartGoogleSignIn;
 use garda_sdk::application::usecases::sync_now::SyncNow;
+use garda_sdk::application::usecases::update_profile::UpdateProfile;
 use garda_sdk::application::usecases::verify_two_factor::VerifyTwoFactor;
 use garda_sdk::application::usecases::watch_sync_queue::WatchSyncQueue;
 use garda_sdk::domain::error::SdkError;
@@ -70,6 +87,23 @@ pub struct Composition {
     pub save_price: SavePrice,
     pub sync_now: SyncNow,
     pub watch_sync_queue: WatchSyncQueue,
+    pub create_backup_codes: CreateBackupCodes,
+    pub disable_two_factor: DisableTwoFactor,
+    pub erase_local_data: EraseLocalData,
+    pub load_activity: LoadActivity,
+    pub load_entry_detail: LoadEntryDetail,
+    pub load_history: LoadHistory,
+    pub load_performance: LoadPerformance,
+    pub load_photo: LoadPhoto,
+    pub load_sessions: LoadSessions,
+    pub load_sign_in_history: LoadSignInHistory,
+    pub register_push_token: RegisterPushToken,
+    pub remove_push_token: RemovePushToken,
+    pub revoke_other_sessions: RevokeOtherSessions,
+    pub revoke_session: RevokeSession,
+    pub sign_in_with_google: SignInWithGoogle,
+    pub start_google_sign_in: StartGoogleSignIn,
+    pub update_profile: UpdateProfile,
 }
 
 /// What Dart knows about this install.
@@ -133,6 +167,70 @@ impl Composition {
         let clock = Arc::new(SystemClock);
         let load_reference_data = Arc::new(LoadReferenceData::new(sessions.clone(), clock.clone()));
         Ok(Self {
+            create_backup_codes: CreateBackupCodes {
+                sessions: sessions.clone(),
+            },
+            disable_two_factor: DisableTwoFactor {
+                sessions: sessions.clone(),
+            },
+            erase_local_data: EraseLocalData {
+                sessions: sessions.clone(),
+            },
+            load_activity: LoadActivity {
+                sessions: sessions.clone(),
+            },
+            load_entry_detail: LoadEntryDetail {
+                sessions: sessions.clone(),
+                queue: queue.clone(),
+                clock: clock.clone(),
+                reference_data: load_reference_data.clone(),
+            },
+            load_history: LoadHistory {
+                sessions: sessions.clone(),
+                queue: queue.clone(),
+                clock: clock.clone(),
+            },
+            load_performance: LoadPerformance {
+                sessions: sessions.clone(),
+                clock: clock.clone(),
+            },
+            load_photo: LoadPhoto {
+                sessions: sessions.clone(),
+                clock: clock.clone(),
+            },
+            load_sessions: LoadSessions {
+                sessions: sessions.clone(),
+            },
+            load_sign_in_history: LoadSignInHistory {
+                sessions: sessions.clone(),
+            },
+            register_push_token: RegisterPushToken {
+                sessions: sessions.clone(),
+                preferences: preferences.clone(),
+                device_id,
+                platform: PLATFORM,
+            },
+            remove_push_token: RemovePushToken {
+                sessions: sessions.clone(),
+                preferences: preferences.clone(),
+            },
+            revoke_other_sessions: RevokeOtherSessions {
+                sessions: sessions.clone(),
+            },
+            revoke_session: RevokeSession {
+                sessions: sessions.clone(),
+            },
+            sign_in_with_google: SignInWithGoogle {
+                sessions: sessions.clone(),
+                device_name: device_name.clone(),
+            },
+            start_google_sign_in: StartGoogleSignIn {
+                client: client.clone(),
+            },
+            update_profile: UpdateProfile {
+                sessions: sessions.clone(),
+                clock: clock.clone(),
+            },
             events,
             check_app_version: CheckAppVersion {
                 client: client.clone(),
@@ -200,6 +298,7 @@ impl Composition {
             },
             load_profile: LoadProfile {
                 sessions: sessions.clone(),
+                clock: clock.clone(),
             },
             load_task_detail: LoadTaskDetail {
                 sessions: sessions.clone(),

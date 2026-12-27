@@ -22,6 +22,10 @@ impl std::fmt::Debug for OpenStorage {
     }
 }
 
+fn key_name(account_id: Uuid) -> String {
+    format!("database_key.{account_id}")
+}
+
 impl OpenStorage {
     pub fn new(factory: Arc<dyn StorageFactory>, random: Arc<dyn RandomSource>) -> Self {
         Self {
@@ -40,7 +44,7 @@ impl OpenStorage {
         if let Some(storage) = opened.get(&account_id) {
             return Ok(storage.clone());
         }
-        let name = format!("database_key.{account_id}");
+        let name = key_name(account_id);
         let key = match vault.read(&name).await? {
             Some(key) => key,
             // A new key would not open the old file, which may hold prices that were not sent yet.
@@ -56,6 +60,14 @@ impl OpenStorage {
         let storage = self.factory.open(account_id, &key)?;
         opened.insert(account_id, storage.clone());
         Ok(storage)
+    }
+
+    /// Deletes the key, then the files.
+    pub(crate) async fn erase(&self, vault: &dyn TokenVault, account_id: Uuid) -> Result<(), SdkError> {
+        let mut opened = self.opened.lock().await;
+        opened.remove(&account_id);
+        vault.delete(&key_name(account_id)).await?;
+        self.factory.erase(account_id)
     }
 
     /// For signing in: a file whose key is gone would lock the officer out forever, so it is set aside. The second value

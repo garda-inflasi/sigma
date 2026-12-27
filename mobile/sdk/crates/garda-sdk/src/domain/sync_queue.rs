@@ -46,6 +46,8 @@ pub enum QueueEvent {
     CodeOfConductMissing,
     Stored,
     ConflictFound,
+    /// The validator decided about it, so there is nothing left to choose.
+    ConflictSettled,
     Refused,
     /// The officer changed a stored price or explained a conflict.
     ChangeRequested,
@@ -82,6 +84,7 @@ pub fn next_state(
         (Sending, QueueEvent::Stored) => moved(once_stored(photo)),
         (Sending, QueueEvent::ConflictFound) => moved(Conflict),
         (Sending, QueueEvent::Refused) => moved(Rejected),
+        (Conflict, QueueEvent::ConflictSettled) => moved(once_stored(photo)),
         (Conflict | PhotoPending | Done, QueueEvent::ChangeRequested) => moved(Pending),
         (Rejected, QueueEvent::Resent) => moved(Pending),
         (_, QueueEvent::PhotoReplaced) => {
@@ -119,13 +122,14 @@ mod tests {
         PhotoState::Failed,
         PhotoState::Uploaded,
     ];
-    const PRICE_EVENTS: [QueueEvent; 9] = [
+    const PRICE_EVENTS: [QueueEvent; 10] = [
         QueueEvent::SendStarted,
         QueueEvent::SendInterrupted,
         QueueEvent::NotReceived,
         QueueEvent::CodeOfConductMissing,
         QueueEvent::Stored,
         QueueEvent::ConflictFound,
+        QueueEvent::ConflictSettled,
         QueueEvent::Refused,
         QueueEvent::ChangeRequested,
         QueueEvent::Resent,
@@ -145,6 +149,7 @@ mod tests {
                 (Sending, Stored, stored),
                 (Sending, ConflictFound, Conflict),
                 (Sending, Refused, Rejected),
+                (Conflict, ConflictSettled, stored),
                 (Conflict, ChangeRequested, Pending),
                 (PhotoPending, ChangeRequested, Pending),
                 (Done, ChangeRequested, Pending),

@@ -1,7 +1,7 @@
 use garda_sdk::application::usecases::sync_now;
 
 use super::error::SdkException;
-use super::price::QueuedEntry;
+use super::price::{QueuedEntry, parse_id};
 use super::sdk::Sdk;
 use crate::frb_generated::StreamSink;
 
@@ -86,12 +86,15 @@ impl Sdk {
         }
     }
 
+    /// `photo_of` is the local id of the entry whose photo must go now, also over mobile data.
+    ///
     /// Screens and background tasks both call this; there is never more than one round at a time.
     pub async fn sync_now(
         &self,
         trigger: SyncTrigger,
         is_on_wifi: bool,
         time_limit_ms: Option<i64>,
+        photo_of: Option<String>,
     ) -> Result<SyncSummary, SdkException> {
         let request = sync_now::SyncRequest {
             trigger: match trigger {
@@ -102,6 +105,7 @@ impl Sdk {
             },
             is_on_wifi,
             time_limit: time_limit_ms.and_then(garda_sdk::Duration::try_milliseconds),
+            photo_of: photo_of.as_deref().map(parse_id).transpose()?,
         };
         let summary = self.composition.sync_now.execute(&self.vault, request).await?;
         Ok(SyncSummary {

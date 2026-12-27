@@ -78,7 +78,47 @@ impl std::fmt::Debug for TwoFactorConfirmation {
     }
 }
 
+/// Ties the answer of Google to one attempt.
+pub struct GoogleSignInChallenge {
+    /// For Google.
+    pub nonce: String,
+    /// For [`Sdk::sign_in_with_google`].
+    pub state: String,
+}
+
+impl std::fmt::Debug for GoogleSignInChallenge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GoogleSignInChallenge")
+    }
+}
+
 impl Sdk {
+    /// Whether the server accepts Google at all.
+    pub async fn is_google_sign_in_available(&self) -> Result<bool, SdkException> {
+        Ok(self.composition.start_google_sign_in.is_available().await?)
+    }
+
+    pub async fn start_google_sign_in(&self) -> Result<GoogleSignInChallenge, SdkException> {
+        let challenge = self.composition.start_google_sign_in.execute().await?;
+        Ok(GoogleSignInChallenge {
+            nonce: challenge.nonce.expose().to_owned(),
+            state: challenge.state.expose().to_owned(),
+        })
+    }
+
+    /// `None` means that [`Self::verify_two_factor`] comes next.
+    pub async fn sign_in_with_google(
+        &self,
+        id_token: String,
+        state: String,
+    ) -> Result<Option<Session>, SdkException> {
+        let use_case = &self.composition.sign_in_with_google;
+        let result = use_case
+            .execute(&self.vault, &Secret::new(id_token), &Secret::new(state))
+            .await?;
+        Ok(signed_in(result))
+    }
+
     /// Session on this phone, also offline. `None` means sign in.
     pub async fn restore_session(&self) -> Option<Session> {
         let session = self.composition.restore_session.execute(&self.vault).await;

@@ -124,18 +124,6 @@ impl From<Timestamped<task::TaskDetail>> for TaskDetail {
     }
 }
 
-pub struct Profile {
-    pub name: String,
-    pub regency_code: Option<String>,
-    pub regency_name: Option<String>,
-}
-
-impl std::fmt::Debug for Profile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Profile")
-    }
-}
-
 impl Sdk {
     /// `None` when the tasks were never loaded.
     pub async fn cached_tasks(&self) -> Result<Option<TaskList>, SdkException> {
@@ -164,14 +152,5 @@ impl Sdk {
             .complete_task
             .execute(&self.vault, &task_id)
             .await?)
-    }
-
-    pub async fn load_profile(&self) -> Result<Option<Profile>, SdkException> {
-        let profile = self.composition.load_profile.execute(&self.vault).await?;
-        Ok(profile.map(|profile| Profile {
-            name: profile.name,
-            regency_code: profile.regency_code,
-            regency_name: profile.regency_name,
-        }))
     }
 }

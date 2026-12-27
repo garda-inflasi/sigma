@@ -49,6 +49,8 @@ pub struct ApiRequest {
     pub photo: Option<PhotoUpload>,
     /// Repeating it changes nothing on the server, although it is not a `GET`.
     pub is_repeatable: bool,
+    /// The answer is a picture and not JSON. Errors are JSON all the same.
+    pub expects_photo: bool,
     pub timeout_policy: TimeoutPolicy,
     pub max_response_bytes: usize,
 }

@@ -241,6 +241,7 @@ const BY_HAND: SyncRequest = SyncRequest {
     trigger: SyncTrigger::Manual,
     is_on_wifi: true,
     time_limit: None,
+    photo_of: None,
 };
 
 impl Officer {

@@ -26,6 +26,14 @@ pub const MIGRATIONS: &[&str] = &[
        name TEXT PRIMARY KEY,
        content TEXT NOT NULL
      ) STRICT;",
+    "CREATE TABLE photo_cache (
+       entry_id TEXT NOT NULL,
+       size TEXT NOT NULL,
+       body BLOB NOT NULL,
+       etag TEXT,
+       used_at INTEGER NOT NULL,
+       PRIMARY KEY (entry_id, size)
+     ) STRICT;",
 ];
 
 /// Runs all missing steps in one transaction: either all succeed, or the old file stays as it was.

@@ -1,5 +1,6 @@
 //! S3 / Cloudflare R2 object-store adapter for ML serving manifests & Parquet archive reads.
 
+pub mod foto;
 pub mod raw_preview;
 
 use std::sync::Arc;

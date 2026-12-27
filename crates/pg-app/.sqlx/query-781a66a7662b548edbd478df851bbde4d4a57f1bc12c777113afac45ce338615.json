@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id, t.status = 'SELESAI' AS \"is_selesai!\", t.jumlah_selesai, t.target\n                 FROM tugas_lapangan t JOIN pasar p ON p.kode = t.pasar_id\n                WHERE t.id = ANY($1) AND ($2 OR p.kabupaten_kode = $3::text OR t.petugas_id = $4::uuid)\n                ORDER BY t.id FOR UPDATE OF t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_selesai!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "jumlah_selesai",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "target",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Bool",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "781a66a7662b548edbd478df851bbde4d4a57f1bc12c777113afac45ce338615"
+}

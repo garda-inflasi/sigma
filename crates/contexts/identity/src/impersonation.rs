@@ -71,11 +71,7 @@ pub trait ImpersonationGuard: Send + Sync {
 pub struct DenyImpersonationGuard;
 
 impl ImpersonationGuard for DenyImpersonationGuard {
-    fn validate_claim(
-        &self,
-        _imp: &ImpersonationClaim,
-        _now: DateTime<Utc>,
-    ) -> Result<(), KernelError> {
+    fn validate_claim(&self, _imp: &ImpersonationClaim, _now: DateTime<Utc>) -> Result<(), KernelError> {
         Err(KernelError::Unauthorized(
             "token impersonasi ditolak: ImpersonationGuard tidak aktif (fail-closed)".into(),
         ))
@@ -139,7 +135,9 @@ mod tests {
         };
         assert!(!bad.is_valid());
 
-        assert!(validate_start_impersonation(&base_claims(Some(imp.clone())), &policy, "debug", 300).is_err());
+        assert!(
+            validate_start_impersonation(&base_claims(Some(imp.clone())), &policy, "debug", 300).is_err()
+        );
         assert!(validate_start_impersonation(&base_claims(None), &policy, "", 300).is_err());
         assert!(validate_start_impersonation(&base_claims(None), &policy, "debug", 9999).is_err());
         assert!(validate_start_impersonation(&base_claims(None), &policy, "investigasi tiket", 300).is_ok());

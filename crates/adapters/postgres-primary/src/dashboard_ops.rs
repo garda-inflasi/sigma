@@ -112,7 +112,7 @@ impl PgOps0510 {
     /// report is a real zero.
     pub async fn dashboard_dasar(&self, dari: NaiveDate, sampai: NaiveDate) -> Result<Dasar, KernelError> {
         let (lapangan, stok): (bool, bool) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM entri_harga WHERE status <> 'DRAF' AND dicatat_pada >= $1 AND dicatat_pada < $2),
+            "SELECT EXISTS (SELECT 1 FROM entri_harga WHERE status NOT IN ('DRAF', 'KONFLIK') AND dicatat_pada >= $1 AND dicatat_pada < $2),
                     EXISTS (SELECT 1 FROM stok_cold_storage)",
         )
         .bind(awal_hari(dari))
@@ -270,7 +270,7 @@ impl PgOps0510 {
                   GROUP BY kabupaten_kode
              ), entri AS (
                  SELECT p.kabupaten_kode, COUNT(*) AS n FROM entri_harga e JOIN pasar p ON p.kode = e.pasar_id
-                  WHERE e.tipe = 'KONSUMEN' AND e.status <> 'DRAF' AND e.dicatat_pada >= $2 AND e.dicatat_pada < $3
+                  WHERE e.tipe = 'KONSUMEN' AND e.status NOT IN ('DRAF', 'KONFLIK') AND e.dicatat_pada >= $2 AND e.dicatat_pada < $3
                   GROUP BY p.kabupaten_kode
              )
              SELECT to_jsonb(x) FROM (
@@ -303,11 +303,11 @@ impl PgOps0510 {
                             en.entri_hari_ini, (SELECT COUNT(*) FROM komoditas WHERE status = 'AKTIF') AS target_harian,
                             (SELECT COUNT(*) FROM entri_harga e WHERE e.petugas_id = p.id AND e.status = 'DIAJUKAN') AS menunggu_validasi,
                             en.ditolak_jendela,
-                            (SELECT MAX(e.dicatat_pada) FROM entri_harga e WHERE e.petugas_id = p.id AND e.status <> 'DRAF') AS entri_terakhir_pada,
+                            (SELECT MAX(e.dicatat_pada) FROM entri_harga e WHERE e.petugas_id = p.id AND e.status NOT IN ('DRAF', 'KONFLIK')) AS entri_terakhir_pada,
                             tg.tugas_aktif, tg.tugas_selesai, tg.tugas_terlambat
                        FROM pengguna p JOIN kabupaten kb ON kb.kode = p.kabupaten_kode
                       CROSS JOIN LATERAL (
-                            SELECT COUNT(*) FILTER (WHERE e.tipe = 'KONSUMEN' AND e.status <> 'DRAF' AND e.dicatat_pada >= $2) AS entri_hari_ini,
+                            SELECT COUNT(*) FILTER (WHERE e.tipe = 'KONSUMEN' AND e.status NOT IN ('DRAF', 'KONFLIK') AND e.dicatat_pada >= $2) AS entri_hari_ini,
                                    COUNT(*) FILTER (WHERE e.status = 'DITOLAK') AS ditolak_jendela
                               FROM entri_harga e
                              WHERE e.petugas_id = p.id AND e.dicatat_pada >= $4 AND e.dicatat_pada < $3) en

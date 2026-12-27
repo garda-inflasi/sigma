@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH audit AS (\n                 SELECT waktu, 'a' || id AS urut,\n                        CASE WHEN aksi NOT IN ('LOGIN', 'SSO_LOGIN') THEN 'KELUAR'\n                             WHEN hasil = 'BERHASIL' THEN 'MASUK' ELSE 'GAGAL' END AS jenis,\n                        CASE WHEN aksi = 'SSO_LOGIN' OR metadata->>'metode' = 'sso_google' THEN 'GOOGLE'\n                             WHEN aksi = 'LOGIN' THEN 'SANDI' END AS metode,\n                        metadata->'sesi' AS sesi, user_agent, ip\n                   FROM audit_log\n                  WHERE aktor_id = $1\n                    AND aksi IN ('LOGIN', 'SSO_LOGIN', 'LOGOUT', 'LOGOUT_ALL', 'REVOKE_SESSION', 'TOKEN_REUSE')\n                    AND ($2::timestamptz IS NULL OR waktu <= $2)\n                    AND ($2::timestamptz IS NULL OR (waktu, ('a' || id) COLLATE \"C\") < ($2, $3::text COLLATE \"C\"))\n                  ORDER BY waktu DESC, ('a' || id) COLLATE \"C\" DESC LIMIT $4),\n               gagal AS (\n                 SELECT attempted_at AS waktu, 'g' || id AS urut, ip\n                   FROM login_attempts\n                  WHERE user_id = $1 AND NOT success\n                    AND ($2::timestamptz IS NULL OR attempted_at <= $2)\n                    AND ($2::timestamptz IS NULL\n                         OR (attempted_at, ('g' || id) COLLATE \"C\") < ($2, $3::text COLLATE \"C\"))\n                  ORDER BY attempted_at DESC, ('g' || id) COLLATE \"C\" DESC LIMIT $4),\n               segar AS (\n                 SELECT MAX(last_used_at) AS waktu, 'r' || family_id AS urut,\n                        (ARRAY_AGG(jsonb_build_object('nama', perangkat_nama, 'platform', platform,\n                                                      'user_agent', user_agent, 'kota', kota) ORDER BY id DESC))[1] AS sesi\n                   FROM refresh_tokens\n                  WHERE user_id = $1 AND impersonasi_id IS NULL\n                  GROUP BY family_id HAVING BOOL_OR(rotated_at IS NOT NULL))\n               SELECT waktu AS \"waktu!\", urut AS \"urut!\", jenis AS \"jenis!\", metode, sesi->>'nama' AS nama,\n                      sesi->>'platform' AS platform, COALESCE(sesi->>'user_agent', user_agent) AS user_agent,\n                      sesi->>'kota' AS kota, ip\n                 FROM (SELECT waktu, urut, jenis, metode, sesi, user_agent, ip FROM audit\n                       UNION ALL SELECT waktu, urut, 'GAGAL', NULL, NULL, NULL, ip FROM gagal\n                       UNION ALL SELECT waktu, urut, 'REFRESH', NULL, sesi, NULL, NULL FROM segar\n                        WHERE $2::timestamptz IS NULL OR (waktu, urut COLLATE \"C\") < ($2, $3::text COLLATE \"C\")) k\n                ORDER BY waktu DESC, urut COLLATE \"C\" DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waktu!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "urut!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "jenis!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "metode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "nama",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "platform",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "user_agent",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "kota",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "ip",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5a652e5b080d5fb19227dc8af35fded74067ac97b3eca7ceb55e2d18007557b4"
+}

@@ -1,0 +1,118 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.idempotency_key, e.komoditas_kode, k.nama AS komoditas_nama, e.pasar_id,\n                      p.nama AS pasar_nama, e.tipe::text AS \"tipe!\", e.harga, e.status::text AS \"status!\",\n                      e.dicatat_pada, e.lat, e.lng, e.dalam_geofence, e.alasan_penolakan,\n                      (SELECT MAX(v.versi) FROM entri_harga_versi v WHERE v.entri_id = e.id) AS versi,\n                      EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id) AS \"ada_foto!\"\n                 FROM entri_harga e\n                 JOIN komoditas k ON k.kode = e.komoditas_kode\n                 JOIN pasar p ON p.kode = e.pasar_id\n                WHERE e.petugas_id = $1\n                  AND ($2::text IS NULL OR e.status = $2::text::status_entri)\n                  AND ($3::timestamptz IS NULL OR (e.dicatat_pada >= $3 AND e.dicatat_pada < $4))\n                  AND ($5::timestamptz IS NULL OR (e.dicatat_pada, e.id) < ($5, $6::bigint))\n                ORDER BY e.dicatat_pada DESC, e.id DESC LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "komoditas_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "komoditas_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "pasar_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "pasar_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "harga",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "dicatat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "lat",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 11,
+        "name": "lng",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 12,
+        "name": "dalam_geofence",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 13,
+        "name": "alasan_penolakan",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "versi",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 15,
+        "name": "ada_foto!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      false,
+      true,
+      true,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "f853560553cc5138940fa9db027b26327c2e0b9e5b6dd11a706fc60036155565"
+}

@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, nama, email, peran::text AS \"peran!\", lembaga, kabupaten_kode, status = 'AKTIF' AS \"is_aktif!\",\n                  wajib_ganti_password, mfa_aktif, mfa_wajib, password_hash, mfa_secret, mfa_langkah_terakhir\n             FROM pengguna WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "peran!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "lembaga",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "kabupaten_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_aktif!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "wajib_ganti_password",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "mfa_aktif",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "mfa_wajib",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "password_hash",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "mfa_secret",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "mfa_langkah_terakhir",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "662f8684c3c738eaefe6dc426698572df983203db6208913272d95a08ad1c0d0"
+}

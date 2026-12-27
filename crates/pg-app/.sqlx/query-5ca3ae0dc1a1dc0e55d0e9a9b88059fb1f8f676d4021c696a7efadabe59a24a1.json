@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) > 0 AS \"is_hidup!\", COALESCE(BOOL_OR(token_hash = $2), FALSE) AS \"is_utuh!\"\n                 FROM refresh_tokens\n                WHERE family_id = $1 AND revoked_at IS NULL AND rotated_at IS NULL AND expires_at > NOW()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_hidup!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_utuh!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "5ca3ae0dc1a1dc0e55d0e9a9b88059fb1f8f676d4021c696a7efadabe59a24a1"
+}

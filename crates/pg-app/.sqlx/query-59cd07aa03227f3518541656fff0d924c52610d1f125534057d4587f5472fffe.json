@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET status = 'AKTIF', diupdate_pada = NOW() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59cd07aa03227f3518541656fff0d924c52610d1f125534057d4587f5472fffe"
+}

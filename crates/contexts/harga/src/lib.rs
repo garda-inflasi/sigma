@@ -1,8 +1,12 @@
 //! Pure price & validation bounded context: 3-role SoD (`000128`), `CakupanPeran`,
 //! `kernel::Rupiah` (zero `f64`), versioning, and lineage.
 
-pub mod transisi;
-pub mod validasi;
+pub mod application;
+pub mod domain;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+pub use domain::{transisi, validasi};
 
 use chrono::{DateTime, Utc};
 use kernel::{KernelError, Rupiah};
@@ -106,15 +110,13 @@ impl EntriHarga {
         }
         if self.pencatat_id == publisher_id {
             return Err(SodViolation {
-                reason: "pelanggaran SoD: pencatat tidak boleh mempublikasikan entrinya sendiri"
-                    .into(),
+                reason: "pelanggaran SoD: pencatat tidak boleh mempublikasikan entrinya sendiri".into(),
                 audit_hasil: "DITOLAK",
             });
         }
         if self.validator_id == Some(publisher_id) {
             return Err(SodViolation {
-                reason: "pelanggaran SoD: validator tidak boleh mempublikasikan entri yang sama"
-                    .into(),
+                reason: "pelanggaran SoD: validator tidak boleh mempublikasikan entri yang sama".into(),
                 audit_hasil: "DITOLAK",
             });
         }

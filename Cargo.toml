@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "xtask",
     "apps/api",
+    "apps/api-mobile",
     "apps/crawler",
     "apps/ml",
     "apps/worker",
@@ -23,6 +24,7 @@ members = [
     "crates/contexts/ingestion",
     "crates/contexts/harga",
     "crates/contexts/lapangan",
+    "crates/contexts/notifikasi",
     "crates/contexts/dashboard",
     "crates/contexts/ews",
     "crates/contexts/prediksi",
@@ -40,13 +42,17 @@ members = [
     "crates/adapters/postgres-primary",
     "crates/adapters/redis",
     "crates/adapters/object-store",
+    "crates/adapters/gambar",
     "crates/adapters/ingestion-connectors",
     "crates/adapters/routing-valhalla",
     "crates/adapters/llm-claude",
     "crates/adapters/webpush",
+    "crates/adapters/fcm",
     "crates/adapters/http-core",
     "crates/adapters/http-api",
     "crates/adapters/http-admin",
+    "crates/adapters/http-mobile",
+    "crates/adapters/http-wiring",
     "crates/ml/ml-domain",
     "crates/ml/ml-data",
     "crates/ml/ml-features",
@@ -58,6 +64,8 @@ members = [
     "crates/ml/ml-memory",
     "crates/ml/ml-tsfm",
 ]
+# SDK aplikasi punya workspace, toolchain, dan Cargo.lock sendiri (docs/arch/api-mobile.md).
+exclude = ["mobile"]
 
 [workspace.package]
 version = "0.2.0"
@@ -93,6 +101,7 @@ jsonwebtoken = { version = "9", default-features = false }
 matchit = "0.8"
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.17", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 object_store = { version = "0.14", features = ["aws"] }
 parquet = { version = "60", default-features = false, features = ["arrow", "zstd"] }
 rand = "0.9"
@@ -110,4 +119,5 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 url = "2"
+utoipa = { version = "6", features = ["chrono", "uuid"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }

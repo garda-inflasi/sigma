@@ -7,6 +7,8 @@ use std::path::Path;
 
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
 use kernel::KernelError;
+use notifikasi::domain::push::JenisPush;
+use pg_shared::outbox::Peristiwa;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -17,6 +19,7 @@ use crate::ews_ops::{HasilEvaluasi, picu_tindak_lanjut};
 use crate::ops_05_10::PgOps0510;
 use crate::audit_ops::verify_audit_chain_live;
 use crate::audit_tx::{AuditWriteEvent, record_audit_tx};
+use crate::push_ops::{bersihkan_push_tx, sebar_push_tx};
 use crate::siklus_engine;
 use crate::try_advisory_xact_lock;
 
@@ -71,21 +74,8 @@ pub async fn enqueue_outbox_tx(
     payload: &Value,
     max_attempts: i32,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, payload, max_attempts)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (event_id) DO NOTHING",
-    )
-    .bind(event_id)
-    .bind(event_type)
-    .bind(aggregate_type)
-    .bind(aggregate_id)
-    .bind(payload)
-    .bind(max_attempts.max(1))
-    .execute(&mut **tx)
-    .await
-    .map_err(|e| KernelError::Internal(format!("enqueue outbox gagal: {e}")))?;
-    Ok(())
+    let p = Peristiwa { event_id, event_type, aggregate_type, aggregate_id, payload: payload.clone(), max_attempts };
+    pg_shared::outbox::tulis(tx, &p).await.map_err(|e| KernelError::Internal(format!("enqueue outbox gagal: {e}")))
 }
 
 /// Parse the `-- +goose Up` SQL section from a goose migration file.
@@ -295,26 +285,20 @@ impl PgWorkerOps {
             let attempts: i32 = row.get("attempts");
             let max_attempts: i32 = row.get("max_attempts");
 
-            let dispatch_res = match event_type.as_str() {
-                "EwsAlertTriggered" => {
-                    // Savepoint: a failed statement would otherwise abort the whole batch, so the event could
-                    // neither be retried nor moved to the dead letters.
-                    let mut event_tx = tx
-                        .begin()
-                        .await
-                        .map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
-                    let handled = self.consume_ews_alert_triggered_tx(&mut event_tx, event_id, &payload).await;
-                    match &handled {
-                        Ok(()) => event_tx.commit().await,
-                        Err(_) => event_tx.rollback().await,
-                    }
-                    .map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
-                    handled
-                }
-                other => Err(KernelError::Validation(format!(
-                    "event_type outbox tidak dikenal: {other}"
-                ))),
+            // Savepoint: a failed statement would otherwise abort the whole batch, so the event could neither be
+            // retried nor moved to the dead letters.
+            let mut event_tx =
+                tx.begin().await.map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
+            let dispatch_res = match (event_type.as_str(), JenisPush::parse(&event_type)) {
+                ("EwsAlertTriggered", _) => self.consume_ews_alert_triggered_tx(&mut event_tx, event_id, &payload).await,
+                (_, Some(jenis)) => sebar_push_tx(&mut event_tx, event_id, jenis, &payload).await,
+                (other, None) => Err(KernelError::Validation(format!("event_type outbox tidak dikenal: {other}"))),
             };
+            match &dispatch_res {
+                Ok(()) => event_tx.commit().await,
+                Err(_) => event_tx.rollback().await,
+            }
+            .map_err(|e| KernelError::Internal(format!("outbox savepoint gagal: {e}")))?;
 
             match dispatch_res {
                 Ok(()) => {
@@ -614,6 +598,9 @@ impl PgWorkerOps {
             0
         };
 
+        // After the sessions: devices of a session that was just deleted go too.
+        let (d_push, d_notif) = bersihkan_push_tx(&mut tx, b).await?;
+
         tx.commit()
             .await
             .map_err(|e| KernelError::Internal(format!("auth cleanup commit gagal: {e}")))?;
@@ -622,6 +609,8 @@ impl PgWorkerOps {
             "refresh_tokens": d_rt,
             "password_reset_tokens": d_prt,
             "login_attempts": d_la,
+            "perangkat_push": d_push,
+            "notifikasi_perangkat": d_notif,
         })))
     }
 

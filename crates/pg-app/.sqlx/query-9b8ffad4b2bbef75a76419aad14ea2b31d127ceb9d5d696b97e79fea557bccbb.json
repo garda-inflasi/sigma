@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM refresh_tokens\n                 WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL AND rotated_at IS NULL\n                   AND impersonasi_id IS NULL AND expires_at > NOW()) AS \"ada!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ada!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9b8ffad4b2bbef75a76419aad14ea2b31d127ceb9d5d696b97e79fea557bccbb"
+}

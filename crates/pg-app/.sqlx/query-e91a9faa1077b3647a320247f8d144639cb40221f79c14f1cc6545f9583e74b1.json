@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lampiran_entri (entri_id, lokasi_objek, mime, ukuran, checksum, dibuat_pada)\n             VALUES ($1, $2, $3, $4, $5, clock_timestamp()) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e91a9faa1077b3647a320247f8d144639cb40221f79c14f1cc6545f9583e74b1"
+}

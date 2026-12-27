@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH tempo AS (\n                 SELECT n.id, n.percobaan < $5 AS sisa,\n                        u.status = 'AKTIF'\n                        AND EXISTS (SELECT 1 FROM refresh_tokens r\n                             WHERE r.family_id = p.sesi_id AND r.user_id = p.pengguna_id AND r.revoked_at IS NULL\n                               AND r.rotated_at IS NULL AND r.expires_at > NOW())\n                        AND CASE n.jenis\n                              WHEN 'TUGAS_BARU' THEN EXISTS (SELECT 1 FROM tugas_lapangan t\n                                   WHERE t.id = ANY(n.rujukan::bigint[]) AND t.petugas_id = p.pengguna_id AND t.status <> 'SELESAI')\n                              WHEN 'TUGAS_TENGGAT' THEN EXISTS (SELECT 1 FROM tugas_lapangan t\n                                   WHERE t.id = ANY(n.rujukan::bigint[]) AND t.petugas_id = p.pengguna_id AND t.status <> 'SELESAI' AND t.tenggat > $1)\n                              WHEN 'HARGA_DITOLAK' THEN EXISTS (SELECT 1 FROM entri_harga e\n                                   WHERE e.id = ANY(n.rujukan::bigint[]) AND e.status = 'DITOLAK')\n                              WHEN 'HARGA_KONFLIK' THEN EXISTS (SELECT 1 FROM entri_harga e\n                                   WHERE e.id = ANY(n.rujukan::bigint[]) AND e.status = 'KONFLIK')\n                              ELSE EXISTS (SELECT 1 FROM kode_etik e WHERE e.aktif AND e.versi = ANY(n.rujukan))\n                                   AND NOT EXISTS (SELECT 1 FROM persetujuan_kode_etik s\n                                        WHERE s.user_id = p.pengguna_id AND s.versi = ANY(n.rujukan))\n                            END AS berguna\n                   FROM notifikasi_perangkat n\n                   JOIN perangkat_push p ON p.id = n.perangkat_push_id\n                   JOIN pengguna u ON u.id = p.pengguna_id\n                  WHERE n.status = 'MENUNGGU' AND n.jadwal_berikut <= $1 AND (NOT $2 OR n.jenis = ANY($3))\n                  ORDER BY (n.jenis = ANY($3)) DESC, n.jadwal_berikut, n.id\n                  LIMIT $4 FOR UPDATE OF n SKIP LOCKED\n               ), diambil AS (\n                 UPDATE notifikasi_perangkat n\n                    SET status = CASE WHEN NOT t.berguna THEN 'DIBATALKAN' WHEN NOT t.sisa THEN 'GAGAL'\n                                      ELSE 'MENUNGGU' END,\n                        galat = CASE WHEN t.berguna AND NOT t.sisa THEN 'worker berhenti saat mengirim'\n                                     ELSE n.galat END,\n                        percobaan = n.percobaan + (t.berguna AND t.sisa)::int,\n                        jadwal_berikut = $6\n                   FROM tempo t WHERE n.id = t.id\n                 RETURNING n.id, n.event_id, n.perangkat_push_id, n.jenis, n.rujukan, n.percobaan, n.status\n               )\n               SELECT d.id, d.event_id, d.perangkat_push_id, d.jenis, d.rujukan, d.percobaan, p.token\n                 FROM diambil d JOIN perangkat_push p ON p.id = d.perangkat_push_id\n                WHERE d.status = 'MENUNGGU'\n                ORDER BY (d.jenis = ANY($3)) DESC, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "event_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "perangkat_push_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "jenis",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "rujukan",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "percobaan",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "token",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Bool",
+        "TextArray",
+        "Int8",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "35ce2ecce6924d52e83f7cec09e42be29af94b32dc615187bbab3e6a28c57d76"
+}

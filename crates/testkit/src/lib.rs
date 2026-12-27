@@ -171,6 +171,29 @@ pub async fn apply_goose_migrations(
     run_goose_migrations(&pool, dir, dry_run).await
 }
 
+/// Store a web session of 24 hours whose refresh token has `hash`, as if the account had signed in; returns its id.
+pub async fn buat_sesi(
+    pool: &sqlx::PgPool,
+    pengguna_id: uuid::Uuid,
+    hash: &str,
+    user_agent: Option<&str>,
+) -> Result<uuid::Uuid, sqlx::Error> {
+    let (id, kini) = (uuid::Uuid::new_v4(), Utc::now());
+    let token = pg_shared::sesi::BarisToken {
+        user_id: pengguna_id,
+        family_id: id,
+        hash,
+        sesi_mulai: kini,
+        dibuat: kini,
+        kedaluwarsa: kini + chrono::Duration::hours(24),
+        klien: "WEB",
+        user_agent,
+        ..Default::default()
+    };
+    pg_shared::sesi::simpan_token(&mut *pool.acquire().await?, &token).await?;
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

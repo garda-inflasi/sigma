@@ -43,6 +43,7 @@ describe("activeNav", () => {
       NAV.find((g) => g.grup === "Data")?.items.map((i) => i.label),
       [
         "Validasi harga",
+        "Tugas lapangan",
         "Sumber data & API",
         "Katalog indikator",
         "Kalender Aceh",

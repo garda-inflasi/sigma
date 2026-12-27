@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET mfa_langkah_terakhir = $2, diupdate_pada = NOW()\n              WHERE id = $1 AND mfa_langkah_terakhir < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "155b339fa3e424446cad084a25d85a0d970cfc4617cc0a2b4d8bcd3be4cc02c7"
+}

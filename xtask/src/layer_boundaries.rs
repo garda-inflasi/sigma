@@ -18,6 +18,78 @@ struct Package {
     id: String,
     name: String,
     manifest_path: String,
+    /// Registry of a downloaded crate; workspace members have none.
+    source: Option<String>,
+}
+
+/// Normal dependencies of the workspace, by crate name.
+#[derive(Debug)]
+pub struct Graf {
+    paket: Vec<Package>,
+    id_ke_nama: BTreeMap<String, String>,
+    nama_ke_id: BTreeMap<String, String>,
+    tepi: BTreeMap<String, Vec<String>>,
+}
+
+impl Graf {
+    pub fn dari_json(json: &str) -> Result<Self, String> {
+        let meta: Metadata =
+            serde_json::from_str(json).map_err(|e| format!("gagal parse cargo metadata JSON: {e}"))?;
+        let resolve = meta
+            .resolve
+            .ok_or("cargo metadata JSON tidak memuat field `resolve`")?;
+        let tepi = resolve
+            .nodes
+            .into_iter()
+            .map(|n| {
+                (
+                    n.id,
+                    n.deps.into_iter().filter(is_normal_dep).map(|d| d.pkg).collect(),
+                )
+            })
+            .collect();
+        Ok(Self {
+            id_ke_nama: meta
+                .packages
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone()))
+                .collect(),
+            nama_ke_id: meta
+                .packages
+                .iter()
+                .map(|p| (p.name.clone(), p.id.clone()))
+                .collect(),
+            paket: meta.packages,
+            tepi,
+        })
+    }
+
+    /// Name and manifest path of every workspace member.
+    pub fn paket_lokal(&self) -> Vec<(String, String)> {
+        self.paket
+            .iter()
+            .filter(|p| p.source.is_none())
+            .map(|p| (p.name.clone(), p.manifest_path.clone()))
+            .collect()
+    }
+
+    /// The crates of `dilarang` that `asal` reaches, each with the chain that leads there.
+    pub fn terjangkau(&self, asal: &str, dilarang: &[&str]) -> Vec<(String, Vec<String>)> {
+        self.nama_ke_id
+            .get(asal)
+            .map(|id| find_forbidden_reachable(id, &self.tepi, &self.id_ke_nama, dilarang))
+            .unwrap_or_default()
+    }
+
+    pub fn langsung(&self, asal: &str) -> Vec<String> {
+        self.nama_ke_id
+            .get(asal)
+            .and_then(|id| self.tepi.get(id))
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.id_ke_nama.get(id).cloned())
+            .collect()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,22 +127,54 @@ pub struct BoundaryRule {
 pub const RULES: &[BoundaryRule] = &[
     BoundaryRule {
         crate_name: "kernel",
-        forbidden: &["axum", "sqlx", "redis", "object_store", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "axum",
+            "sqlx",
+            "redis",
+            "object_store",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "Shared kernel must remain framework- and I/O-free",
     },
     BoundaryRule {
         crate_name: "domain",
-        forbidden: &["axum", "sqlx", "redis", "object_store", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "axum",
+            "sqlx",
+            "redis",
+            "object_store",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "Domain crate must remain pure",
     },
     BoundaryRule {
         crate_name: "ml-core",
-        forbidden: &["axum", "sqlx", "redis", "object_store", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "axum",
+            "sqlx",
+            "redis",
+            "object_store",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "ML core crate must remain pure",
     },
     BoundaryRule {
         crate_name: "ml-domain",
-        forbidden: &["axum", "sqlx", "redis", "object_store", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "axum",
+            "sqlx",
+            "redis",
+            "object_store",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "Legacy ml-domain must remain pure",
     },
     BoundaryRule {
@@ -109,13 +213,49 @@ pub const RULES: &[BoundaryRule] = &[
         reason: "api binary must not pull ml-core or pg-ml",
     },
     BoundaryRule {
+        crate_name: "http-wiring",
+        forbidden: &[
+            "http-admin",
+            "http-mobile",
+            "ml-core",
+            "pg-ml",
+            "mongodb",
+            "pgvector",
+        ],
+        reason: "shared composition must not know which routes a binary serves",
+    },
+    BoundaryRule {
+        crate_name: "api-mobile",
+        forbidden: &["http-admin", "ml-core", "pg-ml", "mongodb", "pgvector"],
+        reason: "admin routes need a server-side client key and must never be in the mobile binary",
+    },
+    BoundaryRule {
         crate_name: "crawler-core",
-        forbidden: &["axum", "sqlx", "redis", "object_store", "reqwest", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "axum",
+            "sqlx",
+            "redis",
+            "object_store",
+            "reqwest",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "crawler-core must remain pure (no HTTP, DB, Redis, or object-store drivers)",
     },
     BoundaryRule {
         crate_name: "crawler",
-        forbidden: &["domain", "http-api", "http-admin", "pg-app", "pg-ml", "ml-core", "mongodb", "pgvector", "lance"],
+        forbidden: &[
+            "domain",
+            "http-api",
+            "http-admin",
+            "pg-app",
+            "pg-ml",
+            "ml-core",
+            "mongodb",
+            "pgvector",
+            "lance",
+        ],
         reason: "crawler binary must remain isolated from web/app domain and ML internals",
     },
 ];
@@ -130,8 +270,8 @@ fn is_normal_dep(dep: &ResolveDep) -> bool {
 
 /// Evaluate all isolation rules against raw `cargo metadata --format-version 1` JSON.
 pub fn check_metadata_json(json_str: &str, rules: &[BoundaryRule]) -> Result<Vec<String>, String> {
-    let meta: Metadata = serde_json::from_str(json_str)
-        .map_err(|e| format!("gagal parse cargo metadata JSON: {e}"))?;
+    let meta: Metadata =
+        serde_json::from_str(json_str).map_err(|e| format!("gagal parse cargo metadata JSON: {e}"))?;
     let resolve = meta
         .resolve
         .ok_or_else(|| "cargo metadata JSON tidak memuat field `resolve`".to_string())?;
@@ -184,12 +324,18 @@ pub fn check_metadata_json(json_str: &str, rules: &[BoundaryRule]) -> Result<Vec
     }
 
     // Legacy guard: keep every `crates/contexts/*` free of frameworks/drivers during transition.
-    let legacy_forbidden = &["axum", "sqlx", "redis", "object_store", "mongodb", "pgvector", "lance"];
+    let legacy_forbidden = &[
+        "axum",
+        "sqlx",
+        "redis",
+        "object_store",
+        "mongodb",
+        "pgvector",
+        "lance",
+    ];
     for ctx_name in pure_context_crates {
         if let Some(root_id) = name_to_id.get(&ctx_name) {
-            for (target, path) in
-                find_forbidden_reachable(root_id, &adj, &id_to_name, legacy_forbidden)
-            {
+            for (target, path) in find_forbidden_reachable(root_id, &adj, &id_to_name, legacy_forbidden) {
                 violations.push(format!(
                     "[FAIL] {} -> {} (legacy context purity) | chain: {}",
                     ctx_name,
@@ -269,9 +415,17 @@ pub fn run_check() -> Result<(), String> {
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let json_str = String::from_utf8(output.stdout)
-        .map_err(|e| format!("output cargo metadata bukan UTF-8: {e}"))?;
-    let violations = check_metadata_json(&json_str, RULES)?;
+    let json_str =
+        String::from_utf8(output.stdout).map_err(|e| format!("output cargo metadata bukan UTF-8: {e}"))?;
+    let mut violations = check_metadata_json(&json_str, RULES)?;
+    let aturan = crate::aturan::periksa(&Graf::dari_json(&json_str)?);
+    if aturan.is_empty() {
+        println!("[OK]   R1-R6");
+    }
+    violations.extend(aturan);
+    let akar = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    violations.extend(crate::sql_bintang::periksa(&akar)?);
+    violations.extend(crate::mobile::periksa(&akar)?);
     if violations.is_empty() {
         println!("check-arch: SEMUA BATAS ARSITEKTUR LULUS");
         Ok(())

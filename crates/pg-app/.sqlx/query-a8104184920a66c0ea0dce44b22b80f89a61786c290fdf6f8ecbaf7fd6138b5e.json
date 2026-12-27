@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tugas_lapangan SET judul = $2, pasar_id = $3, komoditas = $4, tipe = $5::text::tipe_harga,\n                    tenggat = $6, target = $7, petugas_id = $8 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "TextArray",
+        "Text",
+        "Timestamptz",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a8104184920a66c0ea0dce44b22b80f89a61786c290fdf6f8ecbaf7fd6138b5e"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT batas_min, batas_maks FROM batas_harga\n              WHERE komoditas_kode = $1 AND (kabupaten_kode = $2 OR kabupaten_kode IS NULL)\n                AND berlaku_dari <= ($3::timestamptz AT TIME ZONE 'Asia/Jakarta')::date\n              ORDER BY (kabupaten_kode IS NULL), berlaku_dari DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "batas_min",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "batas_maks",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "47e46195489f8b6301fafb2877e4a99a8ca2ead3ecf5c4c87d533197c1c86c20"
+}

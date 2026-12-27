@@ -1,9 +1,16 @@
 //! Audit trail, policy brief, field work and cold storage against PostgreSQL: the shapes the web reads and the rules behind them.
 
+use std::sync::Arc;
+
 use chrono::{Duration, NaiveDate, Utc};
 use cold_storage::Volume;
+use http_api::lapangan::{acuan_json, detail_tugas_json, kode_etik_json, persetujuan_json, tugas_json};
 use kernel::{KernelError, Principal};
+use lapangan::application::ports::inbound::{DetailTugasQuery, SelesaikanTugasCommand, SetujuiKodeEtikCommand, TugasSayaQuery};
+use lapangan::application::{LapanganError, LapanganUseCases};
+use lapangan::domain::tugas::{Cakupan, TugasId};
 use policy_brief::{Konteks, PENYUSUN_TEMPLAT, render, susun_templat};
+use object_store_adapter::foto::FotoLokal;
 use postgres_primary::{
     AksiLot, AuditListQuery, AuditWriteEvent, CakupanPeran, DrafBrief, Pembacaan, PermintaanTransaksi, SaringStok, UbahFasilitas, UserListQuery, EKSPOR_PENGGUNA_MAKS_BARIS, PgAdminMasterOps, PgConfig, PgDomainRepo, PgG1Repo, PgOps0510, PgOps1116, PgWorkerOps,
     connect_pool, record_audit_tx, verify_audit_chain_live,
@@ -170,10 +177,53 @@ async fn a_brief_uses_stored_figures_and_is_approved_by_someone_else() {
     bersihkan().await;
 }
 
+fn cakupan(c: &CakupanPeran) -> Cakupan {
+    Cakupan { semua: c.semua, kabupaten_kode: c.kabupaten_kode.clone(), pemilik_id: c.pemilik_id }
+}
+
+async fn terjangkau(uc: &LapanganUseCases, ids: &[i64], c: &CakupanPeran) -> usize {
+    let ids: Vec<TugasId> = ids.iter().map(|id| TugasId::new(*id).unwrap()).collect();
+    uc.jangkauan_tugas.jalankan(&ids, &cakupan(c)).await.unwrap()
+}
+
+async fn tandai_selesai(uc: &LapanganUseCases, ids: &[i64], c: &CakupanPeran, aktor_id: Uuid, p: &Principal) -> usize {
+    let tugas_ids = ids.iter().map(i64::to_string).collect();
+    let cmd = SelesaikanTugasCommand { aktor_id, pelaku: p.clone(), cakupan: cakupan(c), tugas_ids };
+    uc.selesaikan_tugas.jalankan(cmd).await.unwrap().diperbarui.len()
+}
+
+async fn tugas_daftar(uc: &LapanganUseCases, c: &CakupanPeran) -> Vec<Value> {
+    let semua = uc.tugas_saya.jalankan(TugasSayaQuery { cakupan: cakupan(c), status: None }).await.unwrap();
+    semua.iter().map(tugas_json).collect()
+}
+
+async fn tugas_detail(uc: &LapanganUseCases, rujukan: &str, c: &CakupanPeran) -> Option<Value> {
+    let query = DetailTugasQuery { cakupan: cakupan(c), rujukan: rujukan.into() };
+    match uc.detail_tugas.jalankan(query).await {
+        Ok((tugas, rincian)) => Some(detail_tugas_json(&tugas, &rincian)),
+        Err(LapanganError::TugasTidakDitemukan) => None,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+async fn kode_etik(uc: &LapanganUseCases, id: Uuid) -> Option<Value> {
+    match uc.kode_etik_aktif.jalankan(id).await {
+        Ok(k) => Some(kode_etik_json(&k)),
+        Err(LapanganError::KodeEtikTidakAda) => None,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+async fn setujui(uc: &LapanganUseCases, pengguna_id: Uuid, versi: &str, p: &Principal) -> Result<Value, LapanganError> {
+    let cmd = SetujuiKodeEtikCommand { pengguna_id, pelaku: p.clone(), versi: versi.into() };
+    uc.setujui_kode_etik.jalankan(cmd).await.map(|p| persetujuan_json(&p))
+}
+
 #[tokio::test]
 async fn field_tasks_close_only_when_filled_and_within_the_scope() {
     let Some(pool) = pool().await else { return };
     let ops = PgOps0510::new(pool.clone());
+    let uc = http_wiring::use_cases::lapangan(pool.clone(), None, Arc::new(FotoLokal::new(std::env::temp_dir())));
     let (petugas, principal) = orang(&pool, "OPS_MAHASISWA", Some("1171")).await;
     let tugas = async |kabupaten: &str, selesai: i32| -> i64 {
         sqlx::query_scalar(
@@ -190,43 +240,43 @@ async fn field_tasks_close_only_when_filled_and_within_the_scope() {
     let (penuh, kurang, jauh) = (tugas("1171", 2).await, tugas("1171", 1).await, tugas("1172", 2).await);
     let milik = CakupanPeran { pemilik_id: Some(petugas), ..CakupanPeran::closed() };
     let sabang = CakupanPeran { kabupaten_kode: Some("1172".into()), ..CakupanPeran::closed() };
-    assert_eq!(ops.lapangan_tugas_terjangkau(&[penuh, kurang, jauh], &sabang).await.unwrap(), 1);
-    assert_eq!(ops.lapangan_tugas_terjangkau(&[penuh], &CakupanPeran::closed()).await.unwrap(), 0);
-    assert_eq!(ops.lapangan_tandai_selesai(&[penuh, jauh], &sabang, petugas, &principal).await.unwrap(), 1);
-    assert_eq!(ops.lapangan_tandai_selesai(&[penuh, kurang, jauh], &milik, petugas, &principal).await.unwrap(), 1, "one is not filled");
+    assert_eq!(terjangkau(&uc, &[penuh, kurang, jauh], &sabang).await, 1);
+    assert_eq!(terjangkau(&uc, &[penuh], &CakupanPeran::closed()).await, 0);
+    assert_eq!(tandai_selesai(&uc, &[penuh, jauh], &sabang, petugas, &principal).await, 1);
+    assert_eq!(tandai_selesai(&uc, &[penuh, kurang, jauh], &milik, petugas, &principal).await, 1, "one is not filled");
 
     sqlx::query("UPDATE tugas_lapangan SET komoditas = '{BWM,BRS-MED}', kode = 'UJI-' || id WHERE id = $1").bind(kurang).execute(&pool).await.unwrap();
-    let daftar = ops.lapangan_tugas(&milik).await.unwrap();
+    let daftar = tugas_daftar(&uc, &milik).await;
     assert_eq!(daftar.len(), 3);
     assert_eq!(daftar[0]["id"], json!(kurang.to_string()), "open tasks come first");
     assert_eq!((&daftar[0]["komoditas"], &daftar[0]["terisi"]), (&json!(["BWM", "BRS-MED"]), &json!(1)));
     assert_eq!(daftar[0]["status"], "TERLAMBAT", "its deadline has passed");
     assert!(daftar[0]["pasar_nama"].is_string());
-    assert!(ops.lapangan_tugas(&CakupanPeran::closed()).await.unwrap().is_empty());
-    let detail = ops.lapangan_tugas_detail(&kurang.to_string(), &milik).await.unwrap().expect("own task");
+    assert!(tugas_daftar(&uc, &CakupanPeran::closed()).await.is_empty());
+    let detail = tugas_detail(&uc, &kurang.to_string(), &milik).await.expect("own task");
     let kode: Vec<&Value> = detail["rincian_komoditas"].as_array().unwrap().iter().map(|r| &r["kode"]).collect();
     assert_eq!(kode, ["BWM", "BRS-MED"], "in the order of the task");
     assert_eq!(detail["rincian_komoditas"][0]["terisi"], false);
-    let lewat_kode = ops.lapangan_tugas_detail(&format!("UJI-{kurang}"), &milik).await.unwrap().unwrap();
+    let lewat_kode = tugas_detail(&uc, &format!("UJI-{kurang}"), &milik).await.unwrap();
     assert_eq!(lewat_kode["id"], detail["id"]);
-    assert_eq!(ops.lapangan_tugas_detail(&jauh.to_string(), &milik).await.unwrap().unwrap()["rincian_komoditas"], json!([]));
+    assert_eq!(tugas_detail(&uc, &jauh.to_string(), &milik).await.unwrap()["rincian_komoditas"], json!([]));
     for (rujukan, c) in [(kurang.to_string(), &sabang), (format!("0{kurang}"), &milik), ("-1".into(), &milik)] {
-        assert_eq!(ops.lapangan_tugas_detail(&rujukan, c).await.unwrap(), None, "{rujukan}");
+        assert_eq!(tugas_detail(&uc, &rujukan, c).await, None, "{rujukan}");
     }
 
     let kinerja = ops.lapangan_kinerja(&milik).await.unwrap();
     assert_eq!(kinerja.len(), 1, "a field worker sees only themselves");
     assert_eq!((&kinerja[0]["petugas_id"], &kinerja[0]["total_tugas"], &kinerja[0]["tugas_selesai"]), (&json!(petugas), &json!(3), &json!(2)));
 
-    let sebelum = ops.lapangan_kode_etik(petugas).await.unwrap().expect("seeded code of ethics");
+    let sebelum = kode_etik(&uc, petugas).await.expect("seeded code of ethics");
     assert_eq!((&sebelum["sudah_setuju"], sebelum.get("disetujui_pada")), (&json!(false), None));
     let versi = sebelum["versi"].as_str().unwrap();
-    let a = ops.lapangan_setujui_kode_etik(petugas, versi, &principal).await.unwrap();
-    assert_eq!(a, ops.lapangan_setujui_kode_etik(petugas, versi, &principal).await.unwrap(), "agreeing twice is one agreement");
-    assert_eq!(ops.lapangan_kode_etik(petugas).await.unwrap().unwrap()["disetujui_pada"], a["disetujui_pada"]);
-    assert!(matches!(ops.lapangan_setujui_kode_etik(petugas, "x", &principal).await, Err(KernelError::NotFound(_))));
+    let a = setujui(&uc, petugas, versi, &principal).await.unwrap();
+    assert_eq!(a, setujui(&uc, petugas, versi, &principal).await.unwrap(), "agreeing twice is one agreement");
+    assert_eq!(kode_etik(&uc, petugas).await.unwrap()["disetujui_pada"], a["disetujui_pada"]);
+    assert!(matches!(setujui(&uc, petugas, "x", &principal).await, Err(LapanganError::KodeEtikVersiLama { .. })));
 
-    let acuan = ops.lapangan_acuan().await.unwrap();
+    let acuan = acuan_json(&uc.acuan.jalankan().await.unwrap());
     assert_eq!(acuan["toleransi"], 0.25);
     let (k, p) = (&acuan["komoditas"][0], &acuan["pasar"][0]);
     assert!(k["harga_acuan"].is_number() && p["lat"].is_number() && p["radius_meter"].is_number(), "{k} {p}");

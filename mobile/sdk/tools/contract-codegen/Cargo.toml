@@ -1,0 +1,18 @@
+[package]
+name = "contract-codegen"
+description = "Generates the SDK types and error map from openapi/mobile.json. Not shipped in the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+prettyplease = "0.2"
+schemars = "0.8"
+serde_json.workspace = true
+syn = { version = "2", features = ["full"] }
+typify = "0.11"

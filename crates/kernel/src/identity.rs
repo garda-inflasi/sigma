@@ -1,6 +1,7 @@
 //! Cross-context actor identity & fail-closed row-scope contracts.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 pub use crate::auth::{ImpersonatedBy, ImpersonationClaim, Principal};
 
@@ -46,7 +47,31 @@ pub enum CakupanPeran {
     OwnOnly(String),
 }
 
+const PERAN_SELURUH_PROVINSI: &[&str] = &[
+    "STRATEGIS_FMIPA",
+    "STRATEGIS_BI",
+    "STRATEGIS_BPS",
+    "STRATEGIS_DJPB",
+    "MANAJER_PROGRAM",
+    "MANAJER_DATA",
+    "MANAJER_KEBIJAKAN",
+    "MANAJER_PEMBIAYAAN",
+    "MANAJER_RISIKO",
+    "MANAJER_MUTU",
+    "ADMIN_SISTEM",
+];
+
 impl CakupanPeran {
+    /// Scope of a role. An unknown role, or a coordinator without a regency, sees only their own rows.
+    pub fn dari_peran(peran: &str, kabupaten_kode: Option<String>, id: Uuid) -> Self {
+        let kabupaten = kabupaten_kode.filter(|k| !k.trim().is_empty());
+        match (peran, kabupaten) {
+            ("OPS_KOORDINATOR" | "OPS_AGREGATOR", Some(kode)) => Self::Kabupaten(kode),
+            (p, _) if PERAN_SELURUH_PROVINSI.contains(&p) => Self::All,
+            _ => Self::OwnOnly(id.to_string()),
+        }
+    }
+
     pub fn allows_kabupaten(&self, kab: &str) -> bool {
         match self {
             Self::All => true,

@@ -65,7 +65,7 @@ impl VapidConfig {
         let public_key = std::env::var("VAPID_PUBLIC_KEY").ok()?.trim().to_string();
         let private_key = std::env::var("VAPID_PRIVATE_KEY").ok()?.trim().to_string();
         let subject = std::env::var("VAPID_SUBJECT")
-            .unwrap_or_else(|_| "mailto:ews@garda-inflasi.id".into())
+            .unwrap_or_else(|_| "mailto:ews@gardainflasi.id".into())
             .trim()
             .to_string();
         if public_key.is_empty() || private_key.is_empty() {
@@ -153,10 +153,7 @@ pub fn validate_push_endpoint(raw: &str, allow_insecure_loopback: bool) -> Resul
         return Err(KernelError::Validation("push endpoint tanpa host".into()));
     };
     let lower = host.to_ascii_lowercase();
-    if lower == "localhost"
-        || lower.ends_with(".local")
-        || lower == "metadata.google.internal"
-    {
+    if lower == "localhost" || lower.ends_with(".local") || lower == "metadata.google.internal" {
         return Err(KernelError::Validation(
             "push endpoint menuju host internal ditolak (SSRF guard)".into(),
         ));
@@ -275,10 +272,7 @@ impl WebPushAdapter {
             .sign(&rng, signing_input.as_bytes())
             .map_err(|_| KernelError::Internal("gagal menandatangani JWT VAPID".into()))?;
         let sig_b64 = URL_SAFE_NO_PAD.encode(sig.as_ref());
-        Ok(format!(
-            "vapid t={signing_input}.{sig_b64}, k={}",
-            cfg.public_key
-        ))
+        Ok(format!("vapid t={signing_input}.{sig_b64}, k={}", cfg.public_key))
     }
 
     /// Encrypt payload per RFC 8291 (`aes128gcm` content coding).
@@ -547,7 +541,9 @@ mod tests {
             make_client_subscription(&format!("http://{addr}/err")),
         ];
 
-        let report = adapter.send_batch(&subs, br#"{"title":"EWS KRITIS"}"#, &store).await;
+        let report = adapter
+            .send_batch(&subs, br#"{"title":"EWS KRITIS"}"#, &store)
+            .await;
         assert_eq!(
             report,
             PushDeliveryReport {

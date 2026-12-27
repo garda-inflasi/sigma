@@ -1,7 +1,10 @@
 //! Lightweight CI governance CLI (`cargo xtask check-arch` | `cargo xtask parity-check`).
 
+mod aturan;
 mod layer_boundaries;
+mod mobile;
 mod parity_check;
+mod sql_bintang;
 
 use std::process::ExitCode;
 

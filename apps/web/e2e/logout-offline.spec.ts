@@ -224,7 +224,8 @@ async function isiForm(page: Page, penanda: string): Promise<void> {
   // Catatan 10+ karakter memenuhi syarat bukti walau harga acuan server mengubah rentang wajar.
   await page.getByPlaceholder(/^Catatan: kondisi pasokan/).fill(penanda);
   const etik = page.getByRole("checkbox", { name: /Kode etik agen lapangan/ });
-  await etik.click();
+  // Sudah tercentang sendiri bila persetujuannya ada di server.
+  await etik.check();
   await expect(etik).toBeChecked();
 }
 
@@ -379,10 +380,13 @@ test("Keluar dengan entri offline: dialog menyebut jumlahnya; Batal dan Kirim du
   await bukaLapangan(page, PENGGUNA_KEDUA, "/lapangan/riwayat");
   expect(await pemilikIdb(page)).not.toBe(pemilikPertama);
   expect(await antreanIdb(page)).toEqual([]);
+  await expect(
+    page.getByRole("heading", { name: "Riwayat entri" }),
+  ).toBeVisible();
   await expect(page.getByText("Menunggu kirim")).toHaveCount(0);
   await expect(page.getByText("Gagal kirim")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Status sinkronisasi: Tersinkron" }),
+    page.getByRole("button", { name: "Status sinkronisasi: Semua terkirim" }),
   ).toBeVisible();
   expect(
     (await bacaCache(page, true))

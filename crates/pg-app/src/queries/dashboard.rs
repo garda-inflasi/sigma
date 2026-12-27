@@ -13,12 +13,11 @@ pub async fn count_published_harga_snapshot(pool: &PgPool) -> Result<i64, Kernel
         .execute(&mut *tx)
         .await
         .map_err(|e| KernelError::Internal(format!("set snapshot isolation gagal: {e}")))?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM public.entri_harga WHERE status = 'DIPUBLIKASI'",
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| KernelError::Internal(format!("count published harga gagal: {e}")))?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM public.entri_harga WHERE status = 'DIPUBLIKASI'")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| KernelError::Internal(format!("count published harga gagal: {e}")))?;
     tx.commit()
         .await
         .map_err(|e| KernelError::Internal(format!("commit snapshot dashboard gagal: {e}")))?;

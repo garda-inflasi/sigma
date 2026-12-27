@@ -54,7 +54,7 @@ require_cmd ssh "ssh tersedia secara default di macOS/Linux."
 cd "$GARDA_ROOT"
 
 compose_app_files="-f compose/compose.yaml -f compose/compose.prod.yaml"
-app_services="api worker ml web"
+app_services="api ml web"
 if [[ "${GATEWAY_MODE:-external}" == "external" ]]; then
   compose_app_files+=" -f compose/compose.gateway.yaml"
 else
@@ -62,7 +62,7 @@ else
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
-  echo_cmd "vm_ssh 'restore .env.tags.prev or tag=${TARGET_TAG:-prev} & docker compose ${compose_app_files} up -d --no-build --no-deps ${app_services}'"
+  echo_cmd "vm_ssh 'restore .env.tags.prev or tag=${TARGET_TAG:-prev} & docker compose ${compose_app_files} up -d --no-build --no-deps ${app_services}, then worker'"
   exit 0
 fi
 
@@ -102,6 +102,7 @@ export MONGO_DB_SAFE="\${MONGO_DB_SAFE:-\${MONGO_DB_PREDICTIONS}}"
 if [ -n "${TARGET_TAG}" ]; then
   export IMAGE_TAG="${TARGET_TAG}"
   export API_IMAGE_TAG="${TARGET_TAG}"
+  export API_MOBILE_IMAGE_TAG="${TARGET_TAG}"
   export WEB_IMAGE_TAG="${TARGET_TAG}"
   export ML_IMAGE_TAG="${TARGET_TAG}"
   export ML_PIPELINE_IMAGE_TAG="${TARGET_TAG}"
@@ -110,6 +111,7 @@ if [ -n "${TARGET_TAG}" ]; then
   cat > ./.env.tags <<EOT
 IMAGE_TAG=${TARGET_TAG}
 API_IMAGE_TAG=${TARGET_TAG}
+API_MOBILE_IMAGE_TAG=${TARGET_TAG}
 WEB_IMAGE_TAG=${TARGET_TAG}
 ML_IMAGE_TAG=${TARGET_TAG}
 ML_PIPELINE_IMAGE_TAG=${TARGET_TAG}
@@ -127,6 +129,7 @@ elif [ -f ./.previous-deploy ]; then
   [ -n "\$prev" ] || { echo "Tidak ada target rollback." >&2; exit 1; }
   export IMAGE_TAG="\$prev"
   export API_IMAGE_TAG="\$prev"
+  export API_MOBILE_IMAGE_TAG="\$prev"
   export WEB_IMAGE_TAG="\$prev"
   export ML_IMAGE_TAG="\$prev"
   export ML_PIPELINE_IMAGE_TAG="\$prev"
@@ -146,6 +149,16 @@ if docker ps -a --format '{{.Names}}' | grep -Eq '^(garda-crawler|garda-ml-worke
   export ML_PIPELINE_IMAGE_TAG="\${ML_PIPELINE_IMAGE_TAG:-\${ML_IMAGE_TAG:-latest}}"
 fi
 
+# API mobile hanya ikut bila dipasang di server ini dan image versi tujuannya ada.
+mobile_service=""
+if docker ps -a --format '{{.Names}}' | grep -qx 'garda-api-mobile'; then
+  if docker image inspect "garda-api-mobile:\${API_MOBILE_IMAGE_TAG:-latest}" >/dev/null 2>&1; then
+    mobile_service="api-mobile"
+  else
+    echo "Image garda-api-mobile:\${API_MOBILE_IMAGE_TAG:-latest} tidak ada; API mobile dibiarkan." >&2
+  fi
+fi
+
 for pair in "api:\${API_IMAGE_TAG}" "web:\${WEB_IMAGE_TAG}" "ml:\${ML_IMAGE_TAG}"; do
   svc="\${pair%%:*}"
   tag="\${pair#*:}"
@@ -155,7 +168,9 @@ for pair in "api:\${API_IMAGE_TAG}" "web:\${WEB_IMAGE_TAG}" "ml:\${ML_IMAGE_TAG}
   }
 done
 
-docker compose --project-directory '${REMOTE_DIR}' ${compose_app_files} \$pipeline_args up -d --no-build --no-deps ${app_services} \$pipeline_services
+docker compose --project-directory '${REMOTE_DIR}' ${compose_app_files} \$pipeline_args up -d --no-build --no-deps ${app_services} \$pipeline_services \$mobile_service
+# Worker terakhir, kebalikan dari deploy: selama API baru masih menulis peristiwa, worker barulah yang mengenalnya.
+docker compose --project-directory '${REMOTE_DIR}' ${compose_app_files} up -d --no-build --no-deps worker
 
 for i in \$(seq 1 10); do
   if docker exec garda-api wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 \

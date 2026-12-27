@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --package xtask --"
+
+# `query!` reads `.sqlx/` instead of the DATABASE_URL in `.env`. `cargo sqlx prepare` turns this off itself.
+[env]
+SQLX_OFFLINE = "true"

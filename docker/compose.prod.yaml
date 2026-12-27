@@ -35,6 +35,36 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
     restart: unless-stopped
 
+  api-mobile:
+    image: garda-api-mobile:${API_MOBILE_IMAGE_TAG:-${IMAGE_TAG:-latest}}
+    build: !reset null
+    ports: !reset []
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 256
+    environment:
+      APP_ENV: production
+      APP_ADDR: "0.0.0.0:8080"
+      OPS_ADDR: "0.0.0.0:9090"
+      APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:?APP_ALLOWED_ORIGINS wajib diisi (origin publik)}"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8}"
+      COOKIE_SECURE: "true"
+      DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:?DB_USER wajib diisi}}:${DB_APP_PASSWORD:-${DB_PASSWORD:?DB_PASSWORD wajib diisi}}@postgres:5432/${DB_NAME:?DB_NAME wajib diisi}?sslmode=disable"
+      REDIS_URL: "${REDIS_URL:-redis://:${REDIS_PASSWORD:-}@redis:6379}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi}"
+      AES_KEY: "${AES_KEY:?AES_KEY wajib diisi}"
+      STRICT_PROD_CHECK: "true"
+      ML_SERVICE_URL: "http://ml:8000"
+      ML_CONTROL_URL: "http://ml-worker:8092"
+      CRAWLER_CONTROL_URL: "http://crawler:8091"
+      VALHALLA_URL: "http://valhalla:8002"
+    restart: unless-stopped
+
   worker:
     image: garda-worker:${WORKER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     build: !reset null

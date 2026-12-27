@@ -18,6 +18,10 @@ Desember 2026. Skema EWS dijelaskan terpisah di [skema-ews.md](skema-ews.md).
 | `000151` | `crawl_data_keys` (kunci dan hash tiap nilai yang sudah tersimpan, untuk anti-duplikat), `crawl_backfill_checkpoint` (potongan backfill yang selesai), `harga_rata_wilayah` (harga harian provinsi dan nasional tertimbang/HNT dari SP2KP), kolom `crawl_runs.jumlah_dilewati_duplikat`; jadwal SRC-SP2KP dan SRC-DJPK menjadi `0 8 * * 1-6`. **Crawler baru gagal tanpa migrasi ini.** Down menghapus ketiga tabel dan kolomnya; isinya dapat dibangun ulang dengan crawl. |
 | `000153` | Perkiraan neraca pangan: `produksi_pangan_wilayah` (produksi BPS 2023 per kab/kota), `konsumsi_pangan_kunci`, dan view `v_neraca_perkiraan` (produksi dikurangi konsumsi rumah tangga, ton per bulan). Tidak menulis `neraca_wilayah`, jadi siklus ML tidak membacanya. Tahun baru cukup ditambah barisnya; view memakai tahun terbaru. |
 | `000157` | Kolom `inflasi_bulanan.turunan` (y-on-y atau y-to-d dihitung dari IHK BPS karena BPS belum mengisi tabelnya; diganti angka resmi begitu terbit) dan tabel `prediksi_inflasi` (satu prediksi per wilayah, bulan, dan tanggal pembuatan). Down menghapus keduanya. |
+| `000163` | Nilai `KONFLIK` pada `status_entri`: harga petugas lapangan yang berbeda dari petugas lain, tersimpan sampai pemiliknya menyelesaikannya. Tidak ikut KPI, dashboard, EWS, HNT, acuan, atau data latih, dan tidak bisa diproses validator. Down tidak menghapusnya (enum PostgreSQL tidak bisa dikurangi). |
+| `000164` | Kolom `entri_harga.akurasi_m`, `sumber_lokasi`, `perangkat_id`, `versi_app` (nullable, ber-`CHECK`); indeks `(petugas_id, dicatat_pada DESC, id DESC)` menggantikan `idx_entri_harga_petugas_dicatat`; `mv_kpi_operasional` dan `kinerja_petugas` mengecualikan `KONFLIK`. **API baru gagal tanpa `000163` dan `000164`.** |
+| `000165` | Kolom `refresh_tokens.perangkat_id`, `perangkat_nama`, `platform`, `versi_app`, `kota` (nullable); tabel `perangkat_push` (satu baris per pengguna dan perangkat, terikat sesi) dan trigger yang menghapusnya begitu sesi dicabut dari mana pun |
+| `000166` | Tabel `notifikasi_perangkat` (antrean push per HP: status, percobaan, unik per peristiwa dan perangkat) dan indeks tenggat `tugas_lapangan`. Down menghapus keduanya; notifikasi yang belum terkirim hilang. **`worker` baru gagal tanpa migrasi ini, dan harus menyala sebelum `api`/`api-mobile` baru:** `worker` lama memindahkan peristiwa push yang tidak dikenalnya ke dead letter. |
 
 Jalankan migrasi sebelum `api` yang baru: daftar proyeksi membaca `ml_forecast_series`. Skrip deploy sudah
 melakukannya. Di laptop, `api` tidak menjalankan migrasi sendiri, jadi pakai `make db/migrate`.
@@ -63,6 +67,17 @@ data kosong, sehingga semua migrasi diulang dari awal.
 | `GET /v1/dashboard/operasional/{kpi,pembanding-harga,produsen,logistik}` | Selama petugas dan gudang belum mencatat apa pun: `kpi` memakai harga resmi per hari terbit dan `nilai` null untuk yang belum ada; `pembanding-harga` membandingkan SP2KP dengan PIHPS (`jenis` = `ANTAR_SUMBER`); `produsen` memuat harga konsumen resmi (`konsumen_resmi`) dan produksi `PERKIRAAN`; `logistik.rute` memuat usulan otomatis `PERKIRAAN`. |
 | `/v1/intervensi/**`                            | Izin per langkah, persetujuan bertingkat, posisi kartu, dan aksi massal.                                                                                                                                                                                                                                                                                                              |
 | `/v1/lapangan/**`                              | Aksi massal tugas, kode etik, kinerja, serta data acuan dengan `versi` dan `ETag` untuk pemakaian luring.                                                                                                                                                                                                                                                                             |
+| `GET /v1/harga/{id}` (web)                     | `foto_url` mengikuti lampiran entri. Laci detail validator menampilkan `catatan` petugas di samping tanda bentrok. |
+| `POST /v1/lapangan/tugas` (web)                | Baru, izin `tugas.kelola`: satu tugas per petugas untuk satu pasar di cakupan pemanggil, semua atau tidak sama sekali. Permintaan yang sama dijawab 200 tanpa menambah tugas. |
+| `PATCH /v1/lapangan/tugas/{id}` (web)          | Baru, izin `tugas.kelola`: hanya field yang dikirim. 409 bila tugas selesai, atau bila isinya selain judul dan tenggat diubah setelah ada harga. |
+| `GET /v1/lapangan/tugas/penerima` (web)        | Baru, izin `tugas.kelola`: petugas yang boleh diberi tugas oleh pemanggil. `GET /v1/lapangan/tugas*` di web juga memuat `petugas_id`. |
+| `POST /v1/lapangan/kode-etik/setuju` (web)     | Versi yang tidak aktif dijawab 404, juga bila dulu pernah disetujui (sebelumnya 200). |
+| `POST /v1/lapangan/harga/{id}/foto` (web)      | Mengganti foto entri yang sudah divalidasi atau dipublikasi dijawab 409. Hanya pemilik entri yang boleh mengunggah. |
+| api-mobile                                     | Kontraknya di `openapi/mobile.json`, bukan di sini. `GET /v1/harga/{id}` di sana juga terbuka untuk `harga.input` (hanya entri sendiri); di web tetap `harga.lihat`. |
+| `POST /v1/auth/change-password`, `/reset-password` (web) | Kata sandi baru yang sama dengan yang lama dijawab 400. |
+| Konfirmasi kata sandi di profil (web)          | Lebih dari 5 kali salah dijawab 429 (ganti kata sandi, 2FA). |
+| `POST /v1/auth/mfa/verify` (web)               | 409 bila 2FA sudah aktif. Kode yang mengaktifkan 2FA tidak bisa dipakai lagi untuk masuk. `mfa/setup` tercatat di audit. |
+| `GET /v1/auth/sso/google/callback` (web)       | Google yang tidak terjangkau dijawab 503, bukan 401. |
 | `/v1/kpi`, `/{kode}/riwayat`                   | Status capaian dan indikator yang dihitung dari data. Empat di antaranya dari harga resmi SP2KP dan siklus latih ML (`sumber_query` berawalan `resmi_`) dan langsung diisi 36 bulan ke belakang; indikator lain menunggu entri petugas, transaksi stok, atau intervensi.                                                                                                                                                                                                                                                                                                                         |
 | `/v1/audit/**`                                 | Saringan tanggal dan jejak, perbandingan sebelum dan sesudah, ekspor CSV, serta status verifikasi rantai.                                                                                                                                                                                                                                                                             |
 | `/v1/policy-brief/**`                          | Lihat di bawah.                                                                                                                                                                                                                                                                                                                                                                       |
@@ -85,6 +100,11 @@ Setiap angka berasal dari basis data dan dikutip di lampiran beserta sumbernya. 
 penanda fakta. Narasi yang memuat angka sendiri ditolak, lalu brief memakai templat dan mengatakannya di `catatan`. Tanpa
 `ANTHROPIC_API_KEY`, brief selalu memakai templat. Brief yang sudah diajukan atau disetujui tidak bisa ditimpa, dan
 penyusun tidak bisa menyetujui brief-nya sendiri.
+
+### Versi aplikasi mobile
+
+`GET /v1/app/version` di `api-mobile` menjawab `store_url: null` selama aplikasi belum ada di toko. Aplikasi mendukung Android 9.0 (API 28)
+dan iOS 15.0 ke atas. `min_version` memblokir (426) dan hanya naik untuk perubahan yang merusak; `latest_version` hanya menawarkan.
 
 ## Kalender Aceh
 

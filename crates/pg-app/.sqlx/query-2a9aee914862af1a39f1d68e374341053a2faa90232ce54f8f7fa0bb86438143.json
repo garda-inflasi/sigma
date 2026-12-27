@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tugas_lapangan SET status = 'SELESAI', selesai_pada = $2 WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a9aee914862af1a39f1d68e374341053a2faa90232ce54f8f7fa0bb86438143"
+}

@@ -52,6 +52,7 @@ const HALAMAN = [
   "/operasional",
   "/data/harga",
   "/data/kalender",
+  "/data/tugas",
   "/sumber-data",
   "/master/komoditas",
   "/master/wilayah",

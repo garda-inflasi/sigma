@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id, l.lokasi_objek\n               FROM lampiran_entri l\n               JOIN entri_harga e ON e.id = l.entri_id\n              WHERE l.dibuat_pada < $1 AND l.id > $2 AND e.status IN ('DIVALIDASI', 'DIPUBLIKASI', 'DITOLAK')\n              ORDER BY l.id LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "lokasi_objek",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b5e50d05fa2f4c5f9b801fd1f54dc08150a281466685eec56732c7c51f6e2793"
+}

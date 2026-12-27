@@ -68,6 +68,8 @@ const PILIHAN_STATUS = [
   ...(Object.keys(STATUS_ENTRI) as StatusEntri[]),
 ] as const;
 const ALUR: StatusEntri[] = ["DRAF", "DIAJUKAN", "DIVALIDASI", "DIPUBLIKASI"];
+/** Entri KONFLIK sudah dicatat, tetapi belum diajukan: petugasnya masih harus mengecek harganya. */
+const posisiAlur = (s: StatusEntri) => (s === "KONFLIK" ? 0 : ALUR.indexOf(s));
 const getId = (r: EntriHarga) => r.id;
 
 /** Arti deviasi satu entri dalam kalimat, memakai ambang warna yang sama dengan tabel. */
@@ -83,13 +85,14 @@ function artiDeviasi(pct: number) {
 /** Timeline alur entri: draf → diajukan → divalidasi → dipublikasi (atau ditolak). */
 function AlurEntri({ e }: { e: EntriHarga }) {
   const ditolak = e.status === "DITOLAK";
-  const idx = ditolak ? 1 : ALUR.indexOf(e.status);
+  const idx = ditolak ? 1 : posisiAlur(e.status);
   const label: Record<StatusEntri, string> = {
     DRAF: "Dicatat agen",
     DIAJUKAN: "Diajukan & cek otomatis",
     DIVALIDASI: "Divalidasi koordinator",
     DIPUBLIKASI: "Dipublikasi ke gold layer",
     DITOLAK: "Ditolak",
+    KONFLIK: "Perlu dicek petugas",
   };
   return (
     <motion.ol
@@ -177,6 +180,11 @@ function BuktiOtomatis({ id }: { id: string }) {
           Lolos semua cek otomatis.
         </p>
       )}
+      {data.catatan && (
+        <p className="rounded-md bg-muted p-3 text-[13px] whitespace-pre-line">
+          <span className="font-medium">Catatan petugas:</span> {data.catatan}
+        </p>
+      )}
       {data.lat !== undefined && data.lng !== undefined && (
         <p className="text-xs text-muted-foreground">
           Lokasi GPS{" "}
@@ -235,6 +243,7 @@ const URUTAN_GRUP: StatusEntri[] = [
   "DIVALIDASI",
   "DRAF",
   "DITOLAK",
+  "KONFLIK",
   "DIPUBLIKASI",
 ];
 const GRUP_STATUS: GroupBy<EntriHarga> = {
@@ -336,7 +345,7 @@ export function HargaPage() {
     done: detail
       ? detail.status === "DITOLAK"
         ? st === "DRAF" || st === "DIAJUKAN"
-        : ALUR.indexOf(st) <= ALUR.indexOf(detail.status)
+        : ALUR.indexOf(st) <= posisiAlur(detail.status)
       : false,
   }));
 

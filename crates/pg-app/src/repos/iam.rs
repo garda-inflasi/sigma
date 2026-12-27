@@ -24,9 +24,5 @@ pub async fn count_other_pengguna_kelola_holders(
     .bind(exclude_user_id)
     .fetch_one(pool)
     .await
-    .map_err(|e| {
-        KernelError::Internal(format!(
-            "count_other_pengguna_kelola_holders gagal: {e}"
-        ))
-    })
+    .map_err(|e| KernelError::Internal(format!("count_other_pengguna_kelola_holders gagal: {e}")))
 }

@@ -18,9 +18,19 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [dependencies]
+async-trait.workspace = true
 chrono.workspace = true
+harga = { path = "../contexts/harga" }
+identity = { path = "../contexts/identity" }
 kernel = { path = "../kernel" }
+lapangan = { path = "../contexts/lapangan" }
+notifikasi = { path = "../contexts/notifikasi" }
+pg-shared = { path = "../pg-shared" }
 serde_json.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+postgres-primary = { path = "../adapters/postgres-primary" }
+tokio.workspace = true

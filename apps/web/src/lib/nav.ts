@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Workflow,
   ClipboardCheck,
+  ClipboardList,
   Database,
   FileText,
   FileUp,
@@ -66,6 +67,13 @@ export const NAV: { grup: string; items: NavItem[] }[] = [
         perm: "harga.lihat",
         badge: "validasi",
         keywords: ["entri", "lapangan", "verifikasi"],
+      },
+      {
+        href: "/data/tugas",
+        label: "Tugas lapangan",
+        icon: ClipboardList,
+        perm: "tugas.kelola",
+        keywords: ["tugas", "petugas", "koordinator", "survei", "pasar"],
       },
       {
         href: "/sumber-data",

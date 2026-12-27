@@ -100,9 +100,9 @@ if [[ -n "$ONLY_RAW" ]]; then
   IFS=',' read -r -a REQUESTED_SERVICES <<< "$ONLY_RAW"
 else
   if [[ "${GATEWAY_MODE:-external}" == "builtin" ]]; then
-    REQUESTED_SERVICES=(api worker ml web caddy)
+    REQUESTED_SERVICES=(worker api api-mobile ml web caddy)
   else
-    REQUESTED_SERVICES=(api worker ml web)
+    REQUESTED_SERVICES=(worker api api-mobile ml web)
   fi
   if [[ "$WITH_PIPELINE" -eq 1 ]]; then
     REQUESTED_SERVICES+=(crawler ml-worker)
@@ -123,13 +123,14 @@ add_build_image() {
 for svc in "${REQUESTED_SERVICES[@]}"; do
   case "$svc" in
     api|worker) add_build_image "api" ;;
+    api-mobile) add_build_image "api-mobile" ;;
     web)        add_build_image "web" ;;
     ml)         add_build_image "ml" ;;
     ml-worker)  add_build_image "ml-pipeline" ;;
     crawler)    add_build_image "crawler" ;;
     caddy)      add_build_image "caddy" ;;
     *)
-      die "Service tidak dikenal: '$svc'" "Pilih dari: api, worker, web, ml, ml-worker, crawler, caddy (contoh: --only=web)."
+      die "Service tidak dikenal: '$svc'" "Pilih dari: api, api-mobile, worker, web, ml, ml-worker, crawler, caddy (contoh: --only=web)."
       ;;
   esac
 done

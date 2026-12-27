@@ -18,6 +18,7 @@ export const STATUS_ENTRI: Record<string, { tone: Tone; label: string }> = {
   DIVALIDASI: { tone: "data", label: "Divalidasi" },
   DIPUBLIKASI: { tone: "normal", label: "Dipublikasi" },
   DITOLAK: { tone: "defisit", label: "Ditolak" },
+  KONFLIK: { tone: "waspada", label: "Perlu dicek" },
 };
 
 export const STATUS_BRIEF: Record<"DIPROSES" | "GAGAL" | "DRAF" | "TELAAH" | "DISETUJUI" | "DIDISTRIBUSIKAN", { tone: Tone; label: string }> = {

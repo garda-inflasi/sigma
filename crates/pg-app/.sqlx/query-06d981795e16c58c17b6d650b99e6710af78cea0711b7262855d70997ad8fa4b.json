@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO persetujuan_kode_etik (user_id, versi) VALUES ($1, $2)\n             ON CONFLICT (user_id, versi) DO NOTHING RETURNING id, versi, disetujui_pada",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "versi",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "disetujui_pada",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "06d981795e16c58c17b6d650b99e6710af78cea0711b7262855d70997ad8fa4b"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pengguna SET mfa_secret = $2, diupdate_pada = NOW() WHERE id = $1 AND NOT mfa_aktif",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a4ba19e4afa29999a7533dbe7f071da7696fa4b450272bb898e1701582af746"
+}

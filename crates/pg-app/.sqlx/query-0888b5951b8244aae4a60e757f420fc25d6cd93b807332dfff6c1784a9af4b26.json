@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.komoditas_kode, p.kabupaten_kode, e.pasar_id AS \"pasar_id?\", e.tipe::text AS \"tipe!\",\n                      percentile_cont(0.5) WITHIN GROUP (ORDER BY e.harga) AS \"median!\", COUNT(*) AS \"jumlah!\"\n                 FROM entri_harga e JOIN pasar p ON p.kode = e.pasar_id\n                WHERE e.status IN ('DIVALIDASI', 'DIPUBLIKASI') AND e.dicatat_pada >= $1\n                GROUP BY GROUPING SETS ((e.komoditas_kode, p.kabupaten_kode, e.tipe),\n                                        (e.komoditas_kode, p.kabupaten_kode, e.tipe, e.pasar_id))\n               HAVING COUNT(*) >= $2\n                ORDER BY e.komoditas_kode, p.kabupaten_kode, e.tipe::text, e.pasar_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "komoditas_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "kabupaten_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "pasar_id?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "median!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 5,
+        "name": "jumlah!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0888b5951b8244aae4a60e757f420fc25d6cd93b807332dfff6c1784a9af4b26"
+}

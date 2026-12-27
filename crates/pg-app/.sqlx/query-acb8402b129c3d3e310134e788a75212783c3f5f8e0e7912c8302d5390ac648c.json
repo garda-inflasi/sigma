@@ -1,0 +1,119 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT komoditas_kode, pasar_id, tipe::text AS \"tipe!\", harga, kualitas::text AS \"kualitas!\",\n                      kode_pedagang, catatan, dicatat_pada, lat, lng, akurasi_m, sumber_lokasi, idempotency_key,\n                      status::text AS \"status!\", dalam_geofence, flag_validasi, dibuat_pada\n                 FROM entri_harga WHERE id = $1 AND petugas_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "komoditas_kode",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "pasar_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "tipe!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "harga",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "kualitas!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "kode_pedagang",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "catatan",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "dicatat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "lat",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 9,
+        "name": "lng",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 10,
+        "name": "akurasi_m",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 11,
+        "name": "sumber_lokasi",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "dalam_geofence",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 15,
+        "name": "flag_validasi",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 16,
+        "name": "dibuat_pada",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "acb8402b129c3d3e310134e788a75212783c3f5f8e0e7912c8302d5390ac648c"
+}

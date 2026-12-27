@@ -27,6 +27,7 @@ ingestion = { path = "../../contexts/ingestion" }
 kernel = { path = "../../kernel" }
 kpi = { path = "../../contexts/kpi" }
 lapangan = { path = "../../contexts/lapangan" }
+notifikasi = { path = "../../contexts/notifikasi" }
 llm-claude = { path = "../llm-claude" }
 object-store-adapter = { path = "../object-store" }
 policy-brief = { path = "../../contexts/policy-brief" }

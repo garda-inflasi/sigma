@@ -68,9 +68,9 @@ if [[ -n "$ONLY_RAW" ]]; then
   IFS=',' read -r -a TARGET_SERVICES <<< "$ONLY_RAW"
 else
   if [[ "${GATEWAY_MODE:-external}" == "builtin" ]]; then
-    TARGET_SERVICES=(api worker ml web caddy)
+    TARGET_SERVICES=(worker api api-mobile ml web caddy)
   else
-    TARGET_SERVICES=(api worker ml web)
+    TARGET_SERVICES=(worker api api-mobile ml web)
   fi
   if [[ "$WITH_PIPELINE" -eq 1 ]]; then
     TARGET_SERVICES+=(crawler ml-worker)
@@ -79,6 +79,7 @@ fi
 
 NEED_RUST=0
 NEED_API=0
+NEED_API_MOBILE=0
 NEED_WORKER=0
 NEED_WEB=0
 NEED_ML=0
@@ -87,12 +88,13 @@ NEED_CADDY=0
 for svc in "${TARGET_SERVICES[@]}"; do
   case "$svc" in
     api)          NEED_RUST=1; NEED_API=1 ;;
+    api-mobile)   NEED_RUST=1; NEED_API_MOBILE=1 ;;
     worker)       NEED_RUST=1; NEED_WORKER=1 ;;
     ml|ml-worker) NEED_RUST=1; NEED_ML=1 ;;
     crawler)      NEED_RUST=1; NEED_CRAWLER=1 ;;
     web)          NEED_WEB=1 ;;
     caddy)        NEED_CADDY=1 ;;
-    *) die "Service tidak dikenal: '$svc'" "Pilih dari: api, worker, web, ml, ml-worker, crawler, caddy." ;;
+    *) die "Service tidak dikenal: '$svc'" "Pilih dari: api, api-mobile, worker, web, ml, ml-worker, crawler, caddy." ;;
   esac
 done
 
@@ -193,16 +195,18 @@ if [[ "$NEED_RUST" -eq 1 ]]; then
   for f in Cargo.toml Cargo.lock rustfmt.toml rust-toolchain.toml deny.toml; do
     [[ -f "${GARDA_ROOT}/${f}" ]] && vm_rsync "${GARDA_ROOT}/${f}" "${BUILD_SRC_REMOTE}/"
   done
-  vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/.cargo' '${BUILD_SRC_REMOTE}/xtask' '${BUILD_SRC_REMOTE}/crates' '${BUILD_SRC_REMOTE}/apps/api' '${BUILD_SRC_REMOTE}/apps/worker' '${BUILD_SRC_REMOTE}/apps/ml' '${BUILD_SRC_REMOTE}/apps/crawler'"
+  vm_ssh "mkdir -p '${BUILD_SRC_REMOTE}/.cargo' '${BUILD_SRC_REMOTE}/xtask' '${BUILD_SRC_REMOTE}/crates' '${BUILD_SRC_REMOTE}/apps/api' '${BUILD_SRC_REMOTE}/apps/api-mobile' '${BUILD_SRC_REMOTE}/apps/worker' '${BUILD_SRC_REMOTE}/apps/ml' '${BUILD_SRC_REMOTE}/apps/crawler'"
   [[ -d "${GARDA_ROOT}/.cargo" ]] && vm_rsync "${GARDA_ROOT}/.cargo/" "${BUILD_SRC_REMOTE}/.cargo/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/xtask/" "${BUILD_SRC_REMOTE}/xtask/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/crates/" "${BUILD_SRC_REMOTE}/crates/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/api/" "${BUILD_SRC_REMOTE}/apps/api/" "${RSYNC_BUILD_ARGS[@]}"
+  vm_rsync "${GARDA_ROOT}/apps/api-mobile/" "${BUILD_SRC_REMOTE}/apps/api-mobile/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/worker/" "${BUILD_SRC_REMOTE}/apps/worker/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/ml/" "${BUILD_SRC_REMOTE}/apps/ml/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/apps/crawler/" "${BUILD_SRC_REMOTE}/apps/crawler/" "${RSYNC_BUILD_ARGS[@]}"
   vm_rsync "${GARDA_ROOT}/db/" "${BUILD_SRC_REMOTE}/db/" "${RSYNC_BUILD_ARGS[@]}"
   [[ "$NEED_API" -eq 1 ]]     && vm_rsync "${GARDA_ROOT}/docker/api.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
+  [[ "$NEED_API_MOBILE" -eq 1 ]] && vm_rsync "${GARDA_ROOT}/docker/api-mobile.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
   [[ "$NEED_WORKER" -eq 1 ]]  && vm_rsync "${GARDA_ROOT}/docker/worker.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
   [[ "$NEED_ML" -eq 1 ]]      && vm_rsync "${GARDA_ROOT}/docker/ml.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"
   [[ "$NEED_CRAWLER" -eq 1 ]] && vm_rsync "${GARDA_ROOT}/docker/crawler.Dockerfile" "${BUILD_SRC_REMOTE}/docker/"

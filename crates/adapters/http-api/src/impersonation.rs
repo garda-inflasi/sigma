@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::auth::new_opaque_token;
 use crate::live::G1LiveDeps;
-use crate::sesi::{REFRESH_TTL_HOURS, asal, claims_for, mark_revoked, sid};
+use crate::sesi::{asal, claims_for, mark_revoked, sid};
 
 /// Open to every signed-in account: who may act as whom is a policy, not a permission.
 pub const IMPERSONATION_ROUTE_SPECS: &[(Method, &str, Option<&str>, &str)] = &[
@@ -142,7 +142,7 @@ async fn start(
     };
     let refresh = new_opaque_token();
     let hash = sha256_hex(refresh.as_bytes());
-    let started = auth.start_impersonation(caller, &wanted, &hash, REFRESH_TTL_HOURS, &asal(&ip, &headers)).await;
+    let started = auth.start_impersonation(caller, &wanted, &hash, &asal(&ip, &headers).dari(live.klien)).await;
     let (rec, replaced) = match started {
         Ok(v) => v,
         Err(e) => return refusal(e),
@@ -162,7 +162,7 @@ async fn stop(
     let Some(auth) = &live.auth_ops else { return unwired() };
     let refresh = new_opaque_token();
     let hash = sha256_hex(refresh.as_bytes());
-    match auth.stop_impersonation(caller, &hash, REFRESH_TTL_HOURS, &asal(&ip, &headers)).await {
+    match auth.stop_impersonation(caller, &hash, &asal(&ip, &headers).dari(live.klien)).await {
         Ok((rec, family)) => {
             forget(&live, caller, Some(rec.family_id)).await;
             answer(&live, refresh, rec.pelaku_id, family, None).await
@@ -199,7 +199,7 @@ async fn answer(
         Some(rec) => impersonation_claims(domain, &me, rec).await,
         None => claims_for(domain, uid, &me, family).await,
     };
-    match jwt.sign(&claims) {
+    match jwt.sign_access(&claims) {
         Ok(access) => {
             let mut data = json!({ "access_token": access, "refresh_token": refresh, "user": me });
             if let Some(rec) = rec {

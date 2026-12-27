@@ -20,6 +20,7 @@ const JALUR: Record<StatusEntri, AksiVersiHarga[]> = {
   DIVALIDASI: ["INPUT", "VALIDASI"],
   DIPUBLIKASI: ["INPUT", "VALIDASI", "PUBLIKASI"],
   DITOLAK: ["INPUT", "TOLAK"],
+  KONFLIK: ["INPUT"],
 };
 
 const STATUS_AKSI: Record<AksiVersiHarga, StatusEntri> = {

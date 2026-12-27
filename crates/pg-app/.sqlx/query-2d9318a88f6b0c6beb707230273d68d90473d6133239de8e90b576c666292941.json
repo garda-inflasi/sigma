@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT session_started_at, perangkat_id, perangkat_nama, platform, versi_app, kota\n               FROM refresh_tokens\n              WHERE user_id = $1 AND family_id = $2 AND impersonasi_id IS NULL AND revoked_at IS NULL\n                AND rotated_at IS NULL AND expires_at > NOW()\n              ORDER BY id DESC LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "perangkat_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "perangkat_nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "platform",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "versi_app",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "kota",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "2d9318a88f6b0c6beb707230273d68d90473d6133239de8e90b576c666292941"
+}

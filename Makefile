@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help setup/env dev/api dev/web build/api build/web build/gardactl test/api test/ml test/web test/e2e lint/api lint/web gen-module db/migrate db/migrate/down db/migrate/version db/seed/reference db/seed/admin db/seed/demo db/impor/kecamatan ctl/ingest ctl/kpi openapi/sync openapi/check db/backup db/restore db/backup/verify backup/kunci backup/pasang backup/now backup/list backup/status backup/verify backup/restore backup/undo backup/uji docker/backup/up docker/up docker/down docker/infra/up docker/infra/down docker/app/up docker/app/down docker/demo/up docker/demo/down clean deploy deploy/sync deploy/build deploy/save deploy/transfer deploy/init-env deploy/init-vm deploy/sync-caddy deploy/remote deploy/prune rollback status logs mongo/tunnel
+.PHONY: help setup/env dev/api dev/web build/api build/web build/gardactl test/api test/ml test/web test/e2e lint/api lint/web gen-module db/migrate db/migrate/down db/migrate/version db/seed/reference db/seed/admin db/seed/demo db/impor/kecamatan ctl/ingest ctl/kpi openapi/sync openapi/check db/backup db/restore db/backup/verify backup/kunci backup/pasang backup/now backup/list backup/status backup/verify backup/restore backup/undo backup/uji docker/backup/up docker/up docker/down docker/infra/up docker/infra/down docker/app/up docker/app/down docker/demo/up docker/demo/down clean deploy deploy/sync deploy/build deploy/save deploy/transfer deploy/init-env deploy/init-vm deploy/sync-caddy deploy/remote deploy/uji deploy/prune rollback status logs mongo/tunnel
 
 # Muat konfigurasi root `.env` ke environment semua target (backend, db, dsb).
 # File dibuat dari `make setup/env`. Abaikan error bila belum ada.
@@ -68,6 +68,54 @@ test/api/integration: ## Run Go integration tests (requires Docker)
 test/rust: ## Tes Rust; tiap berkas tes memakai salinan DB uji sendiri (sekali di awal: scripts/uji/rust.sh siapkan)
 	scripts/uji/rust.sh
 
+.PHONY: mobile/periksa mobile/openapi mobile/rilis mobile/alur mobile/beban sqlx/siapkan
+mobile/periksa: ## Semua pemeriksaan api-mobile: arsitektur, format, clippy, sqlx, dependensi, tes
+	scripts/uji/periksa-mobile.sh
+
+mobile/openapi: ## Tulis ulang kontrak openapi/mobile.json dari kode
+	cargo build -q -p api-mobile
+	cargo run -q -p api-mobile -- openapi > openapi/mobile.json
+
+mobile/alur: ## Uji alur petugas terhadap citra (IMAGE_TAG) dengan basis data dan kontainer sementara
+	python3 scripts/uji/alur_mobile.py
+
+mobile/beban: ## Ukur citra (IMAGE_TAG) di bawah beban: harga satuan, sinkron serentak, foto
+	python3 scripts/uji/beban_mobile.py
+
+.PHONY: app/gallery app/goldens app/check app/contract app/bridge app/build/android app/build/ios
+app/check: ## Semua pemeriksaan aplikasi dan SDK: arsitektur, format, tipe kontrak, clippy, dependensi, tes
+	scripts/app/check.sh
+
+app/test/server: ## SDK terhadap api-mobile di kontainer uji, koneksi diputus-putus (IMAGE_TAG=...)
+	scripts/uji/sdk_mobile.py
+
+app/test/simulator: ## Alur utama aplikasi di simulator iOS terhadap api-mobile di kontainer uji (IMAGE_TAG=...)
+	scripts/uji/app_mobile.py
+
+app/contract: ## Tulis ulang tipe dan peta galat SDK dari openapi/mobile.json
+	cd mobile/sdk && cargo run -q -p contract-codegen && cargo fmt --all
+
+app/bridge: ## Buat ulang jembatan Dart dari mobile/sdk/crates/garda-sdk-ffi
+	cd mobile/app && flutter_rust_bridge_codegen generate
+
+app/gallery: ## Galeri semua komponen di simulator atau ponsel yang tersambung (rasa dev)
+	cd mobile/app && flutter run --flavor dev -t lib/main_gallery.dart
+
+app/goldens: ## Perbarui gambar golden; hanya di macOS, lalu periksa perbedaannya sebelum commit
+	cd mobile/app && TOOLCHAINS=com.apple.dt.toolchain.XcodeDefault flutter test --tags golden --update-goldens
+
+app/build/android: ## APK rilis arm64 dan armv7, lengkap dengan SDK (FLAVOR=dev|staging|prod)
+	scripts/app/build.sh android $(FLAVOR)
+
+app/build/ios: ## Aplikasi iOS rilis tanpa tanda tangan, lengkap dengan SDK (FLAVOR=dev|staging|prod)
+	scripts/app/build.sh ios $(FLAVOR)
+
+mobile/rilis: ## Catat kontrak sekarang sebagai yang dirilis; sesudah ini perubahan yang merusak menggagalkan mobile/periksa
+	python3 scripts/uji/kontrak_mobile.py rilis
+
+sqlx/siapkan: ## Tulis ulang data luring sqlx (.sqlx/) setelah kueri query! berubah
+	scripts/uji/sqlx.sh siapkan
+
 test/ml: ## Jalankan tes unit layanan ML (Python, tanpa dependensi)
 	cd apps/ml && PYTHONPATH=src python3 -m unittest discover -s tests/unit/inference -t .
 
@@ -134,13 +182,14 @@ db/migrate/version: ## Cetak versi skema saat ini
 	cd apps/api && MIGRATIONS_DIR=../../db/migrations go run ./cmd/migrate version
 
 db/seed/reference: ## Seed data referensi (aman di produksi)
-	cd apps/api && SEEDS_DIR=../../db/seeds go run ./cmd/seed reference
+	@for f in db/seeds/reference/*.sql; do \
+		docker exec -i garda-postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' <"$$f" >/dev/null || exit 1; done
 
 db/seed/admin: ## Seed akun admin awal (SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD)
 	cd apps/api && SEEDS_DIR=../../db/seeds go run ./cmd/seed admin
 
-db/seed/demo: ## Seed data demo (ditolak bila APP_ENV=production)
-	cd apps/api && SEEDS_DIR=../../db/seeds go run ./cmd/seed demo
+db/seed/demo: ## Isi ulang data demo; hanya ke volume demo (ditolak untuk basis data dev)
+	@bash scripts/db/seed-demo.sh
 
 # Menyegarkan kecamatan_aceh.csv dari API bridging wilayah BPS (perlu internet). Hasilnya di-commit; seeder
 # master.reference menanamnya. Sumber dan lisensi: apps/api/internal/master/SUMBER.md.
@@ -218,7 +267,9 @@ docker/infra/down: ## Stop infrastructure services
 docker/infra/logs: ## View infrastructure logs
 	docker compose --project-directory . -f docker/compose.infra.yaml logs -f
 
-docker/app/up: ## Start application services (API, Web, Caddy)
+docker/app/up: ## Migrasi, worker sampai sehat, lalu layanan lain (urutan yang sama dengan deploy)
+	@bash scripts/db/migrate-local.sh
+	docker compose --project-directory . -f docker/compose.yaml up -d --wait worker
 	docker compose --project-directory . -f docker/compose.yaml up -d
 
 docker/app/down: ## Stop application services
@@ -229,9 +280,9 @@ docker/app/logs: ## View application logs
 
 docker/up: ## Start all services (infra + app)
 	@echo "=== Starting infrastructure services ==="
-	docker compose --project-directory . -f docker/compose.infra.yaml up -d
+	docker compose --project-directory . -f docker/compose.infra.yaml up -d --wait
 	@echo "=== Starting application services ==="
-	docker compose --project-directory . -f docker/compose.yaml up -d
+	@$(MAKE) docker/app/up
 	@echo ""
 	@echo "✓ Semua layanan berjalan. Akses:"
 	@echo "   Frontend : https://localhost"
@@ -285,20 +336,22 @@ DEMO_ENV = POSTGRES_VOLUME=$(DEMO_POSTGRES_VOLUME) REDIS_VOLUME=$(DEMO_REDIS_VOL
 	SSO_GOOGLE_REDIRECT_URL=http://localhost:$(DEMO_CADDY_HTTP_PORT)/api/auth/sso/google/callback \
 	COOKIE_SECURE=false \
 	AUTH_RATE_LIMIT_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT) \
+	API_RATE_LIMIT_IP_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT) API_RATE_LIMIT_PENGGUNA_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT) \
+	API_RATE_LIMIT_ADMIN_PER_MENIT=$(DEMO_AUTH_RATE_LIMIT_PER_MENIT) \
 	NEXT_PUBLIC_DEFAULT_DATA_ENV=staging LAPANGAN_WEB=aktif
 
-docker/demo/up: ## Nyalakan demo: infra, migrasi, seed (reference+demo), lalu aplikasi
+docker/demo/up: ## Nyalakan demo di volume sendiri: infra, migrasi, data referensi dan demo, lalu aplikasi (stack dev harus mati)
+	@bash scripts/db/tolak-timpa-dev.sh
 	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.infra.yaml up -d --wait
 	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml build
-	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml run --rm migrate
-	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml run --rm seed
+	@$(DEMO_ENV) bash scripts/db/migrate-local.sh
+	@$(DEMO_ENV) bash scripts/db/seed-demo.sh
+	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml up -d --wait worker
 	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml up -d api worker ml web caddy mailpit sso-mock
 	@echo ""
 	@echo "✓ Demo berjalan: http://localhost:$(DEMO_CADDY_HTTP_PORT)  (login: superadmin@gardainflasi.id / Garda2024!)"
 	@echo "  Kotak masuk email (Mailpit): http://localhost:$(DEMO_MAILPIT_PORT)"
-	@echo "  Masuk dengan Google (mock OIDC): tombol di halaman masuk; isi username apa saja dan klaim {\"email\":\"superadmin@gardainflasi.id\",\"email_verified\":true}"
 	@echo "  pgAdmin (PostgreSQL Web UI): http://localhost:$(DEMO_PGADMIN_PORT)  (admin@gardainflasi.id / admin)"
-	@echo "  MongoDB (Local): localhost:$(DEMO_MONGO_PORT)"
 
 docker/demo/down: ## Matikan demo (data tetap di volume)
 	$(DEMO_ENV) docker compose --project-directory . -f docker/compose.yaml down
@@ -338,6 +391,9 @@ deploy/sync-caddy: ## Sinkronkan Caddyfile gateway existing + reload Cloudflare 
 
 deploy/remote: ## Jalankan deploy di VM saja (tanpa build/transfer)
 	@bash scripts/deploy/deploy.sh --skip-build --skip-transfer $(ARGS)
+
+deploy/uji: ## Uji urutan deploy (migrasi, worker, lalu layanan lain) dengan docker tiruan, tanpa server
+	@bash scripts/uji/urutan-deploy.sh
 
 deploy/prune: ## Prune image & tarball lama (keep N terakhir)
 	@bash scripts/rollback/keep-last-n-images.sh $(ARGS)

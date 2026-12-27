@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.idempotency_key, e.status::text AS \"status!\", e.dalam_geofence, e.flag_validasi,\n                      e.dibuat_pada,\n                      (SELECT MAX(v.versi) FROM entri_harga_versi v WHERE v.entri_id = e.id) AS versi,\n                      (SELECT v.data FROM entri_harga_versi v WHERE v.entri_id = e.id AND v.versi = 1) AS isi\n                 FROM entri_harga e WHERE e.petugas_id = $1 AND e.idempotency_key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "dalam_geofence",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "flag_validasi",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "dibuat_pada",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "versi",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "isi",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3ca8964e823c2136d86fe18b2e8735977c154f17a20c8c26ca3e2fddbdc568c0"
+}

@@ -128,9 +128,8 @@ pub fn parse_user_agent(ua: &str) -> ParsedUserAgent {
     }
 }
 
-/// Short device name for session lists, e.g. "Chrome di macOS". Order matters: most user agents name
-/// several browsers at once.
-pub fn device_label(ua: &str) -> String {
+/// Browser and operating system named by a user agent. Order matters: most user agents name several browsers at once.
+pub fn device_parts(ua: &str) -> (Option<&'static str>, Option<&'static str>) {
     const BROWSERS: &[(&str, &str)] = &[
         ("Edg/", "Edge"), ("EdgA/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Opera", "Opera"),
         ("SamsungBrowser/", "Samsung Internet"), ("Firefox/", "Firefox"), ("FxiOS/", "Firefox"),
@@ -142,7 +141,12 @@ pub fn device_label(ua: &str) -> String {
         ("Mac OS X", "macOS"), ("Macintosh", "macOS"), ("CrOS", "ChromeOS"), ("Linux", "Linux"), ("X11", "Linux"),
     ];
     let find = |table: &[(&str, &'static str)]| table.iter().find(|(t, _)| ua.contains(t)).map(|(_, name)| *name);
-    match (find(BROWSERS), find(SYSTEMS)) {
+    (find(BROWSERS), find(SYSTEMS))
+}
+
+/// Short device name for session lists, e.g. "Chrome di macOS".
+pub fn device_label(ua: &str) -> String {
+    match device_parts(ua) {
         (Some(browser), Some(system)) => format!("{browser} di {system}"),
         (Some(name), None) | (None, Some(name)) => name.into(),
         (None, None) => "Perangkat tidak dikenal".into(),

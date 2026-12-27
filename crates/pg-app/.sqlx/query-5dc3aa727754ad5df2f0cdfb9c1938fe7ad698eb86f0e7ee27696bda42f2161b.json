@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT nama, telepon FROM pengguna WHERE id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "telepon",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "5dc3aa727754ad5df2f0cdfb9c1938fe7ad698eb86f0e7ee27696bda42f2161b"
+}

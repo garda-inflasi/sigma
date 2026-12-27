@@ -123,20 +123,6 @@ fn default_role_permissions(role: &str) -> Vec<&'static str> {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LoginUserRecord {
-    pub id: Uuid,
-    pub nama: String,
-    pub email: String,
-    pub password_hash: String,
-    pub role: String,
-    pub wajib_ganti_password: bool,
-    pub mfa_aktif: bool,
-    pub mfa_wajib: bool,
-    pub lembaga: Option<String>,
-    pub kabupaten_kode: Option<String>,
-}
-
 /// Batas baris satu ekspor pengguna; daftar per halaman dibatasi jauh lebih kecil oleh handlernya.
 pub const EKSPOR_PENGGUNA_MAKS_BARIS: i64 = 20_000;
 
@@ -172,51 +158,10 @@ impl PgDomainRepo {
 
     // ── Auth / Profile / Session Fallback ───────────────────────────────────
 
-    pub async fn find_user_for_login(&self, email: &str) -> Result<Option<LoginUserRecord>, KernelError> {
-        let row = sqlx::query(
-            "SELECT id, nama, email, password_hash, peran::text AS peran,
-                    wajib_ganti_password, mfa_aktif, mfa_wajib, lembaga, kabupaten_kode
-               FROM pengguna
-              WHERE LOWER(email) = LOWER($1) AND status = 'AKTIF'
-              LIMIT 1",
-        )
-        .bind(email.trim())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| map_err("find_user_for_login", e))?;
-
-        Ok(row.map(|r| LoginUserRecord {
-            id: r.get("id"),
-            nama: r.get("nama"),
-            email: r.get("email"),
-            password_hash: r.get("password_hash"),
-            role: r.get("peran"),
-            wajib_ganti_password: r.get("wajib_ganti_password"),
-            mfa_aktif: r.get("mfa_aktif"),
-            mfa_wajib: r.get("mfa_wajib"),
-            lembaga: r.get("lembaga"),
-            kabupaten_kode: r.get("kabupaten_kode"),
-        }))
-    }
-
     pub async fn effective_permissions(&self, user_id: Uuid, role: &str) -> Result<Vec<String>, KernelError> {
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT rp.permission_nama
-               FROM role_permissions rp
-              WHERE rp.role_kunci::text = $1
-             UNION
-             SELECT DISTINCT up.permission_nama
-               FROM user_permissions up
-              WHERE up.pengguna_id = $2
-                AND (up.berlaku_sampai IS NULL OR up.berlaku_sampai > NOW())
-              ORDER BY 1",
-        )
-        .bind(role)
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| map_err("effective_permissions", e))?;
-        Ok(rows)
+        pg_shared::sesi::izin_efektif(&self.pool, user_id, role)
+            .await
+            .map_err(|e| map_err("effective_permissions", e))
     }
 
     /// Return `true` if the user has any temporary direct permission expiring within `window_secs`

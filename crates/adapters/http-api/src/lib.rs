@@ -39,6 +39,7 @@ use axum::Router;
 use http_core::RouteTable;
 
 pub use live::G1LiveDeps;
+pub use sesi::nama_perangkat;
 pub use openapi::build_api_openapi;
 
 pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {

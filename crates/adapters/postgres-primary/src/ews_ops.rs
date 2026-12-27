@@ -324,7 +324,7 @@ SELECT NULL::text AS komoditas_kode, NULL::text AS komoditas_nama, NULL::text AS
        jsonb_build_object('mencurigakan', COUNT(*) FILTER (WHERE e.status <> 'DITOLAK' AND e.skor_anomali >= $5),
                           'ditolak', COUNT(*) FILTER (WHERE e.status = 'DITOLAK')) AS rincian
   FROM entri_harga e JOIN pasar p ON p.kode = e.pasar_id JOIN kabupaten kab ON kab.kode = p.kabupaten_kode
- WHERE e.dicatat_pada > $3 - make_interval(days => $4) AND e.dicatat_pada <= $3
+ WHERE e.dicatat_pada > $3 - make_interval(days => $4) AND e.dicatat_pada <= $3 AND e.status <> 'KONFLIK'
    AND ($1::text IS NULL OR e.komoditas_kode = $1) AND ($2::text IS NULL OR p.kabupaten_kode = $2)
  GROUP BY p.kabupaten_kode, kab.nama
 HAVING COUNT(*) >= $6

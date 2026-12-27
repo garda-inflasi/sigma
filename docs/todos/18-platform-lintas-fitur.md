@@ -6,7 +6,7 @@ Hal-hal yang tidak dimiliki satu halaman, tetapi menghambat banyak fitur sekalig
 
 | Item | Task |
 |---|---|
-| Perbaiki 4 tes cold-storage (domain email `@garda-inflasi.id` di tes vs `@gardainflasi.id` di seed) | **F0-2** |
+| Perbaiki 4 tes cold-storage (domain email `@gardainflasi.id` di tes vs `@gardainflasi.id` di seed) | **F0-2** |
 | Dev proxy `/api/v1` agar `make dev/web` + `make dev/api` jalan tanpa Caddy; target `db/seed/*`; README akar | **F0-1** |
 | Tes kontrak skema entity ↔ migrasi; seeder kit; tes asap seed | **F0-3, F0-4, F0-5** ([19](19-migration-seeder.md)) |
 | Migrasi nyata saat deploy (image API tanpa goose, langkah dilewati diam-diam) | **F0-6** |

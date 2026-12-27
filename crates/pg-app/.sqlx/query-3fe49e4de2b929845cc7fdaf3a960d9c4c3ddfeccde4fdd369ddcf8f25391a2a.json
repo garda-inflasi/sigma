@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE undangan_pengguna SET used_at = $2\n                      WHERE token_hash = $1 AND used_at IS NULL AND dicabut_pada IS NULL AND expires_at > $2\n                      RETURNING user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3fe49e4de2b929845cc7fdaf3a960d9c4c3ddfeccde4fdd369ddcf8f25391a2a"
+}

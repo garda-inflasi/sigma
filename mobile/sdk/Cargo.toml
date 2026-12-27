@@ -1,0 +1,47 @@
+# SDK of the Garda Lapangan app. Its own workspace: it never refers to a server crate, nor the other way round (`cargo xtask check-arch`).
+[workspace]
+resolver = "3"
+members = ["tools/contract-codegen", "crates/garda-sdk", "crates/garda-sdk-adapters", "crates/garda-sdk-ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+# Set by the flutter_rust_bridge macros.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+mod_module_files = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[workspace.dependencies]
+async-lock = "3"
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
+flutter_rust_bridge = "=2.13.0"
+garda-sdk = { path = "crates/garda-sdk" }
+garda-sdk-adapters = { path = "crates/garda-sdk-adapters" }
+json-serde = "1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["serde", "v4"] }
+zeroize = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

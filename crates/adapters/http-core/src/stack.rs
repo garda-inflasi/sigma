@@ -13,8 +13,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
+use axum::response::IntoResponse;
+use futures_util::FutureExt;
 use http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use tower::{Layer, Service, ServiceBuilder};
+use tracing::Instrument;
 use uuid::Uuid;
 
 /// Tracks how the request authenticated at `L7_AUTHENTICATION`.
@@ -89,12 +92,30 @@ impl LayerProbe {
     }
 }
 
-/// Async L6 rate limiter hook returning `Ok(())` or `Err(retry_after_secs)`.
+/// Async L6 rate limiter hook (address, scope) returning the requests left or `Err(retry_after_secs)`.
 pub type RateLimitFn = Arc<
-    dyn Fn(String, crate::routes::RateScope) -> Pin<Box<dyn Future<Output = Result<(), u64>> + Send>>
+    dyn Fn(String, crate::routes::RateScope) -> Pin<Box<dyn Future<Output = Result<u64, u64>> + Send>>
         + Send
         + Sync,
 >;
+
+/// Second limit, per signed-in account, for clients that share one address (mobile operators).
+pub type UserLimitFn =
+    Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Result<u64, u64>> + Send>> + Send + Sync>;
+
+/// Look at a request before rate limit and sign-in; may leave data in its extensions, or refuse it.
+pub type PeriksaAwalFn = Arc<dyn Fn(&mut Request<Body>) -> Result<(), Box<ApiError>> + Send + Sync>;
+
+/// Rewrite the answer of every layer and handler, with the request id, into the error format of an application.
+pub type TulisGalatFn = Arc<dyn Fn(Response<Body>, &str) -> Response<Body> + Send + Sync>;
+
+pub const SISA_HEADER: &str = "x-ratelimit-remaining";
+
+/// The smallest remainder wins: it is the limit the client reaches first.
+fn catat_sisa(headers: &mut http::HeaderMap, sisa: u64) {
+    let lama = headers.get(SISA_HEADER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    headers.insert(SISA_HEADER, HeaderValue::from(lama.map_or(sisa, |l| l.min(sisa))));
+}
 
 /// Async L7 authenticator hook (verifies JWT HS256 + revocation check in Redis).
 pub type BearerAuthFn = Arc<
@@ -115,6 +136,10 @@ pub struct StackConfig {
     pub metrics: Option<RedMetrics>,
     pub rate_limiter: Option<RateLimitFn>,
     pub bearer_auth: Option<BearerAuthFn>,
+    pub user_limiter: Option<UserLimitFn>,
+    pub periksa_awal: Option<PeriksaAwalFn>,
+    /// Without it errors keep the RFC 9457 form of the web and admin API.
+    pub tulis_galat: Option<TulisGalatFn>,
 }
 
 impl std::fmt::Debug for StackConfig {
@@ -142,6 +167,29 @@ impl Default for StackConfig {
             metrics: None,
             rate_limiter: None,
             bearer_auth: None,
+            user_limiter: None,
+            periksa_awal: None,
+            tulis_galat: None,
+        }
+    }
+}
+
+/// The answer of `kerja`, or 500 when it panics. Where it panicked is known only to the panic hook; the message stays
+/// out of the log and the answer.
+async fn tangkap_panik<E>(
+    kerja: impl Future<Output = Result<Response<Body>, E>>,
+    req_id: Option<String>,
+) -> Result<Response<Body>, E> {
+    // Nothing of the request is used again after a panic. What it shared with others is behind locks and the pool.
+    match std::panic::AssertUnwindSafe(kerja).catch_unwind().await {
+        Ok(hasil) => hasil,
+        Err(_) => {
+            tracing::error!("permintaan berhenti karena panic; dijawab 500");
+            let mut err = ApiError::new(ProblemCode::InternalError, "Terjadi kesalahan internal server.");
+            if let Some(id) = req_id {
+                err = err.with_request_id(id);
+            }
+            Ok(err.into_response())
         }
     }
 }
@@ -238,7 +286,27 @@ where
                         .map(|p| p.path_template.clone())
                         .unwrap_or_else(|| "unmatched".into());
                     let t0 = std::time::Instant::now();
-                    let mut resp = inner.call(req).await?;
+                    let span = tracing::info_span!(
+                        "permintaan",
+                        request_id = %req_id,
+                        metode = %method_str,
+                        rute = %route_label,
+                        platform = tracing::field::Empty,
+                        versi_app = tracing::field::Empty,
+                        pengguna = tracing::field::Empty,
+                    );
+                    // `INNER_CATCH_PANIC` sees only the handler; this one also catches the layers in between, which
+                    // then have not set their headers.
+                    let is_public = policy.as_ref().is_some_and(|p| p.allow_public_cache);
+                    let kerja = async move { inner.call(req).await };
+                    let mut resp = tangkap_panik(kerja, Some(req_id.clone())).instrument(span.clone()).await?;
+                    if !resp.headers().contains_key(header::X_CONTENT_TYPE_OPTIONS) {
+                        apply_security_headers(resp.headers_mut(), cfg.is_tls, is_public);
+                    }
+                    let _span = span.enter();
+                    if let Some(tulis) = &cfg.tulis_galat {
+                        resp = tulis(resp, &req_id);
+                    }
                     if let Some(ref m) = cfg.metrics {
                         m.record(&method_str, &route_label, resp.status().as_u16(), t0.elapsed());
                     }
@@ -268,7 +336,6 @@ where
                         if let Some(id) = req.extensions().get::<String>() {
                             err = err.with_request_id(id.clone());
                         }
-                        use axum::response::IntoResponse;
                         return Ok(err.into_response());
                     }
 
@@ -291,8 +358,7 @@ where
                                 if let Some(id) = req_id {
                                     err = err.with_request_id(id);
                                 }
-                                use axum::response::IntoResponse;
-                                return Ok(err.into_response());
+                                        return Ok(err.into_response());
                             }
                         };
                         req = Request::from_parts(parts, Body::from(bytes));
@@ -301,8 +367,7 @@ where
                     match tokio::time::timeout(timeout, inner.call(req)).await {
                         Ok(res) => res,
                         Err(_) => {
-                            use axum::response::IntoResponse;
-                            Ok(ApiError::new(ProblemCode::Timeout, "batas waktu permintaan terlampaui").into_response())
+                                Ok(ApiError::new(ProblemCode::Timeout, "batas waktu permintaan terlampaui").into_response())
                         }
                     }
                 }
@@ -338,6 +403,12 @@ where
                     Ok(resp)
                 }
                 "L6_RATE_LIMITER" => {
+                    if let Some(periksa) = &cfg.periksa_awal
+                        && let Err(e) = periksa(&mut req)
+                    {
+                        return Ok(e.into_response());
+                    }
+                    let mut sisa = None;
                     if let Some(limiter) = &cfg.rate_limiter
                         && let Some(p) = &policy
                     {
@@ -345,11 +416,17 @@ where
                             .extensions()
                             .get::<crate::client_ip::ClientIp>()
                             .map_or_else(|| "unknown".into(), |c| c.0.clone());
-                        if let Err(retry_after) = limiter(ip, p.rate_scope).await {
-                            return Ok(crate::problem::rate_limited_response(retry_after));
+                        match limiter(ip, p.rate_scope).await {
+                            Ok(n) => sisa = Some(n),
+                            Err(retry_after) => return Ok(crate::problem::rate_limited_response(retry_after)),
                         }
                     }
-                    inner.call(req).await
+                    let mut resp = inner.call(req).await?;
+                    // The remainder is told wherever an account has a limit of its own.
+                    if let Some(n) = sisa.filter(|_| cfg.user_limiter.is_some()) {
+                        catat_sisa(resp.headers_mut(), n);
+                    }
+                    Ok(resp)
                 }
                 "L7_AUTHENTICATION" => {
                     if let Some(auth_fn) = &cfg.bearer_auth
@@ -374,17 +451,16 @@ where
                         match bearer {
                             Some((tok, source)) => match auth_fn(tok).await {
                                 Ok(principal) => {
+                                    tracing::Span::current().record("pengguna", principal.user_id.as_str());
                                     req.extensions_mut().insert(source);
                                     req.extensions_mut().insert(principal);
                                 }
                                 Err(err) => {
-                                    use axum::response::IntoResponse;
-                                    return Ok(err.into_response());
+                                                return Ok(err.into_response());
                                 }
                             },
                             None => {
-                                use axum::response::IntoResponse;
-                                return Ok(ApiError::new(
+                                        return Ok(ApiError::new(
                                     ProblemCode::Unauthorized,
                                     "token autentikasi Bearer tidak ditemukan",
                                 )
@@ -400,8 +476,7 @@ where
                         if principal.impersonation.is_some()
                             && identity::is_forbidden_during_impersonation(req.method().as_str(), path)
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::ImpersonationRestricted,
                                 "Aksi ini tidak tersedia selama impersonasi. Kembali ke akun asli terlebih dahulu",
                             )
@@ -410,8 +485,7 @@ where
                         if principal.password_change_required
                             && (edits_profile || !identity::is_allowed_during_password_change(path))
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::PasswordChangeRequired,
                                 "wajib mengganti kata sandi sebelum mengakses endpoint ini",
                             )
@@ -420,13 +494,23 @@ where
                         if principal.mfa_setup_required
                             && (edits_profile || !identity::is_allowed_during_mfa_setup(path))
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::MfaSetupRequired,
                                 "wajib mengaktifkan MFA sebelum mengakses endpoint ini",
                             )
                             .into_response());
                         }
+                    }
+                    let akun = req.extensions().get::<kernel::Principal>().map(|p| p.user_id.clone());
+                    if let (Some(limiter), Some(akun)) = (&cfg.user_limiter, akun) {
+                        return match limiter(akun).await {
+                            Ok(sisa) => {
+                                let mut resp = inner.call(req).await?;
+                                catat_sisa(resp.headers_mut(), sisa);
+                                Ok(resp)
+                            }
+                            Err(retry_after) => Ok(crate::problem::rate_limited_response(retry_after)),
+                        };
                     }
                     inner.call(req).await
                 }
@@ -473,8 +557,7 @@ where
                             _ => false,
                         };
                         if !origin_ok || !token_ok {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::Forbidden,
                                 "validasi CSRF/Origin gagal untuk permintaan berbasis cookie",
                             )
@@ -490,8 +573,7 @@ where
                         if let Some(required) = p.required_permission
                             && !principal.has_any_permission(&required.split('|').collect::<Vec<_>>())
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::Forbidden,
                                 format!("memerlukan izin {}", required.replace('|', " atau ")),
                             )
@@ -500,8 +582,7 @@ where
                         if let Some(second) = p.secondary_permission
                             && !principal.has_permission(&second)
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::Forbidden,
                                 format!("memerlukan izin tambahan {second}"),
                             )
@@ -510,8 +591,7 @@ where
                         if let Some(role) = p.required_role
                             && !principal.has_role(&role)
                         {
-                            use axum::response::IntoResponse;
-                            return Ok(ApiError::new(
+                                return Ok(ApiError::new(
                                 ProblemCode::Forbidden,
                                 format!("memerlukan peran {role}"),
                             )
@@ -521,7 +601,9 @@ where
                     inner.call(req).await
                 }
                 "INNER_CATCH_PANIC" => {
-                    let resp = inner.call(req).await?;
+                    let req_id = req.extensions().get::<String>().cloned();
+                    // In a block of its own, so that a panic before the first await is caught as well.
+                    let resp = tangkap_panik(async move { inner.call(req).await }, req_id).await?;
                     if resp.status() == StatusCode::INTERNAL_SERVER_ERROR {
                         tracing::warn!(path = %resp.status(), "internal error normalized");
                     }

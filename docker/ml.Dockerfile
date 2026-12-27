@@ -11,10 +11,14 @@ ARG CARGO_FEATURES=""
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY xtask ./xtask
 COPY apps/api ./apps/api
+COPY apps/api-mobile ./apps/api-mobile
 COPY apps/crawler ./apps/crawler
 COPY apps/worker ./apps/worker
 COPY apps/ml ./apps/ml
 COPY crates ./crates
+
+# query! memakai crates/*/.sqlx; saat build tidak ada basis data.
+ENV SQLX_OFFLINE=true
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \

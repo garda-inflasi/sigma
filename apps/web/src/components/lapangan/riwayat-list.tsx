@@ -126,6 +126,7 @@ export function RiwayatList() {
       DIPUBLIKASI: { label: "Dipublikasi", tone: "normal" },
       DITOLAK: { label: "Ditolak, survei ulang", tone: "defisit" },
       DRAF: { label: "Dikembalikan", tone: "netral" },
+      KONFLIK: { label: "Perlu dicek", tone: "waspada" },
     };
     const dariServer = (server ?? [])
       .filter((e) => e.petugasId === user.id)
@@ -141,7 +142,7 @@ export function RiwayatList() {
         alasan: e.alasanPenolakan,
         serverStatus: e.status,
         grup:
-          e.status === "DITOLAK"
+          e.status === "DITOLAK" || e.status === "KONFLIK"
             ? "aksi"
             : e.status === "DIAJUKAN"
               ? "menunggu"

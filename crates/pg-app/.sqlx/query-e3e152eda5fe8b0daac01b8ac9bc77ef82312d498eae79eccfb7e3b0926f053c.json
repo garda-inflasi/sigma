@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kode FROM komoditas WHERE kode = ANY($1) AND status = 'AKTIF'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kode",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e3e152eda5fe8b0daac01b8ac9bc77ef82312d498eae79eccfb7e3b0926f053c"
+}

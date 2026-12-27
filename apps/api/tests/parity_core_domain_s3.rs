@@ -3,11 +3,13 @@
 //! - `06` harga: 3-role SoD DB `000128` (`input A -> validate A DITOLAK -> validate B -> publish B DITOLAK -> publish C`)
 //! - `07` lapangan: live S3/R2 upload -> download byte-for-byte -> delete cleanup
 
+use harga::application::ports::inbound::{HasilKirim, Kebijakan, KirimHargaCommand};
+use harga::domain::kiriman::KirimanMentah;
 use harga::transisi::AksiHarga;
 use master::usulan::{GalatMaster, Keputusan, Penolakan};
 use object_store_adapter::S3ArchiveReader;
 use postgres_primary::{
-    CakupanPeran, CreateHargaInput, HasilKirimHarga, PgConfig, PgOps0510, PgSecondaryOps,
+    CakupanPeran, PgConfig, PgOps0510, PgSecondaryOps,
     UsulanBaru, connect_pool,
 };
 use serde_json::json;
@@ -18,6 +20,19 @@ use uuid::Uuid;
 async fn maybe_pg_pool() -> Option<PgPool> {
     let url = InfraConfig::from_env().postgres_url?;
     connect_pool(&PgConfig::new(url)).await.ok()
+}
+
+fn petugas(id: Uuid) -> kernel::Principal {
+    kernel::Principal {
+        user_id: id.to_string(),
+        role: "OPS_MAHASISWA".into(),
+        permissions: Vec::new(),
+        session_id: None,
+        password_change_required: false,
+        mfa_setup_required: false,
+        impersonation: None,
+        authenticated_at: chrono::Utc::now(),
+    }
 }
 
 async fn make_temp_user(pool: &PgPool, tag: &str, role: &str) -> Uuid {
@@ -140,24 +155,31 @@ async fn harga_three_role_sod_and_rejected_audit_pg() {
     let semua = CakupanPeran { semua: true, kabupaten_kode: None, pemilik_id: None };
 
     // 1. User A inputs price (and verify idempotency replay).
-    let input = CreateHargaInput {
-        komoditas_kode: kom_kode,
-        pasar_id,
-        tipe: "KONSUMEN".into(),
-        harga: 14500,
-        catatan: Some("parity sod test".into()),
-        idempotency_key: Some(format!("harga-sod-{}", Uuid::new_v4().simple())),
-        pertahankan: true,
-        ..CreateHargaInput::default()
+    let kirim = http_wiring::use_cases::harga(pool.clone()).kirim;
+    let input = KirimHargaCommand {
+        petugas_id: u_petugas,
+        pelaku: petugas(u_petugas),
+        kunci: Some(format!("harga-sod-{}", Uuid::new_v4().simple())),
+        tugas_id: None,
+        kiriman: KirimanMentah {
+            komoditas_kode: kom_kode,
+            pasar_id,
+            tipe: "KONSUMEN".into(),
+            harga: 14500,
+            catatan: Some("parity sod test".into()),
+            ..KirimanMentah::default()
+        },
+        perangkat_id: None,
+        versi_app: None,
+        kebijakan: Kebijakan::Web { pertahankan: true },
     };
-    let HasilKirimHarga::Tersimpan { id: eid, status } =
-        ops.create_harga_tx(u_petugas, "OPS_MAHASISWA", &input, None).await.expect("create harga")
-    else {
+    let HasilKirim::Tersimpan(entri) = kirim.jalankan(input.clone()).await.expect("create harga") else {
         panic!("the first send must create the entry");
     };
-    assert_eq!(status, "DIAJUKAN");
-    let ulang = ops.create_harga_tx(u_petugas, "OPS_MAHASISWA", &input, None).await.expect("replay harga");
-    assert_eq!(ulang, HasilKirimHarga::Diulang { id: eid, status });
+    assert_eq!(entri.status.nama(), "DIAJUKAN");
+    let eid = entri.id.nilai();
+    let ulang = kirim.jalankan(input).await.expect("replay harga");
+    assert_eq!(ulang, HasilKirim::Diulang(entri));
 
     // 2. Petugas A tries to validate own entry -> skipped with a reason + DITOLAK in audit_log!
     let sendiri = ops.bulk_harga_tx(&[eid], AksiHarga::Validasi, u_petugas, &semua, None, None).await.unwrap();

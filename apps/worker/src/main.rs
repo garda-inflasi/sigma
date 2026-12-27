@@ -92,6 +92,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Commands::Serve { ops_addr } => {
+            worker::push::jam_tenang_env()?;
+            worker::foto::periksa_awal()?;
             let pg_ops = match std::env::var("DATABASE_URL") {
                 Ok(url) if !url.trim().is_empty() => {
                     let pool = connect_pool(&PgConfig::new(url)).await?;
@@ -104,9 +106,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             };
             let redis = match std::env::var("REDIS_URL") {
-                Ok(url) if !url.trim().is_empty() => match RedisAdapter::connect(&url).await {
+                Ok(url) if !url.trim().is_empty() => match RedisAdapter::connect_atau_menunggu(&url).await {
                     Ok(r) => {
-                        tracing::info!("worker connected to Redis");
+                        tracing::info!(keadaan = ?r.keadaan(), "worker Redis adapter ready");
                         Some(Arc::new(r))
                     }
                     Err(e) => {

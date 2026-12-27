@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tugas_lapangan t SET jumlah_selesai = LEAST(t.target, t.jumlah_selesai + 1)\n              WHERE t.id = $1 AND NOT EXISTS (\n                    SELECT 1 FROM tugas_entri te JOIN entri_harga e ON e.id = te.entri_id\n                     WHERE te.tugas_id = t.id AND e.komoditas_kode = $2 AND te.entri_id <> $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b10b000b4e002fae8f485772c29cfc2e27b304f9e48e5075d25f1bee3de4158"
+}

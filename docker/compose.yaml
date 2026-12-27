@@ -13,6 +13,8 @@ name: garda-app
 x-s3-env: &s3-env
   DEPLOY_ENV: "${DEPLOY_ENV:-}"
   S3_REGION: "${S3_REGION:-auto}"
+  # Folder foto lapangan di bucket: api, api-mobile, dan worker harus memakai nilai yang sama.
+  S3_PREFIX_LAPANGAN: "${S3_PREFIX_LAPANGAN:-lapangan}"
   S3_ENDPOINT: "${S3_ENDPOINT:-}"
   S3_ENDPOINT_DEV: "${S3_ENDPOINT_DEV:-}"
   S3_ENDPOINT_STAGING: "${S3_ENDPOINT_STAGING:-}"
@@ -73,6 +75,9 @@ services:
       AES_KEY: "${AES_KEY:-0123456789abcdef0123456789abcdef}"
       ADMIN_CLIENT_KEY: "${ADMIN_CLIENT_KEY:-}"
       AUTH_RATE_LIMIT_PER_MENIT: "${AUTH_RATE_LIMIT_PER_MENIT:-}"
+      API_RATE_LIMIT_IP_PER_MENIT: "${API_RATE_LIMIT_IP_PER_MENIT:-}"
+      API_RATE_LIMIT_PENGGUNA_PER_MENIT: "${API_RATE_LIMIT_PENGGUNA_PER_MENIT:-}"
+      API_RATE_LIMIT_ADMIN_PER_MENIT: "${API_RATE_LIMIT_ADMIN_PER_MENIT:-}"
       ML_SERVICE_URL: "${ML_SERVICE_URL:-http://ml:8000}"
       ML_CONTROL_URL: "${ML_CONTROL_URL:-http://ml-worker:8092}"
       CRAWLER_CONTROL_URL: "${CRAWLER_CONTROL_URL:-http://crawler:8091}"
@@ -82,6 +87,65 @@ services:
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
+    networks:
+      - garda_inflasi_net
+
+  # API aplikasi mobile: fitur dan pemeriksaan sama dengan `api`, login dan sesi sendiri, tanpa rute admin.
+  api-mobile:
+    build:
+      context: .
+      dockerfile: docker/api-mobile.Dockerfile
+    image: garda-api-mobile:${IMAGE_TAG:-latest}
+    container_name: garda-api-mobile
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      <<: [*s3-env, *notifikasi-env]
+      APP_ENV: "${APP_ENV:-development}"
+      APP_ADDR: "0.0.0.0:8080"
+      OPS_ADDR: "0.0.0.0:9090"
+      APP_ALLOWED_ORIGINS: "${APP_ALLOWED_ORIGINS:-http://localhost,https://localhost}"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,127.0.0.1/32}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:-${POSTGRES_USER:-garda}}}:${DB_APP_PASSWORD:-${DB_PASSWORD:-${POSTGRES_PASSWORD:-garda}}}@postgres:5432/${DB_NAME:-${POSTGRES_DB:-garda_inflasi}}?sslmode=disable"
+      DB_MAX_CONNECTIONS: "${API_DB_MAX_CONNS:-20}"
+      REDIS_URL: "${DOCKER_REDIS_URL:-redis://redis:6379}"
+      JWT_SECRET: "${JWT_SECRET:-garda-inflasi-dev-secret-key-change-in-production}"
+      AES_KEY: "${AES_KEY:-0123456789abcdef0123456789abcdef}"
+      # Masuk dengan Google: ID klien web yang sama dengan `serverClientId` di aplikasi.
+      SSO_GOOGLE_ENABLED: "${SSO_GOOGLE_ENABLED:-}"
+      SSO_GOOGLE_CLIENT_ID: "${SSO_GOOGLE_CLIENT_ID:-}"
+      SSO_GOOGLE_CLIENT_SECRET: "${SSO_GOOGLE_CLIENT_SECRET:-}"
+      SSO_GOOGLE_HOSTED_DOMAIN: "${SSO_GOOGLE_HOSTED_DOMAIN:-}"
+      # Versi aplikasi per platform (kosong = tidak ada versi yang diblokir) dan batas laju per menit.
+      MOBILE_ANDROID_MIN_VERSION: "${MOBILE_ANDROID_MIN_VERSION:-}"
+      MOBILE_ANDROID_LATEST_VERSION: "${MOBILE_ANDROID_LATEST_VERSION:-}"
+      MOBILE_ANDROID_STORE_URL: "${MOBILE_ANDROID_STORE_URL:-}"
+      MOBILE_ANDROID_PESAN: "${MOBILE_ANDROID_PESAN:-}"
+      MOBILE_IOS_MIN_VERSION: "${MOBILE_IOS_MIN_VERSION:-}"
+      MOBILE_IOS_LATEST_VERSION: "${MOBILE_IOS_LATEST_VERSION:-}"
+      MOBILE_IOS_STORE_URL: "${MOBILE_IOS_STORE_URL:-}"
+      MOBILE_IOS_PESAN: "${MOBILE_IOS_PESAN:-}"
+      MOBILE_RATE_LIMIT_IP_PER_MENIT: "${MOBILE_RATE_LIMIT_IP_PER_MENIT:-}"
+      MOBILE_RATE_LIMIT_PENGGUNA_PER_MENIT: "${MOBILE_RATE_LIMIT_PENGGUNA_PER_MENIT:-}"
+      MOBILE_RATE_LIMIT_MASUK_PER_MENIT: "${MOBILE_RATE_LIMIT_MASUK_PER_MENIT:-}"
+      ML_SERVICE_URL: "${ML_SERVICE_URL:-http://ml:8000}"
+      ML_CONTROL_URL: "${ML_CONTROL_URL:-http://ml-worker:8092}"
+      CRAWLER_CONTROL_URL: "${CRAWLER_CONTROL_URL:-http://crawler:8091}"
+      # Mesin rute jalan (profil `routing`). Bila mati, jarak menjadi perkiraan garis lurus yang ditandai.
+      VALHALLA_URL: "${VALHALLA_URL:-http://valhalla:8002}"
+      # Narasi policy brief. Tanpa kunci, brief disusun dari templat.
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+    # Hanya untuk aplikasi di komputer ini saat pengembangan; dihapus di compose.prod.yaml.
+    ports:
+      - "127.0.0.1:${API_MOBILE_PORT:-8088}:8080"
     networks:
       - garda_inflasi_net
 
@@ -99,7 +163,7 @@ services:
       - ALL
     mem_limit: 128m
     environment:
-      <<: *notifikasi-env
+      <<: [*s3-env, *notifikasi-env]
       APP_ENV: "${APP_ENV:-development}"
       DATABASE_URL: "postgres://${DB_APP_USER:-${DB_USER:-${POSTGRES_USER:-garda}}}:${DB_APP_PASSWORD:-${DB_PASSWORD:-${POSTGRES_PASSWORD:-garda}}}@postgres:5432/${DB_NAME:-${POSTGRES_DB:-garda_inflasi}}?sslmode=disable"
       DB_MAX_CONNECTIONS: "${WORKER_DB_MAX_CONNS:-8}"
@@ -111,6 +175,11 @@ services:
       JOB_AUDIT_PARTISI_OWNER: "${JOB_AUDIT_PARTISI_OWNER:-rust}"
       JOB_AUDIT_VERIFIKASI_OWNER: "${JOB_AUDIT_VERIFIKASI_OWNER:-rust}"
       JOB_EWS_OWNER: "${JOB_EWS_OWNER:-rust}"
+      # Push ke HP petugas. Tanpa kunci, notifikasi hanya dicatat.
+      FCM_SERVICE_ACCOUNT: "${FCM_SERVICE_ACCOUNT:-}"
+      PUSH_JAM_TENANG: "${PUSH_JAM_TENANG:-}"
+      # Hari foto bukti disimpan; kosong = tidak pernah dihapus.
+      FOTO_RETENSI_HARI: "${FOTO_RETENSI_HARI:-}"
       JOB_EWS_NOTIFIKASI_OWNER: "${JOB_EWS_NOTIFIKASI_OWNER:-rust}"
       JOB_INGESTION_OWNER: "${JOB_INGESTION_OWNER:-rust}"
       JOB_ML_OWNER: "${JOB_ML_OWNER:-rust}"
@@ -287,6 +356,10 @@ services:
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
       # "aktif" membuka lagi /lapangan versi web; bawaannya ditutup karena digantikan aplikasi mobile.
       LAPANGAN_WEB: "${LAPANGAN_WEB:-}"
+      # Tautan email membuka aplikasi mobile bila terpasang; kosong = berkas asosiasi dijawab 404.
+      MOBILE_ANDROID_APP_ID: "${MOBILE_ANDROID_APP_ID:-}"
+      MOBILE_ANDROID_CERT_SHA256: "${MOBILE_ANDROID_CERT_SHA256:-}"
+      MOBILE_IOS_APP_ID: "${MOBILE_IOS_APP_ID:-}"
       GARDA_JWT_SECRET: "${JWT_SECRET:-garda-inflasi-dev-secret-key-change-in-production}"
     depends_on:
       - api

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM entri_harga e LEFT JOIN pasar p ON p.kode = e.pasar_id\n                 WHERE e.id = $1 AND ($2 OR e.petugas_id = $3 OR p.kabupaten_kode = $4)) AS \"ada!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ada!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "877b43e62be8f84e47d02758d40aa7cd0cabf40b524f98cafa75ca53f1f89106"
+}

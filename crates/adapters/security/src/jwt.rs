@@ -8,6 +8,7 @@ use kernel::{KernelError, TokenClaims};
 
 pub const DEFAULT_ISSUER: &str = "garda-auth";
 pub const DEFAULT_API_AUDIENCE: &str = "garda-api";
+pub const MOBILE_API_AUDIENCE: &str = "garda-mobile";
 pub const DEFAULT_MFA_AUDIENCE: &str = "garda-mfa";
 pub const DEFAULT_CLOCK_SKEW_SECS: u64 = 30;
 pub const DEFAULT_ACCESS_TTL_SECS: i64 = 15 * 60;
@@ -69,6 +70,18 @@ impl JwtManager {
             &EncodingKey::from_secret(&self.secret),
         )
         .map_err(|e| KernelError::Internal(format!("gagal menandatangani JWT: {e}")))
+    }
+
+    /// Sign an access token for the audience of this manager, so it is refused by the other API.
+    pub fn sign_access(&self, claims: &TokenClaims) -> Result<String, KernelError> {
+        self.sign(&TokenClaims { aud: vec![self.audience.clone()], ..claims.clone() })
+    }
+
+    /// The one refresh token that may replace `old`. Being derived, it can be sent again when the answer was lost,
+    /// while the database still stores only hashes.
+    pub fn refresh_successor(&self, old: &str) -> String {
+        let key = crate::hmac_sha256(&self.secret, b"garda/refresh-key/v1");
+        hex::encode(crate::hmac_sha256(&key, old.as_bytes()))
     }
 
     /// Verify HS256 JWT strictly rejecting `none`, wrong alg, wrong issuer, wrong audience, or expired tokens.
@@ -196,8 +209,18 @@ mod tests {
             .unwrap();
         assert!(api_mgr.verify(&mfa_tok).is_err());
 
+        // A mobile token is refused by the web API and the other way round.
+        let mobile = JwtManager::new("test-secret-key-32-bytes-minimum!!").with_audience(MOBILE_API_AUDIENCE);
+        let mobile_tok = mobile.sign_access(&claims).unwrap();
+        assert!(mobile.verify(&mobile_tok).is_ok() && mobile.verify(&tok).is_err());
+        assert!(api_mgr.verify(&mobile_tok).is_err());
+
+        assert_eq!(api_mgr.refresh_successor("a"), api_mgr.refresh_successor("a"));
+        assert_ne!(api_mgr.refresh_successor("a"), api_mgr.refresh_successor("b"));
+
         // Wrong secret MUST fail.
         let other = JwtManager::new("different-secret-key-32-bytes!!!");
         assert!(other.verify(&tok).is_err());
+        assert_ne!(other.refresh_successor("a"), api_mgr.refresh_successor("a"));
     }
 }

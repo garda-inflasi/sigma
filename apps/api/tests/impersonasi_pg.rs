@@ -20,7 +20,6 @@ use uuid::Uuid;
 struct Api {
     app: Router,
     pool: PgPool,
-    auth: Arc<PgAuthOps>,
 }
 
 impl Api {
@@ -67,10 +66,7 @@ impl Api {
         .await
         .unwrap();
         let raw = format!("awal-{id}");
-        self.auth
-            .create_session_with_audit(id, "Uji", &email, role, &sha256_hex(raw.as_bytes()), None, None, 24)
-            .await
-            .unwrap();
+        testkit::buat_sesi(&self.pool, id, &sha256_hex(raw.as_bytes()), None).await.unwrap();
         (id, self.refresh(&raw).await.unwrap().0)
     }
 
@@ -106,17 +102,16 @@ async fn acting_as_another_account_follows_the_policy_pg() {
         return;
     };
     let pool = PgPool::connect(&dsn).await.unwrap();
-    let auth = Arc::new(PgAuthOps::new(pool.clone()));
     let jwt = Arc::new(JwtManager::new("rahasia-uji-yang-cukup-panjang-32b"));
     let deps = G1LiveDeps {
         domain: Some(Arc::new(PgDomainRepo::new(pool.clone()))),
-        auth_ops: Some(auth.clone()),
+        auth_ops: Some(Arc::new(PgAuthOps::new(pool.clone()))),
         ops_17_21: Some(Arc::new(PgOps1721::new(pool.clone()))),
         jwt: Some(jwt.clone()),
         ..G1LiveDeps::default()
     };
     let app = api::build_live_router(AdminAccessConfig::default(), None, deps, Some(jwt), 1000).unwrap();
-    let api = Api { app, pool, auth };
+    let api = Api { app, pool };
     let (_, admin) = api.account("ADMIN_SISTEM", "MANAJERIAL").await;
     let (other_admin, _) = api.account("ADMIN_SISTEM", "MANAJERIAL").await;
     let (manager_id, manager) = api.account("MANAJER_MUTU", "MANAJERIAL").await;

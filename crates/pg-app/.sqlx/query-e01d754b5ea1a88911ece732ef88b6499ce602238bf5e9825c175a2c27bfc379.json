@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mfa_kode_cadangan SET dipakai_pada = NOW()\n              WHERE id = (SELECT id FROM mfa_kode_cadangan\n                           WHERE user_id = $1 AND kode_hash = ANY($2) AND dipakai_pada IS NULL\n                           LIMIT 1 FOR UPDATE SKIP LOCKED)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e01d754b5ea1a88911ece732ef88b6499ce602238bf5e9825c175a2c27bfc379"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, lokasi_objek AS kunci, mime, checksum FROM lampiran_entri\n          WHERE entri_id = $1 ORDER BY dibuat_pada DESC, id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "kunci",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "mime",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "checksum",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6ac10d1420499c22f210c1069627890e2aafa0a37d6d635829a83c0aae771ff2"
+}

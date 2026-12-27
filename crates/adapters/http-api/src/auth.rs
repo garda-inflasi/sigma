@@ -1,30 +1,29 @@
-//! Public authentication & JWKS routes (14 `/v1/auth/*` + `/v1/auth/me/aktivitas` + `/.well-known/jwks.json`)
-//! with live login (bcrypt cost 12 + dummy verify + lockout), MFA challenge (`aud="garda-mfa"`),
-//! email password-reset & activation, Google OIDC PKCE SSO, atomic refresh rotation (reuse detection),
-//! logout/session revocation (PG + Redis), and GeoIP/UA session enrichment.
+//! Public sign-in routes and `/.well-known/jwks.json`. The rules are in the `identity` context; here requests become
+//! commands and results become the answers the web expects.
 
 use axum::extract::Extension;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
 use http::{HeaderMap, HeaderValue, Method, header};
-use http_core::{ApiError, AuthMode, ClientIp, LimitedJson, ProblemCode, RateScope, RoutePolicy, RouteTable, coded_error};
-use identity::validate_password_policy;
-use kernel::TokenClaims;
-use postgres_primary::sisa_detik;
+use http_core::{
+    ApiError, AuthMode, ClientIp, LimitedJson, ProblemCode, RateScope, RoutePolicy, RouteTable, coded_error,
+    sisa_detik,
+};
+use identity::application::ports::inbound::{
+    AktivasiCommand, BuktiGoogle, HasilMasuk, KodeMfa, MasukCommand, MasukGoogleCommand, ResetSandiCommand,
+    SesiTerbit, SetelahAktivasi, ValidasiMfaCommand,
+};
+use identity::application::{GalatGoogle, IdentitasError, IdentitasUseCases};
+use identity::domain::akun::email_baku;
+use identity::domain::sesi::Asal;
+use kernel::{RepoError, SecretString};
 use rand::RngCore;
-use security::jwt::{DEFAULT_ACCESS_TTL_SECS, DEFAULT_API_AUDIENCE, DEFAULT_ISSUER, DEFAULT_MFA_CHALLENGE_TTL_SECS};
-use security::password::{dummy_verify, hash_password, verify_password};
-use security::sha256_hex;
-use security::totp::{decode_stored_secret, verify_totp};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sso_oidc::generate_pkce_pair;
-use uuid::Uuid;
 
 use crate::live::G1LiveDeps;
-use crate::sesi;
+use crate::sesi::{self, asal};
 
 pub const AUTH_ROUTE_SPECS: &[(Method, &str, AuthMode, RateScope, &str)] = &[
     (Method::POST, "/v1/auth/login", AuthMode::Public, RateScope::AuthCredentialsIp, "Login email & kata sandi"),
@@ -44,229 +43,182 @@ pub const AUTH_ROUTE_SPECS: &[(Method, &str, AuthMode, RateScope, &str)] = &[
     (Method::GET, "/v1/auth/me/aktivitas", AuthMode::Bearer, RateScope::UserOrIp, "Riwayat aktivitas akun sendiri"),
 ];
 
-pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
-    for (method, path, auth_mode, rate_scope, _) in AUTH_ROUTE_SPECS {
+fn insert_policies(
+    table: &mut RouteTable,
+    specs: &[(Method, &str, AuthMode, RateScope, &str)],
+) -> Result<(), String> {
+    for (method, path, auth_mode, rate_scope, _) in specs {
         let mut policy = RoutePolicy::default_public(*path);
         policy.auth_mode = *auth_mode;
         policy.rate_scope = *rate_scope;
         table.insert(method.clone(), policy)?;
     }
+    Ok(())
+}
+
+pub fn register_policies(table: &mut RouteTable) -> Result<(), String> {
+    insert_policies(table, AUTH_ROUTE_SPECS)?;
     let mut jwks = RoutePolicy::default_public("/.well-known/jwks.json");
     jwks.allow_public_cache = true;
     table.insert(Method::GET, jwks)?;
     Ok(())
 }
 
-pub(crate) fn new_opaque_token() -> String {
+/// Random token of 256 bits.
+pub fn new_opaque_token() -> String {
     let mut buf = [0u8; 32];
     rand::rng().fill_bytes(&mut buf);
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-#[derive(Debug, Deserialize)]
-struct LoginReq {
-    email: String,
-    password: String,
+type Deps = Option<Extension<G1LiveDeps>>;
+type Ip = Option<Extension<ClientIp>>;
+
+fn belum_dipasang() -> Response {
+    ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response()
 }
 
-async fn login_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    client_ip: Option<Extension<ClientIp>>,
-    headers: HeaderMap,
-    LimitedJson(body): LimitedJson<LoginReq>,
-) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let (Some(domain), Some(auth_ops), Some(jwt)) = (live.domain, live.auth_ops, live.jwt) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
+/// Use cases and the origin of the request, as a session of the application served.
+pub(crate) fn identitas(deps: &Deps, ip: &Ip, headers: &HeaderMap) -> Result<(IdentitasUseCases, Asal), Box<Response>> {
+    let live = deps.as_ref().map(|Extension(d)| d);
+    live.and_then(|d| Some((d.identitas.clone()?, asal(ip, headers).dari(d.klien))))
+        .ok_or_else(|| Box::new(belum_dipasang()))
+}
 
-    let email_norm = body.email.trim().to_ascii_lowercase();
-    let email_hash = sha256_hex(email_norm.as_bytes());
-
-    match auth_ops.lockout_until(&email_hash).await {
-        Ok(Some(sampai)) => return akun_terkunci(sampai),
-        Ok(None) => {}
-        Err(err) => {
-            tracing::warn!(error = %err, "gagal memeriksa lockout login");
+pub(crate) fn galat(e: IdentitasError) -> Response {
+    use IdentitasError as E;
+    let kode = match &e {
+        E::Validasi(_)
+        | E::SandiLemah(_)
+        | E::SandiSama
+        | E::ProfilTidakValid(_)
+        | E::MfaBelumAktif
+        | E::SesiSedangDipakai
+        | E::MfaBelumDisiapkan
+        // Not 401: the web answers that with a session refresh and a second attempt.
+        | E::KodeAktivasiSalah => ProblemCode::ValidationFailed,
+        E::AkunTidakAda | E::SesiTidakAda => ProblemCode::NotFound,
+        E::KonfirmasiSalah => ProblemCode::Unauthorized,
+        E::MfaSudahAktif | E::SesiTanpaId => ProblemCode::Conflict,
+        E::MfaDiwajibkan => ProblemCode::Forbidden,
+        E::KredensialSalah => ProblemCode::InvalidCredentials,
+        E::AkunTerkunci { sampai } => {
+            // The same for an address without an account.
+            let sisa = sisa_detik(*sampai);
+            let data = json!({ "terkunci_sampai": sampai, "sisa_detik": sisa });
+            let kode = ProblemCode::AccountLocked;
+            let mut resp = coded_error(kode, kode.as_str(), &e.to_string(), Some(data));
+            resp.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(sisa));
+            return resp;
         }
-    }
-
-    let user = match domain.find_user_for_login(&email_norm).await {
-        Ok(Some(u)) => u,
-        Ok(None) => {
-            // Constant-time dummy bcrypt check to prevent email enumeration timing leaks.
-            dummy_verify(&body.password);
-            let _ = auth_ops.record_failed_login(&email_hash).await;
-            return ApiError::new(ProblemCode::InvalidCredentials, "email atau kata sandi salah").into_response();
+        E::TerlaluSering { sampai } => return ApiError::rate_limited(sisa_detik(*sampai)).into_response(),
+        E::TantanganBerakhir => ProblemCode::MfaChallengeExpired,
+        E::KodeMfaSalah => ProblemCode::MfaCodeInvalid,
+        E::SesiBerakhir(_) | E::TautanTidakBerlaku(_) | E::StateGoogleTidakValid => ProblemCode::Unauthorized,
+        E::Google(GalatGoogle::Ditolak(_)) => ProblemCode::Unauthorized,
+        E::GoogleTidakTerdaftar => ProblemCode::Forbidden,
+        E::Google(GalatGoogle::Nonaktif) => ProblemCode::Conflict,
+        E::Repo(RepoError::Unavailable(_)) | E::Google(GalatGoogle::Repo(_)) => {
+            tracing::error!(error = %e, "layanan masuk tidak tersedia");
+            let teks = "Layanan sedang tidak tersedia. Coba lagi nanti.";
+            return ApiError::new(ProblemCode::ServiceUnavailable, teks).into_response();
         }
-        Err(e) => return http_core::internal_error("auth", e),
+        E::Repo(RepoError::Internal(_)) => return http_core::internal_error("auth", e),
     };
+    ApiError::new(kode, e.to_string()).into_response()
+}
 
-    if !verify_password(&body.password, &user.password_hash) {
-        let _ = auth_ops.record_failed_login(&email_hash).await;
-        return ApiError::new(ProblemCode::InvalidCredentials, "email atau kata sandi salah").into_response();
-    }
+fn pesan(teks: &str) -> Response {
+    Json(json!({ "code": "OK", "message": teks })).into_response()
+}
 
-    let _ = auth_ops.clear_lockout(&email_hash).await;
-    let uid = user.id;
-    let nama = user.nama;
-    let email = user.email;
-    let role = user.role;
-    let wajib_ganti = user.wajib_ganti_password;
-    let wajib_setup_mfa = user.mfa_wajib && !user.mfa_aktif;
-    let org = user.lembaga;
-    let kab = user.kabupaten_kode;
-
-    // Enforce MFA challenge when user has MFA active — never bypass TOTP on login!
-    if user.mfa_aktif {
-        let mfa_token = match jwt.issue_mfa_challenge_token(uid.to_string(), &role, "password") {
-            Ok(t) => t,
-            Err(e) => return http_core::internal_error("auth", e),
-        };
-        return Json(json!({
-            "code": "OK",
-            "message": "Verifikasi MFA diperlukan",
-            "data": {
-                "mfa_required": true,
-                "mfa_token": mfa_token,
-                "expires_in": DEFAULT_MFA_CHALLENGE_TTL_SECS
-            }
-        }))
-        .into_response();
-    }
-
-    let perms = domain.effective_permissions(uid, &role).await.unwrap_or_default();
-    let raw_refresh = new_opaque_token();
-    let refresh_hash = sha256_hex(raw_refresh.as_bytes());
-    let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-
-    let family_id = match auth_ops
-        .create_session_with_audit(uid, &nama, &email, &role, &refresh_hash, ip_str, user_agent, 24)
-        .await
-    {
-        Ok(fid) => fid,
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-
-    let now = Utc::now().timestamp();
-    let claims = TokenClaims {
-        user_id: uid.to_string(),
-        role: role.clone(),
-        permissions: perms.clone(),
-        wajib_ganti_password: wajib_ganti,
-        wajib_setup_mfa,
-        sid: Some(family_id.to_string()),
-        metode_login: Some("password".into()),
-        name: Some(nama.clone()),
-        email: Some(email.clone()),
-        org,
-        kab,
-        imp: None,
-        iss: DEFAULT_ISSUER.into(),
-        aud: vec![DEFAULT_API_AUDIENCE.into()],
-        exp: now + DEFAULT_ACCESS_TTL_SECS,
-        iat: Some(now),
-        jti: Some(Uuid::new_v4().to_string()),
-    };
-    let access_token = match jwt.sign(&claims) {
-        Ok(t) => t,
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-
+fn jawab_sesi(s: SesiTerbit, teks: &str) -> Response {
     Json(json!({
         "code": "OK",
-        "message": "Login berhasil",
+        "message": teks,
         "data": {
-            "access_token": access_token,
-            "refresh_token": raw_refresh,
+            "access_token": s.akses.expose(),
+            "refresh_token": s.refresh.expose(),
             "token_type": "Bearer",
-            "expires_in": DEFAULT_ACCESS_TTL_SECS,
+            "expires_in": s.berlaku_detik,
+            "mfa_setup_diwajibkan": s.akun.wajib_setup_mfa(),
             "user": {
-                "id": uid.to_string(),
-                "nama": nama,
-                "email": email,
-                "role": role,
-                "permissions": perms,
-                "wajib_ganti_password": wajib_ganti
+                "id": s.akun.id,
+                "nama": s.akun.nama,
+                "email": s.akun.email,
+                "role": s.akun.peran,
+                "permissions": s.izin,
+                "wajib_ganti_password": s.akun.wajib_ganti_password,
             }
         }
     }))
     .into_response()
 }
 
-/// `423` with the end of the lock, the same for an address without an account.
-fn akun_terkunci(sampai: DateTime<Utc>) -> Response {
-    let sisa = sisa_detik(sampai);
-    let mut resp = coded_error(
-        ProblemCode::AccountLocked,
-        ProblemCode::AccountLocked.as_str(),
-        "Akun terkunci karena terlalu banyak percobaan gagal. Coba lagi nanti.",
-        Some(json!({ "terkunci_sampai": sampai, "sisa_detik": sisa })),
-    );
-    resp.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(sisa));
-    resp
+fn jawab_masuk(hasil: Result<HasilMasuk, IdentitasError>, teks: &str) -> Response {
+    match hasil {
+        Ok(HasilMasuk::Sesi(s)) => jawab_sesi(*s, teks),
+        Ok(HasilMasuk::PerluMfa { tantangan, berlaku_detik }) => Json(json!({
+            "code": "OK",
+            "message": "Verifikasi MFA diperlukan",
+            "data": { "mfa_required": true, "mfa_token": tantangan.expose(), "expires_in": berlaku_detik }
+        }))
+        .into_response(),
+        Err(e) => galat(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct LoginReq {
+    email: String,
+    password: String,
+}
+
+async fn login_handler(deps: Deps, ip: Ip, headers: HeaderMap, LimitedJson(b): LimitedJson<LoginReq>) -> Response {
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let cmd = MasukCommand { email: b.email, sandi: SecretString::new(b.password), asal };
+    jawab_masuk(uc.masuk.jalankan(cmd).await, "Login berhasil")
 }
 
 async fn jwks_handler() -> Json<Value> {
     Json(json!({ "keys": [] }))
 }
 
-async fn sso_status_handler(deps: Option<Extension<G1LiveDeps>>) -> Json<Value> {
-    let enabled = deps
-        .and_then(|Extension(d)| d.sso)
-        .is_some_and(|s| s.is_enabled());
+async fn sso_status_handler(deps: Deps) -> Json<Value> {
+    let uc = deps.and_then(|Extension(d)| d.identitas);
     Json(json!({
-        "enabled": enabled,
+        "enabled": uc.is_some_and(|u| u.masuk_google.is_aktif()),
         "provider": "google"
     }))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct ForgotPasswordReq {
     email: String,
 }
 
 async fn forgot_password_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    LimitedJson(body): LimitedJson<ForgotPasswordReq>,
+    deps: Deps,
+    ip: Ip,
+    headers: HeaderMap,
+    LimitedJson(b): LimitedJson<ForgotPasswordReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let (uc, _) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Some(auth_ops) = live.auth_ops else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
-    };
-    let email_norm = body.email.trim().to_ascii_lowercase();
-    if !email_norm.contains('@') {
+    if !email_baku(&b.email).contains('@') {
         return ApiError::new(ProblemCode::ValidationFailed, "format email tidak valid").into_response();
     }
-    let raw_token = new_opaque_token();
-    let token_hash = sha256_hex(raw_token.as_bytes());
-    // Anti-enumeration: always return uniform 200 regardless of whether email exists.
-    match auth_ops.create_password_reset_token(&email_norm, &token_hash, 60).await {
-        Ok(Some((_uid, nama, email_val))) => {
-            if let Some(ref email_adapter) = live.email
-                && let Err(e) = email_adapter.send_password_reset(&email_val, &nama, &raw_token).await
-            {
-                tracing::error!(error = %e, "gagal mengirim email reset kata sandi");
-            }
-        }
-        Ok(None) => {}
-        Err(err) => {
-            tracing::error!(error = %err, "gagal membuat token reset kata sandi");
-        }
-    }
-    Json(json!({
-        "code": "OK",
-        "message": "Jika alamat email terdaftar, tautan reset kata sandi telah dikirim."
-    }))
-    .into_response()
+    // Answered first: the time an e-mail takes would tell which addresses have an account.
+    tokio::spawn(async move { uc.minta_reset.jalankan(&b.email).await });
+    pesan("Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.")
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct ResetPasswordReq {
     token: String,
     #[serde(alias = "password")]
@@ -274,409 +226,118 @@ struct ResetPasswordReq {
 }
 
 async fn reset_password_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    client_ip: Option<Extension<ClientIp>>,
-    LimitedJson(body): LimitedJson<ResetPasswordReq>,
+    deps: Deps,
+    ip: Ip,
+    headers: HeaderMap,
+    LimitedJson(b): LimitedJson<ResetPasswordReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Some(auth_ops) = live.auth_ops else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let cmd = ResetSandiCommand {
+        token: SecretString::new(b.token),
+        sandi: SecretString::new(b.new_password),
+        asal,
     };
-    if body.token.trim().is_empty() {
-        return ApiError::new(ProblemCode::ValidationFailed, "token reset wajib diisi").into_response();
-    }
-    if let Err(e) = validate_password_policy(&body.new_password) {
-        return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response();
-    }
-    let new_hash = match hash_password(&body.new_password) {
-        Ok(h) => h,
-        Err(e) => return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response(),
-    };
-    let token_hash = sha256_hex(body.token.trim().as_bytes());
-    let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
-    match auth_ops.consume_password_reset_token_tx(&token_hash, &new_hash, ip_str).await {
-        Ok((_uid, fids)) => {
-            if let Some(ref r) = live.redis {
-                for fid in fids {
-                    r.mark_session_revoked(&fid.to_string(), DEFAULT_ACCESS_TTL_SECS as u64).await;
-                }
-            }
-            Json(json!({ "code": "OK", "message": "Kata sandi berhasil direset. Silakan masuk kembali." })).into_response()
-        }
-        Err(kernel::KernelError::Unauthorized(msg)) => ApiError::new(ProblemCode::Unauthorized, msg).into_response(),
-        Err(e) => http_core::internal_error("auth", e),
+    match uc.reset_sandi.jalankan(cmd).await {
+        Ok(()) => pesan("Kata sandi berhasil direset. Silakan masuk kembali."),
+        Err(e) => galat(e),
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct AktivasiReq {
     token: String,
     password: String,
 }
 
 async fn aktivasi_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    client_ip: Option<Extension<ClientIp>>,
-    LimitedJson(body): LimitedJson<AktivasiReq>,
+    deps: Deps,
+    ip: Ip,
+    headers: HeaderMap,
+    LimitedJson(b): LimitedJson<AktivasiReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let Some(auth_ops) = live.auth_ops else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter auth belum di-wire").into_response();
+    let cmd = AktivasiCommand {
+        kode_undangan: SecretString::new(b.token),
+        sandi: SecretString::new(b.password),
+        asal,
     };
-    if body.token.trim().is_empty() {
-        return ApiError::new(ProblemCode::ValidationFailed, "token aktivasi wajib diisi").into_response();
-    }
-    if let Err(e) = validate_password_policy(&body.password) {
-        return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response();
-    }
-    let pw_hash = match hash_password(&body.password) {
-        Ok(h) => h,
-        Err(e) => return ApiError::new(ProblemCode::ValidationFailed, e.to_string()).into_response(),
-    };
-    let token_hash = sha256_hex(body.token.trim().as_bytes());
-    let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
-    match auth_ops.activate_invitation_tx(&token_hash, &pw_hash, ip_str).await {
-        Ok(_) => Json(json!({ "code": "OK", "message": "Akun berhasil diaktifkan. Silakan login." })).into_response(),
-        Err(kernel::KernelError::Unauthorized(msg)) => ApiError::new(ProblemCode::Unauthorized, msg).into_response(),
-        Err(e) => http_core::internal_error("auth", e),
+    match uc.aktivasi.jalankan(cmd, SetelahAktivasi::Berhenti).await {
+        Ok(_) => pesan("Akun berhasil diaktifkan. Silakan login."),
+        Err(e) => galat(e),
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct MfaValidateReq {
     mfa_token: Option<String>,
     code: String,
 }
 
-/// Open the sealed TOTP secret. A failure here is a server fault, not a wrong code, so it is logged.
-fn open_totp_secret(kr: &security::keyring::Keyring, sealed: &str, uid: Uuid) -> Option<Vec<u8>> {
-    let plain = kr
-        .open(sealed)
-        .inspect_err(|e| tracing::error!(error = %e, user_id = %uid, "rahasia MFA tidak dapat dibuka"))
-        .ok()?;
-    let secret = decode_stored_secret(&plain);
-    if secret.is_none() {
-        tracing::error!(user_id = %uid, "format rahasia MFA tidak dikenal");
-    }
-    secret
-}
-
-/// Stored form of a backup code: `<user id>:<CODE without dashes and spaces>`, hashed.
-pub(crate) fn backup_code_hash(user_id: &str, code: &str) -> String {
-    let normalized: String = code.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
-    sha256_hex(format!("{user_id}:{}", normalized.to_ascii_uppercase()).as_bytes())
-}
-
-/// Hashes under which a backup code may be stored. Codes older than migration 110 use the pre-UUID id;
-/// codes issued between the move to this API and this format hash the lowercase code alone.
-fn backup_code_hashes(uid: Uuid, legacy_id: Option<&str>, code: &str) -> Vec<String> {
-    let mut hashes = vec![
-        backup_code_hash(&uid.to_string(), code),
-        sha256_hex(code.to_ascii_lowercase().as_bytes()),
-    ];
-    if let Some(id) = legacy_id {
-        hashes.push(backup_code_hash(id, code));
-    }
-    hashes
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    let nilai = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = nilai.strip_prefix("Bearer ").or_else(|| nilai.strip_prefix("bearer "))?.trim();
+    Some(token.to_owned()).filter(|t| !t.is_empty())
 }
 
 async fn mfa_validate_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    client_ip: Option<Extension<ClientIp>>,
+    deps: Deps,
+    ip: Ip,
     headers: HeaderMap,
-    LimitedJson(body): LimitedJson<MfaValidateReq>,
+    LimitedJson(b): LimitedJson<MfaValidateReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let (Some(domain), Some(auth_ops), Some(jwt), Some(kr)) =
-        (live.domain, live.auth_ops, live.jwt, live.keyring)
-    else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter MFA belum di-wire").into_response();
-    };
-    let raw_mfa_tok = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .or(body.mfa_token);
-    let Some(mfa_tok) = raw_mfa_tok else {
+    let Some(tantangan) = bearer(&headers).or(b.mfa_token) else {
         return ApiError::new(ProblemCode::Unauthorized, "token tantangan MFA tidak ditemukan").into_response();
     };
-    let claims = match jwt.verify_mfa_challenge(&mfa_tok) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::info!(error = %e, "token tantangan MFA ditolak");
-            return ApiError::new(ProblemCode::MfaChallengeExpired, "sesi verifikasi berakhir, silakan masuk ulang")
-                .into_response();
-        }
+    let cmd = ValidasiMfaCommand {
+        tantangan: SecretString::new(tantangan),
+        kode: KodeMfa::Apa(SecretString::new(b.code)),
+        asal,
     };
-    let Ok(uid) = Uuid::parse_str(&claims.user_id) else {
-        return ApiError::new(ProblemCode::Unauthorized, "identitas tantangan MFA tidak valid").into_response();
-    };
-    let Ok(Some((mfa_aktif, sealed_opt, last_step))) = auth_ops.get_mfa_state(uid).await else {
-        return ApiError::new(ProblemCode::Unauthorized, "akun MFA tidak ditemukan").into_response();
-    };
-    if !mfa_aktif {
-        return ApiError::new(ProblemCode::Unauthorized, "MFA tidak aktif pada akun ini").into_response();
-    }
-
-    // Separate counter from the password one: whoever reaches this step already knows the password.
-    let attempts_key = postgres_primary::auth_ops::mfa_attempts_key(uid);
-    match auth_ops.check_lockout_remaining_secs(&attempts_key).await {
-        Ok(Some(wait)) => return ApiError::rate_limited(wait).into_response(),
-        Ok(None) => {}
-        Err(e) => return http_core::internal_error("auth", e),
-    }
-
-    let code_trimmed = body.code.trim();
-    let mut verified = false;
-    if code_trimmed.len() == 6 && code_trimmed.bytes().all(|b| b.is_ascii_digit())
-        && let Some(sealed) = sealed_opt
-        && let Some(secret_bytes) = open_totp_secret(&kr, &sealed, uid)
-        && let Some(step) = verify_totp(&secret_bytes, code_trimmed, Utc::now().timestamp(), last_step)
-        && auth_ops.record_mfa_step(uid, step).await.unwrap_or(false)
-    {
-        verified = true;
-    }
-    if !verified {
-        let legacy_id = auth_ops.legacy_user_id(uid).await.unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "gagal membaca ID lama pengguna untuk kode cadangan");
-            None
-        });
-        for code_hash in backup_code_hashes(uid, legacy_id.as_deref(), code_trimmed) {
-            if auth_ops.consume_backup_code(uid, &code_hash).await.unwrap_or(false) {
-                verified = true;
-                break;
-            }
-        }
-    }
-    if !verified {
-        if let Err(e) = auth_ops.record_failed_login(&attempts_key).await {
-            tracing::warn!(error = %e, "gagal mencatat percobaan kode MFA");
-        }
-        return ApiError::new(ProblemCode::MfaCodeInvalid, "kode OTP atau kode cadangan tidak valid").into_response();
-    }
-    if let Err(e) = auth_ops.clear_lockout(&attempts_key).await {
-        tracing::warn!(error = %e, "gagal menghapus hitungan percobaan kode MFA");
-    }
-
-    let me = match domain.get_me(&uid.to_string()).await {
-        Ok(Some(v)) => v,
-        _ => return ApiError::new(ProblemCode::Unauthorized, "pengguna tidak aktif").into_response(),
-    };
-    let nama = me["nama"].as_str().unwrap_or_default().to_string();
-    let email = me["email"].as_str().unwrap_or_default().to_string();
-    let role = me["role"].as_str().unwrap_or_default().to_string();
-    let wajib_ganti = me["wajib_ganti_password"].as_bool().unwrap_or(false);
-    let org = me["lembaga"].as_str().map(ToOwned::to_owned);
-    let kab = me["kabupaten_kode"].as_str().map(ToOwned::to_owned);
-    let perms = domain.effective_permissions(uid, &role).await.unwrap_or_default();
-
-    let raw_refresh = new_opaque_token();
-    let refresh_hash = sha256_hex(raw_refresh.as_bytes());
-    let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
-    let ua_str = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let family_id = match auth_ops
-        .create_session_with_audit(uid, &nama, &email, &role, &refresh_hash, ip_str, ua_str, 24)
-        .await
-    {
-        Ok(fid) => fid,
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-
-    let now = Utc::now().timestamp();
-    let out_claims = TokenClaims {
-        user_id: uid.to_string(),
-        role: role.clone(),
-        permissions: perms.clone(),
-        wajib_ganti_password: wajib_ganti,
-        wajib_setup_mfa: false,
-        sid: Some(family_id.to_string()),
-        metode_login: claims.metode_login.or_else(|| Some("password".into())),
-        name: Some(nama.clone()),
-        email: Some(email.clone()),
-        org,
-        kab,
-        imp: None,
-        iss: DEFAULT_ISSUER.into(),
-        aud: vec![DEFAULT_API_AUDIENCE.into()],
-        exp: now + DEFAULT_ACCESS_TTL_SECS,
-        iat: Some(now),
-        jti: Some(Uuid::new_v4().to_string()),
-    };
-    match jwt.sign(&out_claims) {
-        Ok(access_token) => Json(json!({
-            "code": "OK",
-            "message": "Verifikasi MFA berhasil",
-            "data": {
-                "access_token": access_token,
-                "refresh_token": raw_refresh,
-                "token_type": "Bearer",
-                "expires_in": DEFAULT_ACCESS_TTL_SECS,
-                "user": {
-                    "id": uid.to_string(),
-                    "nama": nama,
-                    "email": email,
-                    "role": role,
-                    "permissions": perms,
-                    "wajib_ganti_password": wajib_ganti
-                }
-            }
-        }))
-        .into_response(),
-        Err(e) => http_core::internal_error("auth", e),
+    match uc.validasi_mfa.jalankan(cmd).await {
+        Ok(s) => jawab_sesi(s, "Verifikasi MFA berhasil"),
+        Err(e) => galat(e),
     }
 }
 
-async fn sso_google_authorize_handler(deps: Option<Extension<G1LiveDeps>>) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter SSO belum di-wire").into_response();
+async fn sso_google_authorize_handler(deps: Deps, ip: Ip, headers: HeaderMap) -> Response {
+    let (uc, _) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let (Some(sso), Some(auth_ops)) = (live.sso, live.auth_ops) else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter SSO belum di-wire").into_response();
-    };
-    if !sso.is_enabled() {
-        return ApiError::new(ProblemCode::Conflict, "SSO Google belum diaktifkan").into_response();
+    match uc.masuk_google.mulai().await {
+        Ok(a) => Json(json!({ "code": "OK", "data": { "authorize_url": a.url, "state": a.state } })).into_response(),
+        Err(e) => galat(e),
     }
-    let pkce = generate_pkce_pair();
-    let authorize_url = match sso.build_authorize_url(&pkce) {
-        Ok(u) => u,
-        Err(e) => return ApiError::new(ProblemCode::Conflict, e.to_string()).into_response(),
-    };
-    let state_hash = sha256_hex(pkce.state.as_bytes());
-    let binding_hash = sha256_hex(pkce.nonce.as_bytes());
-    if let Err(e) = auth_ops
-        .create_sso_state(&state_hash, &binding_hash, "google", &pkce.nonce, &pkce.code_verifier, 10)
-        .await
-    {
-        return http_core::internal_error("auth", e);
-    }
-    Json(json!({
-        "code": "OK",
-        "data": {
-            "authorize_url": authorize_url,
-            "state": pkce.state
-        }
-    }))
-    .into_response()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct SsoCallbackReq {
     code: String,
     state: String,
 }
 
 async fn sso_google_callback_handler(
-    deps: Option<Extension<G1LiveDeps>>,
-    client_ip: Option<Extension<ClientIp>>,
+    deps: Deps,
+    ip: Ip,
     headers: HeaderMap,
-    LimitedJson(body): LimitedJson<SsoCallbackReq>,
+    LimitedJson(b): LimitedJson<SsoCallbackReq>,
 ) -> Response {
-    let Some(Extension(live)) = deps else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter SSO belum di-wire").into_response();
+    let (uc, asal) = match identitas(&deps, &ip, &headers) {
+        Ok(v) => v,
+        Err(r) => return *r,
     };
-    let (Some(sso), Some(auth_ops), Some(domain), Some(jwt)) =
-        (live.sso, live.auth_ops, live.domain, live.jwt)
-    else {
-        return ApiError::new(ProblemCode::ServiceUnavailable, "adapter SSO belum di-wire").into_response();
-    };
-    if !sso.is_enabled() {
-        return ApiError::new(ProblemCode::Conflict, "SSO Google belum diaktifkan").into_response();
-    }
-    let state_hash = sha256_hex(body.state.trim().as_bytes());
-    let Some((nonce, code_verifier)) = auth_ops.consume_sso_state(&state_hash).await.ok().flatten() else {
-        return ApiError::new(ProblemCode::Unauthorized, "state SSO tidak valid atau kedaluwarsa").into_response();
-    };
-    let guser = match sso.exchange_code(body.code.trim(), &code_verifier, &nonce).await {
-        Ok(u) => u,
-        Err(e) => return ApiError::new(ProblemCode::Unauthorized, e.to_string()).into_response(),
-    };
-    let Some((uid, nama, email, role, wajib_ganti, mfa_aktif, mfa_wajib, org, kab)) =
-        auth_ops.find_user_for_sso(&guser.email).await.ok().flatten()
-    else {
-        return ApiError::new(ProblemCode::Forbidden, "akun Google tidak terdaftar atau nonaktif").into_response();
-    };
-    let _ = auth_ops.link_sso_subject(uid, "google", &guser.subject).await;
-
-    if mfa_aktif {
-        let mfa_token = match jwt.issue_mfa_challenge_token(uid.to_string(), &role, "sso_google") {
-            Ok(t) => t,
-            Err(e) => return http_core::internal_error("auth", e),
-        };
-        return Json(json!({
-            "code": "OK",
-            "message": "Verifikasi MFA diperlukan",
-            "data": {
-                "mfa_required": true,
-                "mfa_token": mfa_token,
-                "expires_in": DEFAULT_MFA_CHALLENGE_TTL_SECS
-            }
-        }))
-        .into_response();
-    }
-
-    let perms = domain.effective_permissions(uid, &role).await.unwrap_or_default();
-    let raw_refresh = new_opaque_token();
-    let refresh_hash = sha256_hex(raw_refresh.as_bytes());
-    let ip_str = client_ip.as_ref().map(|Extension(c)| c.0.as_str());
-    let ua_str = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let family_id = match auth_ops
-        .create_session_with_audit(uid, &nama, &email, &role, &refresh_hash, ip_str, ua_str, 24)
-        .await
-    {
-        Ok(fid) => fid,
-        Err(e) => return http_core::internal_error("auth", e),
-    };
-    let now = Utc::now().timestamp();
-    let claims = TokenClaims {
-        user_id: uid.to_string(),
-        role: role.clone(),
-        permissions: perms.clone(),
-        wajib_ganti_password: wajib_ganti,
-        wajib_setup_mfa: mfa_wajib && !mfa_aktif,
-        sid: Some(family_id.to_string()),
-        metode_login: Some("sso_google".into()),
-        name: Some(nama.clone()),
-        email: Some(email.clone()),
-        org,
-        kab,
-        imp: None,
-        iss: DEFAULT_ISSUER.into(),
-        aud: vec![DEFAULT_API_AUDIENCE.into()],
-        exp: now + DEFAULT_ACCESS_TTL_SECS,
-        iat: Some(now),
-        jti: Some(Uuid::new_v4().to_string()),
-    };
-    match jwt.sign(&claims) {
-        Ok(access_token) => Json(json!({
-            "code": "OK",
-            "message": "Login SSO berhasil",
-            "data": {
-                "access_token": access_token,
-                "refresh_token": raw_refresh,
-                "token_type": "Bearer",
-                "expires_in": DEFAULT_ACCESS_TTL_SECS,
-                "user": {
-                    "id": uid.to_string(),
-                    "nama": nama,
-                    "email": email,
-                    "role": role,
-                    "permissions": perms,
-                    "wajib_ganti_password": wajib_ganti
-                }
-            }
-        }))
-        .into_response(),
-        Err(e) => http_core::internal_error("auth", e),
-    }
+    let cmd = MasukGoogleCommand { state: b.state, bukti: BuktiGoogle::Kode(SecretString::new(b.code)), asal };
+    jawab_masuk(uc.masuk_google.jalankan(cmd).await, "Login SSO berhasil")
 }
 
 pub fn routes() -> Router {

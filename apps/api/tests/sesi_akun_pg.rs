@@ -8,7 +8,11 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use axum::{Extension, Router};
 use http_api::G1LiveDeps;
-use kernel::Principal;
+use http_wiring::use_cases::lengkapi;
+use identity::application::ports::inbound::{HasilMasuk, MasukCommand};
+use identity::application::ports::outbound::IdentitasQueries;
+use kernel::{Principal, SecretString};
+use pg_app::repos::identitas::PgIdentitas;
 use postgres_primary::sesi_ops::Asal;
 use postgres_primary::{PgAuthOps, PgDomainRepo, PgOps1721};
 use security::jwt::JwtManager;
@@ -72,14 +76,30 @@ async fn an_account_manages_its_profile_sessions_and_password_pg() {
     .execute(&pool)
     .await
     .unwrap();
-    let mut families = Vec::new();
-    for device in ["ini", "kedua", "ketiga"] {
-        let hash = sha256_hex(format!("{device}-{uid}").as_bytes());
-        let id = auth
-            .create_session_with_audit(uid, "Uji Sesi", &email, "OPS_MAHASISWA", &hash, None, Some(MAC), 24)
+    let live = lengkapi(G1LiveDeps {
+        domain: Some(Arc::new(PgDomainRepo::new(pool.clone()))),
+        auth_ops: Some(auth.clone()),
+        ops_17_21: Some(Arc::new(PgOps1721::new(pool.clone()))),
+        jwt: Some(Arc::new(JwtManager::new("rahasia-uji-yang-cukup-panjang-32b"))),
+        keyring: Some(Arc::new(Keyring::from_env("", false).unwrap())),
+        ..G1LiveDeps::default()
+    });
+    let (mut families, mut tokens) = (Vec::new(), Vec::new());
+    for _ in ["ini", "kedua", "ketiga"] {
+        let cmd = MasukCommand {
+            email: email.clone(),
+            sandi: SecretString::new(OLD),
+            asal: Asal::new(None, Some(MAC)),
+        };
+        let hasil = live.identitas.as_ref().unwrap().masuk.jalankan(cmd).await.unwrap();
+        let HasilMasuk::Sesi(sesi) = hasil else { panic!("{hasil:?}") };
+        let id: Uuid = sqlx::query_scalar("SELECT family_id FROM refresh_tokens WHERE token_hash = $1")
+            .bind(sha256_hex(sesi.refresh.expose().as_bytes()))
+            .fetch_one(&pool)
             .await
             .unwrap();
         families.push(id);
+        tokens.push(sesi.refresh.expose().to_owned());
     }
     let principal = Principal {
         user_id: uid.to_string(),
@@ -91,14 +111,7 @@ async fn an_account_manages_its_profile_sessions_and_password_pg() {
         impersonation: None,
         authenticated_at: chrono::Utc::now(),
     };
-    let app = http_api::auth::routes().merge(http_api::profile::routes()).layer(Extension(G1LiveDeps {
-        domain: Some(Arc::new(PgDomainRepo::new(pool.clone()))),
-        auth_ops: Some(auth.clone()),
-        ops_17_21: Some(Arc::new(PgOps1721::new(pool.clone()))),
-        jwt: Some(Arc::new(JwtManager::new("rahasia-uji-yang-cukup-panjang-32b"))),
-        keyring: Some(Arc::new(Keyring::from_env("", false).unwrap())),
-        ..G1LiveDeps::default()
-    }));
+    let app = http_api::auth::routes().merge(http_api::profile::routes()).layer(Extension(live));
     let me = Client { app, principal };
 
     // Profile: full answer, normalised phone, one audit row per real change.
@@ -146,8 +159,8 @@ async fn an_account_manages_its_profile_sessions_and_password_pg() {
     let fresh = json!({ "refresh_token": body["data"]["refresh_token"] });
     let (status, body) = me.send(Method::POST, "/v1/auth/refresh", fresh).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(auth.list_sessions(uid).await.unwrap().len(), 1);
-    let stale = json!({ "refresh_token": format!("ketiga-{uid}") });
+    assert_eq!(PgIdentitas::new(pool.clone()).sesi_aktif(uid).await.unwrap().len(), 1);
+    let stale = json!({ "refresh_token": tokens[2] });
     assert_eq!(me.send(Method::POST, "/v1/auth/refresh", stale).await.0, StatusCode::UNAUTHORIZED);
 
     // History pages do not overlap; statuses match.

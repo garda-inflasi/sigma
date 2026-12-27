@@ -173,6 +173,8 @@ export const qk = {
   },
   tugas: {
     saya: () => ["tugas", "saya"] as const,
+    kelola: () => ["tugas", "kelola"] as const,
+    penerima: () => ["tugas", "penerima"] as const,
     detail: (id: string) => ["tugas", "detail", id] as const,
   },
   master: {

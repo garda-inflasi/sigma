@@ -25,7 +25,7 @@ fn penghitung(sumber: &str) -> Option<&'static str> {
          SELECT 100.0 * COUNT(DISTINCT kode_pedagang) FILTER (WHERE status IN ('DIVALIDASI', 'DIPUBLIKASI'))
                 / NULLIF(COUNT(DISTINCT kode_pedagang), 0) AS nilai
            FROM entri_harga
-          WHERE tipe = 'PRODUSEN' AND kode_pedagang IS NOT NULL
+          WHERE tipe = 'PRODUSEN' AND kode_pedagang IS NOT NULL AND status <> 'KONFLIK'
             AND dicatat_pada >= $1::timestamptz AND dicatat_pada < $2::timestamptz",
         "ketepatan_data" => "
          SELECT 100.0 * COUNT(*) FILTER (WHERE status IN ('DIVALIDASI', 'DIPUBLIKASI'))

@@ -74,7 +74,7 @@ fn tolak(code: ProblemCode, detail: impl Into<String>) -> Response {
 /// Problem response for statuses that `ProblemCode` does not cover.
 fn masalah(status: StatusCode, code: &str, title: &str, detail: &str) -> Response {
     let body = json!({
-        "type": format!("https://garda-inflasi.id/problems/{}", code.to_lowercase()),
+        "type": format!("https://gardainflasi.id/problems/{}", code.to_lowercase()),
         "title": title,
         "status": status.as_u16(),
         "detail": detail,

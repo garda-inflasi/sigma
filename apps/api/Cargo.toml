@@ -19,6 +19,7 @@ http.workspace = true
 http-admin = { path = "../../crates/adapters/http-admin" }
 http-api = { path = "../../crates/adapters/http-api" }
 http-core = { path = "../../crates/adapters/http-core" }
+http-wiring = { path = "../../crates/adapters/http-wiring" }
 identity = { path = "../../crates/contexts/identity" }
 kernel = { path = "../../crates/kernel" }
 kpi = { path = "../../crates/contexts/kpi" }
@@ -52,6 +53,7 @@ ingestion-connectors = { path = "../../crates/adapters/ingestion-connectors" }
 intervensi = { path = "../../crates/contexts/intervensi" }
 jsonwebtoken.workspace = true
 master = { path = "../../crates/contexts/master" }
+pg-app = { path = "../../crates/pg-app" }
 pg-shared = { path = "../../crates/pg-shared" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sqlx.workspace = true

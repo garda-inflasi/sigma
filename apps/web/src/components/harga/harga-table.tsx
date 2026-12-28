@@ -99,7 +99,7 @@ export function useHargaColumns(opts: { ringkas?: boolean } = {}) {
         header: "Bukti",
         enableSorting: false,
         cell: ({ row: { original: r } }) => (
-          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
             <FotoBukti entri={r} />
             {!r.dalamGeofence && (
               <MapPinOff

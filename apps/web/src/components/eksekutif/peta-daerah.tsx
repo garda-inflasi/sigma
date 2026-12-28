@@ -134,15 +134,15 @@ export function PetaDaerah({
         className,
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 basis-56">
+      <div className="flex flex-col gap-2.5">
+        <div className="min-w-0">
           <h2
             id="judul-peta-daerah"
             className="text-display-sm font-semibold text-navy-900 dark:text-white"
           >
             Inflasi & neraca 23 kab/kota Aceh
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-justify text-xs text-muted-foreground">
             {mode === "harga"
               ? `Warna = perubahan harga resmi ${jendela} hari terakhir. `
               : mode === "inflasi"

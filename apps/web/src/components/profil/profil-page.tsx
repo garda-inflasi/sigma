@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Fingerprint,
   History,
   KeyRound,
   MonitorSmartphone,
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { TabAktivitas } from "./tab-aktivitas";
 import { TabGantiSandi } from "./tab-ganti-sandi";
 import { TabMfa } from "./tab-mfa";
+import { TabPasskey } from "./tab-passkey";
 import { TabProfil as TabDataDiri } from "./tab-profil";
 import { TabSesi } from "./tab-sesi";
 
@@ -35,6 +37,7 @@ const IKON_TAB: Record<TabProfil, LucideIcon> = {
   profil: UserRound,
   "ganti-password": KeyRound,
   mfa: ShieldCheck,
+  passkey: Fingerprint,
   keamanan: MonitorSmartphone,
   aktivitas: History,
 };
@@ -67,6 +70,8 @@ function IsiTab({ tab }: { tab: TabProfil }) {
       return <TabGantiSandi />;
     case "mfa":
       return <TabMfa />;
+    case "passkey":
+      return <TabPasskey />;
     case "keamanan":
       return <TabSesi />;
     case "aktivitas":

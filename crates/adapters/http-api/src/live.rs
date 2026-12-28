@@ -11,6 +11,7 @@ use lapangan::application::LapanganUseCases;
 use notifikasi::application::NotifikasiUseCases;
 use llm_claude::ClaudeBriefAdapter;
 use object_store_adapter::S3ArchiveReader;
+use passkey_adapter::PasskeyAdapter;
 use postgres_primary::sesi_ops::Klien;
 use postgres_primary::{PgAdminMasterOps, PgAuthOps, PgDomainRepo, PgG1Repo, PgMedallionOps, PgOps0510, PgOps1116, PgOps1721, PgSecondaryOps};
 use redis_adapter::RedisAdapter;
@@ -48,6 +49,7 @@ pub struct G1LiveDeps {
     pub keyring: Option<Arc<Keyring>>,
     pub email: Option<Arc<EmailAdapter>>,
     pub sso: Option<Arc<SsoOidcAdapter>>,
+    pub passkey: Option<Arc<PasskeyAdapter>>,
     pub geoip: Option<Arc<GeoIpAdapter>>,
     pub s3: Option<Arc<S3ArchiveReader>>,
     pub ml_client: Option<Arc<MlServiceClient>>,

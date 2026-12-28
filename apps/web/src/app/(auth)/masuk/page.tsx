@@ -2,7 +2,9 @@ import { KartuAuth } from "@/components/auth/kartu-auth";
 import { safeInternalPath } from "@/lib/auth/safe-path";
 import { pesanGalatSso } from "@/lib/auth/sso";
 import { ssoGoogleAktif } from "@/lib/bff/sso-api";
+import { passkeyAktif } from "@/lib/bff/passkey-api";
 import { MasukForm } from "./masuk-form";
+import { MasukPasskey } from "./masuk-passkey";
 import { MfaOtpForm } from "./mfa-otp-form";
 import { SsoGoogle } from "./sso-google";
 
@@ -22,7 +24,9 @@ export default async function MasukPage({
   const langkahOtp = mfa === "1";
   const redirect = safeInternalPath(lanjut);
   // Tombol Google hanya bila API melaporkan SSO terkonfigurasi (dicek di server pada tiap render).
-  const tampilkanSso = !langkahOtp && (await ssoGoogleAktif());
+  const [tampilkanSso, tampilkanPasskey] = langkahOtp
+    ? [false, false]
+    : await Promise.all([ssoGoogleAktif(), passkeyAktif()]);
 
   return (
     <KartuAuth
@@ -47,6 +51,7 @@ export default async function MasukPage({
         />
       )}
 
+      {tampilkanPasskey && <MasukPasskey redirect={redirect} />}
       {tampilkanSso && <SsoGoogle lanjut={redirect} />}
     </KartuAuth>
   );

@@ -62,9 +62,11 @@ impl ResetSandi for ResetSandiService {
             .await?
             .ok_or(IdentitasError::TautanTidakBerlaku(Tautan::ResetSandi))?;
         tx.ganti_sandi(id, &sandi).await?;
+        // Whoever took the account over may have enrolled a device of their own.
+        let passkey = tx.hapus_semua_passkey(id).await?;
         let dicabut = tx.cabut_semua(id, None).await?;
         tx.audit(Jejak {
-            metadata: Some(json!({ "revoked_families": dicabut.len() })),
+            metadata: Some(json!({ "revoked_families": dicabut.len(), "passkey_dihapus": passkey })),
             ..Jejak::akun(id, "RESET_PASSWORD", &cmd.asal)
         })
         .await?;

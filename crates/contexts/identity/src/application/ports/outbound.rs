@@ -7,9 +7,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::inbound::{AwalGoogle, RahasiaMfa, SesiPemanggil};
-use crate::application::{GalatGoogle, Tautan};
+use crate::application::{GalatGoogle, GalatPasskey, Tautan};
 use crate::domain::aktivitas::{Aktivitas, Kejadian, PerangkatSesi, SesiAktif};
 use crate::domain::akun::{Akun, ImpersonasiBerjalan, Metode};
+use crate::domain::passkey::Passkey;
 use crate::domain::profil::Profil;
 use crate::domain::sesi::{Asal, KeadaanSesi, Klien, Perangkat, SesiImpersonasi, TokenTersimpan};
 
@@ -37,6 +38,10 @@ pub trait IdentitasQueries: Send + Sync {
     async fn profil(&self, id: Uuid) -> Result<Option<Profil>, RepoError>;
     /// Permissions of the role and those given to the account, as every request is checked against.
     async fn izin(&self, akun: &Akun) -> Result<Vec<String>, RepoError>;
+    /// Oldest first.
+    async fn passkey(&self, pengguna_id: Uuid) -> Result<Vec<Passkey>, RepoError>;
+    /// Public keys of the account.
+    async fn kunci_passkey(&self, pengguna_id: Uuid) -> Result<Vec<Value>, RepoError>;
     /// Id the account had before ids became UUIDs.
     async fn id_lama(&self, id: Uuid) -> Result<Option<String>, RepoError>;
 }
@@ -165,6 +170,21 @@ pub trait IdentitasTx: Send {
     /// Switching it off also forgets the secret.
     async fn ubah_mfa(&mut self, pengguna_id: Uuid, is_aktif: bool) -> Result<(), RepoError>;
 
+    /// `None` when the device is enrolled already.
+    async fn simpan_passkey(
+        &mut self,
+        pengguna_id: Uuid,
+        kredensial: &KredensialPasskey,
+        nama: &str,
+    ) -> Result<Option<Passkey>, RepoError>;
+    async fn jumlah_passkey(&mut self, pengguna_id: Uuid) -> Result<usize, RepoError>;
+    /// Find an enrolled device by its credential and hold it, so that a counter is checked once.
+    async fn kunci_kredensial(&mut self, kredensial_id: &str) -> Result<Option<PasskeyTersimpan>, RepoError>;
+    async fn catat_pakai_passkey(&mut self, id: Uuid, kunci: &Value, pada: DateTime<Utc>) -> Result<(), RepoError>;
+    /// Name of the removed one; `None` when the account has no such passkey.
+    async fn hapus_passkey(&mut self, pengguna_id: Uuid, id: Uuid) -> Result<Option<String>, RepoError>;
+    async fn hapus_semua_passkey(&mut self, pengguna_id: Uuid) -> Result<u64, RepoError>;
+
     /// Read and hold the account.
     async fn kunci_kontak(&mut self, pengguna_id: Uuid) -> Result<Option<Kontak>, RepoError>;
     async fn ubah_kontak(&mut self, pengguna_id: Uuid, kontak: &Kontak) -> Result<(), RepoError>;
@@ -208,6 +228,40 @@ pub trait StateGoogle: Send + Sync {
 pub struct TantanganGoogle {
     pub nonce: String,
     pub verifier: SecretString,
+}
+
+/// Ceremonies that have started. One of an account can only be finished by that account.
+#[async_trait]
+pub trait TantanganPasskey: Send + Sync {
+    async fn simpan(&self, hash: &str, pengguna_id: Option<Uuid>, keadaan: &str) -> Result<(), RepoError>;
+    /// Use it up.
+    async fn pakai(&self, hash: &str, pengguna_id: Option<Uuid>) -> Result<Option<String>, RepoError>;
+}
+
+/// Public key a device made for an account.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KredensialPasskey {
+    pub id: String,
+    pub kunci: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PasskeyTersimpan {
+    pub id: Uuid,
+    pub pengguna_id: Uuid,
+    pub kunci: Value,
+}
+
+/// WebAuthn. The strings are state to keep on the server between the two halves of a ceremony.
+pub trait VerifikatorPasskey: Send + Sync {
+    fn is_aktif(&self) -> bool;
+    fn mulai_daftar(&self, akun: &Akun, terdaftar: &[Value]) -> Result<(Value, String), GalatPasskey>;
+    fn selesai_daftar(&self, keadaan: &str, jawaban: &Value) -> Result<KredensialPasskey, GalatPasskey>;
+    fn mulai_masuk(&self) -> Result<(Value, String), GalatPasskey>;
+    /// Account and credential an answer claims to be of. Nothing is proven yet.
+    fn pemilik(&self, jawaban: &Value) -> Option<(Uuid, String)>;
+    /// The stored key with its new counter.
+    fn selesai_masuk(&self, keadaan: &str, jawaban: &Value, kunci: &Value) -> Result<Value, GalatPasskey>;
 }
 
 /// Passwords. Hashing is slow on purpose, so it must not block the caller's thread.

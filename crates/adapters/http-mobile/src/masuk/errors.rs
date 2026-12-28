@@ -33,6 +33,11 @@ pub(crate) fn galat(e: IdentitasError) -> ApiError {
         E::StateGoogleTidakValid | E::Google(GalatGoogle::Ditolak(_)) => {
             polos(ProblemCode::Unauthorized).dengan_kode("GOOGLE_DITOLAK")
         }
+        // Passkeys belong to the web; no use case of this API returns these.
+        E::PasskeyDitolak => polos(ProblemCode::Unauthorized),
+        E::PasskeyGagalDaftar => polos(ProblemCode::BusinessRule),
+        E::PasskeyNonaktif | E::PasskeyPenuh => polos(ProblemCode::Conflict),
+        E::PasskeyTidakAda => polos(ProblemCode::NotFound),
         E::GoogleTidakTerdaftar => polos(ProblemCode::Forbidden).dengan_kode("AKUN_TIDAK_TERDAFTAR"),
         E::ProfilTidakValid(v) if v.field == "telepon" => aturan("TELEPON_TIDAK_VALID", &e),
         E::ProfilTidakValid(_) => aturan("NAMA_TIDAK_VALID", &e),

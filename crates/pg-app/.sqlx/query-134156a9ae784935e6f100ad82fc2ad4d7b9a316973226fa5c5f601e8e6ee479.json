@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passkey_tantangan (hash, pengguna_id, keadaan, kedaluwarsa) VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "134156a9ae784935e6f100ad82fc2ad4d7b9a316973226fa5c5f601e8e6ee479"
+}

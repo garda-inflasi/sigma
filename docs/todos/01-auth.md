@@ -329,6 +329,15 @@ Job worker (`cmd/worker/register_auth.go`, usecase `internal/auth/usecase/pember
 - **Indeks:** `refresh_tokens.expires_at`, `password_reset_tokens.expires_at`, dan `login_attempts.attempted_at` tidak berindeks. Kueri memakai urutan kunci primer (id berkorelasi dengan waktu) sehingga memadai pada volume saat ini; bila tabel membesar, tambahkan indeks lewat migration terpisah.
 - **Tes:** `usecase/pembersihan_test.go` (orkestrasi dengan repositori palsu), `integration/pembersihan_test.go` (dockertest: baris mana yang terhapus tepat di batas, token dicabut-tapi-berlaku dipertahankan, lantai retensi, batch, kunci baris), `cmd/worker/register_auth_test.go` (env dan pendaftaran job).
 
+## Masuk dengan passkey (sidik jari perangkat)
+
+- **Daftar dulu:** `/profil/passkey` → "Daftarkan perangkat ini" → kata sandi → sidik jari, wajah, atau PIN perangkat. Paling banyak 10 perangkat per akun. Tidak bisa dilakukan selama admin menyamar sebagai pengguna itu.
+- **Masuk:** tombol "Masuk dengan sidik jari" di `/masuk` hanya tampil bila API aktif dan perangkat punya pengautentikasi bawaan. Perangkat yang belum terdaftar ditolak dan diarahkan ke Profil. Tidak ada OTP: server mewajibkan verifikasi pemilik (`userVerification: required`), jadi passkey sudah mencakup perangkat dan pemiliknya.
+- **Yang disimpan:** hanya kunci publik (`passkey`). Sidik jari tidak pernah keluar dari perangkat. Tantangan (`passkey_tantangan`) sekali pakai, berumur 5 menit, tersimpan sebagai hash; di browser ia ada di cookie httpOnly `garda_passkey`, bukan di JavaScript.
+- **Pencabutan:** passkey dihapus dari profil, dan semuanya ikut terhapus saat kata sandi diatur ulang lewat tautan atau oleh admin, serta saat admin mengatur ulang 2FA. Audit: `PASSKEY_DAFTAR`, `PASSKEY_HAPUS`, dan `LOGIN` dengan metode `passkey`.
+- **Alamat:** RP id dan origin diambil dari `APP_BASE_URL`. Alamat IP tidak didukung WebAuthn, jadi pakai `localhost` di dev. Mengganti domain membuat semua passkey lama tidak berlaku.
+- **Kode:** `crates/adapters/passkey`, `usecases/passkey.rs`, `http-api/src/passkey.rs`; web `lib/auth/passkey.ts`, `lib/bff/passkey-api.ts`, `components/profil/tab-passkey.tsx`. Tes: `apps/api/tests/passkey_pg.rs`, `passkey-route.test.ts`, `tab-passkey.test.tsx`.
+
 ## Logout dan data offline lapangan
 
 Menu "Keluar" (topbar dan menu profil lapangan, lewat `keluarDariSesi()` di `lib/auth/logout-client.ts`) sekarang:

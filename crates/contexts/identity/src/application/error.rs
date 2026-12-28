@@ -32,6 +32,17 @@ pub enum GalatGoogle {
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum GalatPasskey {
+    #[error("passkey belum dikonfigurasi")]
+    Nonaktif,
+    /// For the log only.
+    #[error("{0}")]
+    Ditolak(String),
+    #[error(transparent)]
+    Repo(#[from] RepoError),
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum IdentitasError {
     #[error("{}", .0.violation)]
     Validasi(#[from] ValidationError),
@@ -82,6 +93,17 @@ pub enum IdentitasError {
     KodeAktivasiSalah,
     #[error("MFA wajib untuk peran Anda dan tidak dapat dinonaktifkan")]
     MfaDiwajibkan,
+    #[error("masuk dengan passkey belum diaktifkan")]
+    PasskeyNonaktif,
+    /// The same for a device that is not enrolled, an inactive account and a wrong signature.
+    #[error("Passkey tidak dikenali. Masuk dengan kata sandi, lalu daftarkan perangkat ini di Profil.")]
+    PasskeyDitolak,
+    #[error("Pendaftaran passkey tidak berhasil atau waktunya habis. Ulangi dari awal.")]
+    PasskeyGagalDaftar,
+    #[error("passkey tidak ditemukan")]
+    PasskeyTidakAda,
+    #[error("Jumlah passkey sudah maksimal. Hapus salah satu lebih dulu.")]
+    PasskeyPenuh,
     #[error(transparent)]
     Google(GalatGoogle),
     #[error(transparent)]

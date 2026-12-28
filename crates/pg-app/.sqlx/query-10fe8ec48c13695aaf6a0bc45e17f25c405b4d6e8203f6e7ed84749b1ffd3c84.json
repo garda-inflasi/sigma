@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE passkey SET kunci = $2, terakhir_dipakai = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "10fe8ec48c13695aaf6a0bc45e17f25c405b4d6e8203f6e7ed84749b1ffd3c84"
+}

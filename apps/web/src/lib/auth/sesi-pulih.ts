@@ -20,6 +20,7 @@ const TANPA_PEMULIHAN = [
   "/api/auth/refresh",
   "/api/auth/logout",
   "/api/auth/mfa/validate",
+  "/api/auth/passkey/masuk",
   "/api/auth/forgot-password",
   "/api/auth/reset-password",
   "/api/auth/aktivasi",

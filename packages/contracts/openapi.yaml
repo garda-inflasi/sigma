@@ -108,6 +108,192 @@ paths:
         "429":
           $ref: "#/components/responses/BatasLaju"
 
+  /v1/auth/passkey/status:
+    get:
+      summary: Apakah passkey aktif di server ini
+      description: Publik. `data.aktif`.
+      operationId: authPasskeyStatus
+      tags:
+        - Authentication
+      responses:
+        "200":
+          description: Status passkey
+
+  /v1/auth/passkey/masuk/mulai:
+    post:
+      summary: Memulai masuk dengan passkey
+      description: Publik. `data.tantangan` (sekali pakai, 5 menit) dan `data.opsi` untuk `navigator.credentials.get`.
+      operationId: authPasskeyMasukMulai
+      tags:
+        - Authentication
+      responses:
+        "200":
+          description: Tantangan dan opsi WebAuthn
+        "409":
+          description: Passkey tidak aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/passkey/masuk/selesai:
+    post:
+      summary: Menyelesaikan masuk dengan passkey
+      description: Publik. Hasilnya sama dengan login tanpa langkah OTP, karena perangkat sudah memverifikasi pemiliknya.
+      operationId: authPasskeyMasukSelesai
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tantangan, kredensial]
+              properties:
+                tantangan:
+                  type: string
+                kredensial:
+                  type: object
+      responses:
+        "200":
+          description: Sesi diterbitkan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          description: Passkey tidak dikenali atau tantangan tidak berlaku
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/passkey/daftar/mulai:
+    post:
+      summary: Memulai pendaftaran perangkat
+      description: Butuh kata sandi akun. Opsinya untuk `navigator.credentials.create`.
+      operationId: authPasskeyDaftarMulai
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Tantangan dan opsi WebAuthn
+        "401":
+          description: Sesi tidak berlaku atau kata sandi salah
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Batas 10 perangkat tercapai atau passkey tidak aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/passkey/daftar/selesai:
+    post:
+      summary: Menyimpan passkey perangkat
+      description: Menyimpan kunci publiknya saja.
+      operationId: authPasskeyDaftarSelesai
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tantangan, kredensial]
+              properties:
+                tantangan:
+                  type: string
+                kredensial:
+                  type: object
+                nama:
+                  type: string
+      responses:
+        "200":
+          description: Passkey tersimpan
+        "400":
+          description: Pendaftaran tidak sah atau tantangan tidak berlaku
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Sesi tidak berlaku
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/passkey:
+    get:
+      summary: Passkey akun sendiri
+      description: Urutan terlama lebih dulu.
+      operationId: authPasskeyDaftar
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Daftar passkey
+        "401":
+          description: Sesi tidak berlaku
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/passkey/{id}:
+    delete:
+      summary: Menghapus passkey sendiri
+      description: Perangkat itu tidak bisa dipakai masuk lagi. Sesi yang berjalan tidak berakhir.
+      operationId: authPasskeyHapus
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Terhapus
+        "401":
+          description: Sesi tidak berlaku
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Passkey tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/auth/sso/status:
     get:
       summary: Penyedia SSO yang aktif

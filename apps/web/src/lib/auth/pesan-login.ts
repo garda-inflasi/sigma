@@ -66,7 +66,7 @@ export function adalahKodeDikenal(kode: string | undefined): kode is KodeGalat {
 }
 
 /** Layar tempat galat muncul; status yang sama bisa berarti hal berbeda (401 saat masuk ≠ 401 saat atur ulang). */
-export type KonteksAuth = "masuk" | "mfa" | "lupa" | "reset" | "ganti";
+export type KonteksAuth = "masuk" | "mfa" | "passkey" | "lupa" | "reset" | "ganti";
 
 /** Apa yang diketahui tentang kegagalan: dari jawaban API Go, BFF, atau parameter URL. */
 export interface MasukanGalat {

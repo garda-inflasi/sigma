@@ -97,6 +97,8 @@ describe("rute publik dan alur masuk tidak terblokir", () => {
     "/api/auth/login",
     "/api/auth/aktivasi",
     "/api/auth/mfa/validate",
+    "/api/auth/passkey/masuk/mulai",
+    "/api/auth/passkey/masuk/selesai",
     "/api/auth/sso/google",
     "/api/auth/sso/google/callback",
     "/api/auth/refresh",
@@ -122,6 +124,16 @@ describe("rute publik dan alur masuk tidak terblokir", () => {
 
   it("batas prefiks SSO: /api/auth/sso-palsu bukan rute publik", () => {
     assert.equal(isPublicRoute("/api/auth/sso-palsu"), false);
+  });
+
+  it("hanya langkah masuk passkey yang publik; daftar, kelola, dan hapus butuh sesi", () => {
+    for (const path of [
+      "/api/auth/passkey",
+      "/api/auth/passkey/daftar/mulai",
+      "/api/auth/passkey/daftar/selesai",
+      "/api/auth/passkey/masuk-palsu",
+    ])
+      assert.equal(decide(path).kind, "json", path);
   });
 
   it("hanya langkah OTP yang publik di /api/auth/mfa; setup dan verifikasi butuh sesi", () => {

@@ -37,6 +37,8 @@ export const PUBLIC_ROUTES = [
   "/aktivasi",
   "/api/auth/login",
   "/api/auth/mfa/validate",
+  // Hanya langkah masuknya; mendaftarkan, melihat, dan menghapus passkey butuh sesi.
+  "/api/auth/passkey/masuk",
   "/api/auth/sso",
   "/api/auth/refresh",
   // Keluar harus bisa dipanggil walau access token sudah kedaluwarsa (route-nya memulihkan sesi dulu

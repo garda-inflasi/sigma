@@ -157,6 +157,7 @@ export const qk = {
   },
   rbac: { katalog: () => ["rbac", "katalog"] as const },
   sesi: { aktif: () => ["sesi", "aktif"] as const },
+  passkey: () => ["passkey"] as const,
   /** Profil sendiri (GET /api/auth/me): data diri dan status MFA; dipakai semua tab /profil. */
   profil: {
     saya: () => ["profil", "saya"] as const,

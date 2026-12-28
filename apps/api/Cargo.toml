@@ -54,8 +54,11 @@ ingestion-connectors = { path = "../../crates/adapters/ingestion-connectors" }
 intervensi = { path = "../../crates/contexts/intervensi" }
 jsonwebtoken.workspace = true
 master = { path = "../../crates/contexts/master" }
+p256 = { version = "0.14", features = ["ecdsa"] }
+passkey-adapter = { path = "../../crates/adapters/passkey" }
 pg-app = { path = "../../crates/pg-app" }
 pg-shared = { path = "../../crates/pg-shared" }
+sha2.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sqlx.workspace = true
 testkit = { path = "../../crates/testkit" }

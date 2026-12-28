@@ -64,6 +64,7 @@ describe("perluPulih", () => {
       "/api/auth/refresh",
       "/api/auth/logout",
       "/api/auth/mfa/validate",
+      "/api/auth/passkey/masuk/selesai",
       "/api/auth/forgot-password",
       "/api/auth/reset-password",
       "/api/auth/aktivasi",

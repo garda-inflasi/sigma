@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, nama, dibuat_pada AS dibuat, terakhir_dipakai FROM passkey\n              WHERE pengguna_id = $1 ORDER BY dibuat_pada, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "dibuat",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "terakhir_dipakai",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3c5e9732c84e2f4a436263ee61eb91f5ef42274b274d29d92f2cd62b32a42c1f"
+}

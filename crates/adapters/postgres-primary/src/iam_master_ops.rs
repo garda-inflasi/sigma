@@ -953,6 +953,13 @@ impl PgAdminMasterOps {
         .await
         .map_err(|e| KernelError::Internal(e.to_string()))?;
 
+        // The devices of an account in doubt are enrolled again by their owner.
+        let passkeys = sqlx::query("DELETE FROM passkey WHERE pengguna_id = $1")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| KernelError::Internal(e.to_string()))?
+            .rows_affected();
         let event = AuditWriteEvent {
             aktor_id: None,
             aktor_nama: None,
@@ -967,7 +974,7 @@ impl PgAdminMasterOps {
             correlation_id: None,
             sebelum: None,
             sesudah: Some(json!({ "wajib_ganti_password": true })),
-            metadata: Some(json!({ "revoked_sessions": revoked.len() })),
+            metadata: Some(json!({ "revoked_sessions": revoked.len(), "passkeys_removed": passkeys })),
         }
         .with_principal(principal);
         record_audit_tx(&mut tx, &event).await?;
@@ -1019,6 +1026,13 @@ impl PgAdminMasterOps {
             .map_err(|e| KernelError::Internal(e.to_string()))?;
         }
 
+        // The devices of an account in doubt are enrolled again by their owner.
+        let passkeys = sqlx::query("DELETE FROM passkey WHERE pengguna_id = $1")
+            .bind(target_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| KernelError::Internal(e.to_string()))?
+            .rows_affected();
         let event = AuditWriteEvent {
             aktor_id: None,
             aktor_nama: None,
@@ -1033,7 +1047,7 @@ impl PgAdminMasterOps {
             correlation_id: None,
             sebelum: Some(json!({ "mfa_aktif": was_active })),
             sesudah: Some(json!({ "mfa_aktif": false })),
-            metadata: Some(json!({ "revoked_sessions": revoked.len() })),
+            metadata: Some(json!({ "revoked_sessions": revoked.len(), "passkeys_removed": passkeys })),
         }
         .with_principal(principal);
         record_audit_tx(&mut tx, &event).await?;

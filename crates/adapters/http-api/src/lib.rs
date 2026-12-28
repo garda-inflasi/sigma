@@ -26,6 +26,7 @@ pub mod ml_client;
 pub mod ml_enrich;
 mod ml_lampiran;
 pub mod openapi;
+mod passkey;
 pub mod policy_brief;
 pub mod prediksi;
 pub mod profile;

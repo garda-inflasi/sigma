@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passkey (pengguna_id, kredensial_id, kunci, nama) VALUES ($1, $2, $3, $4)\n             ON CONFLICT (kredensial_id) DO NOTHING\n             RETURNING id, nama, dibuat_pada AS dibuat, terakhir_dipakai",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "nama",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "dibuat",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "terakhir_dipakai",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b16cb8936f03ad051581a8f0887164765e841df8263077988658dbca21620353"
+}

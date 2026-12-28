@@ -45,6 +45,7 @@ pub fn email_baku(email: &str) -> String {
 pub enum Metode {
     Sandi,
     Google,
+    Passkey,
 }
 
 impl Metode {
@@ -52,6 +53,7 @@ impl Metode {
         match self {
             Self::Sandi => "password",
             Self::Google => "sso_google",
+            Self::Passkey => "passkey",
         }
     }
 

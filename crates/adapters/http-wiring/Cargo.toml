@@ -24,6 +24,7 @@ lapangan = { path = "../../contexts/lapangan" }
 llm-claude = { path = "../llm-claude" }
 notifikasi = { path = "../../contexts/notifikasi" }
 object-store-adapter = { path = "../object-store" }
+passkey-adapter = { path = "../passkey" }
 pg-app = { path = "../../pg-app" }
 postgres-primary = { path = "../postgres-primary" }
 rand.workspace = true

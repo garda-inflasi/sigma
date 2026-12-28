@@ -49,7 +49,7 @@ export const TAB_HALAMAN = {
   "/pengguna": ["daftar", "matriks"],
   "/peta": ["peta", "neraca", "rute", "optimasi", "pemerataan", "kandidat"],
   "/prediksi": ["proyeksi", "komoditas", "simulasi", "model", "evaluasi"],
-  "/profil": ["profil", "ganti-password", "mfa", "keamanan", "aktivitas"],
+  "/profil": ["profil", "ganti-password", "mfa", "passkey", "keamanan", "aktivitas"],
   "/sumber-data": ["kesehatan", "pipeline"],
 } as const;
 

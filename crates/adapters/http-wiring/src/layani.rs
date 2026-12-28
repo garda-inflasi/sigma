@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use http_api::G1LiveDeps;
+use passkey_adapter::PasskeyAdapter;
 use postgres_primary::sesi_ops::Klien;
 use postgres_primary::{
     PgAdminMasterOps, PgAuthOps, PgConfig, PgDomainRepo, PgG1Repo, PgMedallionOps, PgOps0510, PgOps1116,
@@ -203,6 +204,7 @@ pub async fn layani(
         keyring,
         email: Some(email),
         sso: Some(sso),
+        passkey: PasskeyAdapter::from_env().map(Arc::new),
         geoip: Some(geoip),
         s3,
         ml_client,

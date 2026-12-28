@@ -4,17 +4,19 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use identity::application::Tautan;
 use identity::application::ports::outbound::{
-    IdentitasQueries, IdentitasTx, IdentitasUow, Jejak, Kontak, PencatatPercobaan, Percobaan, SesiIni,
-    StateGoogle, TantanganGoogle, TokenBaru,
+    IdentitasQueries, IdentitasTx, IdentitasUow, Jejak, Kontak, KredensialPasskey, PasskeyTersimpan,
+    PencatatPercobaan, Percobaan, SesiIni, StateGoogle, TantanganGoogle, TantanganPasskey, TokenBaru,
 };
 use identity::domain::aktivitas::{Aktivitas, JenisKejadian, Kejadian, PerangkatSesi, SesiAktif};
 use identity::domain::akun::{Akun, Totp};
+use identity::domain::passkey::Passkey;
 use identity::domain::profil::Profil;
 use identity::domain::sesi::{KeadaanSesi, Klien, Perangkat, SesiImpersonasi, TokenTersimpan};
 use identity::policy::{KUNCI_DETIK, MAKS_GAGAL};
 use kernel::{RepoError, SecretString};
 use pg_shared::audit_tx::AuditWriteEvent;
 use pg_shared::sesi::{BarisToken, cabut_semua, izin_efektif, simpan_token};
+use serde_json::Value;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
@@ -23,6 +25,7 @@ use crate::galat::di;
 
 const LOKASI_BARU_HARI: i32 = 90;
 const UMUR_STATE_MENIT: i64 = 10;
+const UMUR_TANTANGAN_PASSKEY_MENIT: i64 = 5;
 
 #[derive(Debug, Clone)]
 pub struct PgIdentitas {
@@ -171,6 +174,7 @@ impl IdentitasQueries for PgIdentitas {
                         CASE WHEN aksi NOT IN ('LOGIN', 'SSO_LOGIN') THEN 'KELUAR'
                              WHEN hasil = 'BERHASIL' THEN 'MASUK' ELSE 'GAGAL' END AS jenis,
                         CASE WHEN aksi = 'SSO_LOGIN' OR metadata->>'metode' = 'sso_google' THEN 'GOOGLE'
+                             WHEN metadata->>'metode' = 'passkey' THEN 'PASSKEY'
                              WHEN aksi = 'LOGIN' THEN 'SANDI' END AS metode,
                         metadata->'sesi' AS sesi, user_agent, ip
                    FROM audit_log
@@ -297,6 +301,25 @@ impl IdentitasQueries for PgIdentitas {
             .map_err(di("izin_efektif"))
     }
 
+    async fn passkey(&self, pengguna_id: Uuid) -> Result<Vec<Passkey>, RepoError> {
+        sqlx::query_as!(
+            Passkey,
+            "SELECT id, nama, dibuat_pada AS dibuat, terakhir_dipakai FROM passkey
+              WHERE pengguna_id = $1 ORDER BY dibuat_pada, id",
+            pengguna_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(di("passkey_daftar"))
+    }
+
+    async fn kunci_passkey(&self, pengguna_id: Uuid) -> Result<Vec<Value>, RepoError> {
+        sqlx::query_scalar!("SELECT kunci FROM passkey WHERE pengguna_id = $1", pengguna_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(di("passkey_kunci"))
+    }
+
     async fn id_lama(&self, id: Uuid) -> Result<Option<String>, RepoError> {
         sqlx::query_scalar!("SELECT id_lama FROM pengguna_id_lama WHERE id = $1", id)
             .fetch_optional(&self.pool)
@@ -393,6 +416,41 @@ impl StateGoogle for PgIdentitas {
             nonce: b.nonce,
             verifier: SecretString::new(b.code_verifier),
         }))
+    }
+}
+
+#[async_trait]
+impl TantanganPasskey for PgIdentitas {
+    async fn simpan(&self, hash: &str, pengguna_id: Option<Uuid>, keadaan: &str) -> Result<(), RepoError> {
+        // Starting to sign in is public, so abandoned ones must not pile up.
+        sqlx::query!("DELETE FROM passkey_tantangan WHERE kedaluwarsa <= NOW()")
+            .execute(&self.pool)
+            .await
+            .map_err(di("tantangan_passkey_bersihkan"))?;
+        sqlx::query!(
+            "INSERT INTO passkey_tantangan (hash, pengguna_id, keadaan, kedaluwarsa) VALUES ($1, $2, $3, $4)",
+            hash,
+            pengguna_id,
+            keadaan,
+            Utc::now() + Duration::minutes(UMUR_TANTANGAN_PASSKEY_MENIT)
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(di("tantangan_passkey_simpan"))?;
+        Ok(())
+    }
+
+    async fn pakai(&self, hash: &str, pengguna_id: Option<Uuid>) -> Result<Option<String>, RepoError> {
+        sqlx::query_scalar!(
+            "DELETE FROM passkey_tantangan
+              WHERE hash = $1 AND pengguna_id IS NOT DISTINCT FROM $2 AND kedaluwarsa > NOW()
+             RETURNING keadaan",
+            hash,
+            pengguna_id
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(di("tantangan_passkey_pakai"))
     }
 }
 
@@ -731,6 +789,81 @@ impl IdentitasTx for Tx {
         .await
         .map_err(di("mfa_ubah"))?;
         Ok(())
+    }
+
+    async fn simpan_passkey(
+        &mut self,
+        pengguna_id: Uuid,
+        kredensial: &KredensialPasskey,
+        nama: &str,
+    ) -> Result<Option<Passkey>, RepoError> {
+        sqlx::query_as!(
+            Passkey,
+            "INSERT INTO passkey (pengguna_id, kredensial_id, kunci, nama) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (kredensial_id) DO NOTHING
+             RETURNING id, nama, dibuat_pada AS dibuat, terakhir_dipakai",
+            pengguna_id,
+            kredensial.id,
+            kredensial.kunci,
+            nama
+        )
+        .fetch_optional(self.0.conn())
+        .await
+        .map_err(di("passkey_simpan"))
+    }
+
+    async fn jumlah_passkey(&mut self, pengguna_id: Uuid) -> Result<usize, RepoError> {
+        let jumlah = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "jumlah!" FROM passkey WHERE pengguna_id = $1"#,
+            pengguna_id
+        )
+        .fetch_one(self.0.conn())
+        .await
+        .map_err(di("passkey_jumlah"))?;
+        Ok(usize::try_from(jumlah).unwrap_or(usize::MAX))
+    }
+
+    async fn kunci_kredensial(&mut self, kredensial_id: &str) -> Result<Option<PasskeyTersimpan>, RepoError> {
+        sqlx::query_as!(
+            PasskeyTersimpan,
+            "SELECT id, pengguna_id, kunci FROM passkey WHERE kredensial_id = $1 FOR UPDATE",
+            kredensial_id
+        )
+        .fetch_optional(self.0.conn())
+        .await
+        .map_err(di("passkey_cari"))
+    }
+
+    async fn catat_pakai_passkey(&mut self, id: Uuid, kunci: &Value, pada: DateTime<Utc>) -> Result<(), RepoError> {
+        sqlx::query!(
+            "UPDATE passkey SET kunci = $2, terakhir_dipakai = $3 WHERE id = $1",
+            id,
+            kunci,
+            pada
+        )
+        .execute(self.0.conn())
+        .await
+        .map_err(di("passkey_pakai"))?;
+        Ok(())
+    }
+
+    async fn hapus_passkey(&mut self, pengguna_id: Uuid, id: Uuid) -> Result<Option<String>, RepoError> {
+        sqlx::query_scalar!(
+            "DELETE FROM passkey WHERE id = $1 AND pengguna_id = $2 RETURNING nama",
+            id,
+            pengguna_id
+        )
+        .fetch_optional(self.0.conn())
+        .await
+        .map_err(di("passkey_hapus"))
+    }
+
+    async fn hapus_semua_passkey(&mut self, pengguna_id: Uuid) -> Result<u64, RepoError> {
+        let hasil = sqlx::query!("DELETE FROM passkey WHERE pengguna_id = $1", pengguna_id)
+            .execute(self.0.conn())
+            .await
+            .map_err(di("passkey_hapus_semua"))?;
+        Ok(hasil.rows_affected())
     }
 
     async fn kunci_kontak(&mut self, pengguna_id: Uuid) -> Result<Option<Kontak>, RepoError> {

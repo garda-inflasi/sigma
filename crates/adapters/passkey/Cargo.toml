@@ -1,0 +1,21 @@
+[package]
+name = "passkey-adapter"
+description = "WebAuthn relying party for signing in with the fingerprint, face or PIN of a device."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+uuid.workspace = true
+# The state is only ever stored on the server (`passkey_tantangan`), which is what the "danger" feature asks for.
+webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation"] }
+webauthn-rs-proto = "0.6.3"
+
+[lints]
+workspace = true

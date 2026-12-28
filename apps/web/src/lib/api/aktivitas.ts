@@ -58,6 +58,8 @@ export const LABEL_AKSI: Record<string, string> = {
   MFA_SETUP: "Menyiapkan verifikasi 2 langkah",
   MFA_VERIFY: "Mengaktifkan verifikasi 2 langkah",
   MFA_DISABLE: "Menonaktifkan verifikasi 2 langkah",
+  PASSKEY_DAFTAR: "Mendaftarkan passkey",
+  PASSKEY_HAPUS: "Menghapus passkey",
   RESET_MFA: "Verifikasi 2 langkah diatur ulang admin",
   FORCE_LOGOUT: "Dikeluarkan paksa oleh admin",
   UNLOCK_USER: "Akun dibuka kuncinya",

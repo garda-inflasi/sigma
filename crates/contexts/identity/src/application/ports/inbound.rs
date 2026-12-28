@@ -2,11 +2,13 @@
 
 use async_trait::async_trait;
 use kernel::SecretString;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::application::IdentitasError;
 use crate::domain::aktivitas::{Aktivitas, Kejadian, SesiAktif};
 use crate::domain::akun::Akun;
+use crate::domain::passkey::Passkey;
 use crate::domain::profil::Profil;
 use crate::domain::sesi::Asal;
 
@@ -280,6 +282,52 @@ pub trait KodeCadanganBaru: Send + Sync {
 #[async_trait]
 pub trait NonaktifkanMfa: Send + Sync {
     async fn jalankan(&self, cmd: KonfirmasiSandiCommand) -> Result<(), IdentitasError>;
+}
+
+/// Start of a passkey ceremony. `tantangan` works once and names the state kept here; `opsi` is for the browser.
+#[derive(Debug, Clone)]
+pub struct AwalPasskey {
+    pub tantangan: SecretString,
+    pub opsi: Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct DaftarPasskeyCommand {
+    pub pengguna_id: Uuid,
+    pub tantangan: SecretString,
+    /// Answer of the device, as the browser gives it.
+    pub jawaban: Value,
+    pub nama: Option<String>,
+    pub asal: Asal,
+}
+
+/// Enrol the device in use. Only for a signed-in owner who gives the password again.
+#[async_trait]
+pub trait DaftarPasskey: Send + Sync {
+    async fn mulai(&self, cmd: KonfirmasiSandiCommand) -> Result<AwalPasskey, IdentitasError>;
+    async fn jalankan(&self, cmd: DaftarPasskeyCommand) -> Result<Passkey, IdentitasError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct MasukPasskeyCommand {
+    pub tantangan: SecretString,
+    pub jawaban: Value,
+    pub asal: Asal,
+}
+
+/// Sign in with an enrolled device. It proves the device and its owner, so no second step follows.
+#[async_trait]
+pub trait MasukPasskey: Send + Sync {
+    fn is_aktif(&self) -> bool;
+    async fn mulai(&self) -> Result<AwalPasskey, IdentitasError>;
+    async fn jalankan(&self, cmd: MasukPasskeyCommand) -> Result<SesiTerbit, IdentitasError>;
+}
+
+#[async_trait]
+pub trait KelolaPasskey: Send + Sync {
+    async fn daftar(&self, pengguna_id: Uuid) -> Result<Vec<Passkey>, IdentitasError>;
+    /// A passkey of someone else does not exist for the caller.
+    async fn hapus(&self, pengguna_id: Uuid, id: Uuid, asal: Asal) -> Result<(), IdentitasError>;
 }
 
 /// A live session, and whether it is the calling one.

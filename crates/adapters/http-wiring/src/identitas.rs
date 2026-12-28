@@ -9,12 +9,14 @@ use geoip::GeoIpAdapter;
 use http_api::G1LiveDeps;
 use identity::application::ports::inbound::{AwalGoogle, RahasiaMfa, SesiPemanggil};
 use identity::application::ports::outbound::{
-    Google, Impersonasi, Kriptografi, Lokasi, PenandaCabut, PenggunaGoogle, Sandi, Surat, TantanganGoogle,
+    Google, Impersonasi, KredensialPasskey, Kriptografi, Lokasi, PenandaCabut, PenggunaGoogle, Sandi, Surat,
+    TantanganGoogle, VerifikatorPasskey,
 };
-use identity::application::{GalatGoogle, IdentitasDeps, IdentitasUseCases};
+use identity::application::{GalatGoogle, GalatPasskey, IdentitasDeps, IdentitasUseCases};
 use identity::domain::akun::{Akun, ImpersonasiBerjalan, Metode};
 use identity::domain::sesi::{Asal, UMUR_AKSES_DETIK};
 use kernel::{KernelError, RepoError, SecretString, SystemClock, TokenClaims};
+use passkey_adapter::{PasskeyAdapter, PasskeyError};
 use pg_app::repos::identitas::PgIdentitas;
 use postgres_primary::PgAuthOps;
 use postgres_primary::impersonasi_ops::Pemanggil;
@@ -25,6 +27,7 @@ use security::keyring::Keyring;
 use security::qr::{build_otpauth_uri, encode_base32_nopad};
 use security::totp::{decode_stored_secret, encode_secret_b64, verify_totp};
 use security::{password, sha256_hex};
+use serde_json::Value;
 use sso_oidc::{SsoOidcAdapter, VerifiedGoogleUser, generate_pkce_pair};
 use uuid::Uuid;
 
@@ -228,6 +231,48 @@ impl Google for GoogleOidc {
     }
 }
 
+struct PasskeyWeb(Option<Arc<PasskeyAdapter>>);
+
+impl PasskeyWeb {
+    fn rp(&self) -> Result<&PasskeyAdapter, GalatPasskey> {
+        self.0.as_deref().ok_or(GalatPasskey::Nonaktif)
+    }
+}
+
+fn galat_passkey(e: PasskeyError) -> GalatPasskey {
+    match e {
+        PasskeyError::Rejected(alasan) => GalatPasskey::Ditolak(alasan),
+        PasskeyError::Internal(e) => GalatPasskey::Repo(RepoError::Internal(e)),
+    }
+}
+
+impl VerifikatorPasskey for PasskeyWeb {
+    fn is_aktif(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn mulai_daftar(&self, akun: &Akun, terdaftar: &[Value]) -> Result<(Value, String), GalatPasskey> {
+        self.rp()?.start_registration(akun.id, &akun.email, &akun.nama, terdaftar).map_err(galat_passkey)
+    }
+
+    fn selesai_daftar(&self, keadaan: &str, jawaban: &Value) -> Result<KredensialPasskey, GalatPasskey> {
+        let k = self.rp()?.finish_registration(keadaan, jawaban).map_err(galat_passkey)?;
+        Ok(KredensialPasskey { id: k.credential_id, kunci: k.key })
+    }
+
+    fn mulai_masuk(&self) -> Result<(Value, String), GalatPasskey> {
+        self.rp()?.start_login().map_err(galat_passkey)
+    }
+
+    fn pemilik(&self, jawaban: &Value) -> Option<(Uuid, String)> {
+        self.rp().ok()?.identify(jawaban)
+    }
+
+    fn selesai_masuk(&self, keadaan: &str, jawaban: &Value, kunci: &Value) -> Result<Value, GalatPasskey> {
+        self.rp()?.finish_login(keadaan, jawaban, kunci).map_err(galat_passkey)
+    }
+}
+
 struct LokasiGeoIp(Option<Arc<GeoIpAdapter>>);
 
 impl Lokasi for LokasiGeoIp {
@@ -274,7 +319,9 @@ pub(crate) fn identitas(deps: &G1LiveDeps) -> Option<IdentitasUseCases> {
         queries: pg.clone(),
         uow: pg.clone(),
         percobaan: pg.clone(),
-        state_google: pg,
+        state_google: pg.clone(),
+        tantangan_passkey: pg,
+        passkey: Arc::new(PasskeyWeb(deps.passkey.clone())),
         sandi: Arc::new(SandiBcrypt),
         kripto: Arc::new(Kripto { jwt, keyring: deps.keyring.clone() }),
         surat: Arc::new(SuratEmail(deps.email.clone())),

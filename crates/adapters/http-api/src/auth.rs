@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::live::G1LiveDeps;
+use crate::passkey;
 use crate::sesi::{self, asal};
 
 pub const AUTH_ROUTE_SPECS: &[(Method, &str, AuthMode, RateScope, &str)] = &[
@@ -32,6 +33,13 @@ pub const AUTH_ROUTE_SPECS: &[(Method, &str, AuthMode, RateScope, &str)] = &[
     (Method::POST, "/v1/auth/reset-password", AuthMode::Public, RateScope::AuthCredentialsIp, "Reset kata sandi dengan token"),
     (Method::POST, "/v1/auth/aktivasi", AuthMode::Public, RateScope::AuthCredentialsIp, "Aktivasi undangan akun"),
     (Method::POST, "/v1/auth/mfa/validate", AuthMode::MfaChallenge, RateScope::AuthCredentialsIp, "Validasi TOTP / kode cadangan"),
+    (Method::GET, "/v1/auth/passkey/status", AuthMode::Public, RateScope::GlobalIp, "Status masuk dengan passkey"),
+    (Method::POST, "/v1/auth/passkey/masuk/mulai", AuthMode::Public, RateScope::AuthCredentialsIp, "Mulai masuk dengan passkey"),
+    (Method::POST, "/v1/auth/passkey/masuk/selesai", AuthMode::Public, RateScope::AuthCredentialsIp, "Masuk dengan jawaban passkey"),
+    (Method::GET, "/v1/auth/passkey", AuthMode::Bearer, RateScope::UserOrIp, "Daftar passkey akun sendiri"),
+    (Method::DELETE, "/v1/auth/passkey/{id}", AuthMode::Bearer, RateScope::UserOrIp, "Hapus satu passkey milik sendiri"),
+    (Method::POST, "/v1/auth/passkey/daftar/mulai", AuthMode::Bearer, RateScope::UserOrIp, "Mulai mendaftarkan perangkat (konfirmasi sandi)"),
+    (Method::POST, "/v1/auth/passkey/daftar/selesai", AuthMode::Bearer, RateScope::UserOrIp, "Simpan passkey perangkat"),
     (Method::GET, "/v1/auth/sso/status", AuthMode::Public, RateScope::GlobalIp, "Status SSO Google"),
     (Method::POST, "/v1/auth/sso/google/authorize", AuthMode::Public, RateScope::AuthSsoIp, "Mulai alur OIDC PKCE Google"),
     (Method::POST, "/v1/auth/sso/google/callback", AuthMode::Public, RateScope::AuthSsoIp, "Callback OIDC Google"),
@@ -96,10 +104,11 @@ pub(crate) fn galat(e: IdentitasError) -> Response {
         | E::SesiSedangDipakai
         | E::MfaBelumDisiapkan
         // Not 401: the web answers that with a session refresh and a second attempt.
+        | E::PasskeyGagalDaftar
         | E::KodeAktivasiSalah => ProblemCode::ValidationFailed,
-        E::AkunTidakAda | E::SesiTidakAda => ProblemCode::NotFound,
+        E::AkunTidakAda | E::SesiTidakAda | E::PasskeyTidakAda => ProblemCode::NotFound,
         E::KonfirmasiSalah => ProblemCode::Unauthorized,
-        E::MfaSudahAktif | E::SesiTanpaId => ProblemCode::Conflict,
+        E::MfaSudahAktif | E::SesiTanpaId | E::PasskeyNonaktif | E::PasskeyPenuh => ProblemCode::Conflict,
         E::MfaDiwajibkan => ProblemCode::Forbidden,
         E::KredensialSalah => ProblemCode::InvalidCredentials,
         E::AkunTerkunci { sampai } => {
@@ -114,7 +123,9 @@ pub(crate) fn galat(e: IdentitasError) -> Response {
         E::TerlaluSering { sampai } => return ApiError::rate_limited(sisa_detik(*sampai)).into_response(),
         E::TantanganBerakhir => ProblemCode::MfaChallengeExpired,
         E::KodeMfaSalah => ProblemCode::MfaCodeInvalid,
-        E::SesiBerakhir(_) | E::TautanTidakBerlaku(_) | E::StateGoogleTidakValid => ProblemCode::Unauthorized,
+        E::SesiBerakhir(_) | E::TautanTidakBerlaku(_) | E::StateGoogleTidakValid | E::PasskeyDitolak => {
+            ProblemCode::Unauthorized
+        },
         E::Google(GalatGoogle::Ditolak(_)) => ProblemCode::Unauthorized,
         E::GoogleTidakTerdaftar => ProblemCode::Forbidden,
         E::Google(GalatGoogle::Nonaktif) => ProblemCode::Conflict,
@@ -128,11 +139,11 @@ pub(crate) fn galat(e: IdentitasError) -> Response {
     ApiError::new(kode, e.to_string()).into_response()
 }
 
-fn pesan(teks: &str) -> Response {
+pub(crate) fn pesan(teks: &str) -> Response {
     Json(json!({ "code": "OK", "message": teks })).into_response()
 }
 
-fn jawab_sesi(s: SesiTerbit, teks: &str) -> Response {
+pub(crate) fn jawab_sesi(s: SesiTerbit, teks: &str) -> Response {
     Json(json!({
         "code": "OK",
         "message": teks,
@@ -349,6 +360,7 @@ pub fn routes() -> Router {
         .route("/v1/auth/reset-password", post(reset_password_handler))
         .route("/v1/auth/aktivasi", post(aktivasi_handler))
         .route("/v1/auth/mfa/validate", post(mfa_validate_handler))
+        .merge(passkey::routes())
         .route("/v1/auth/sso/status", get(sso_status_handler))
         .route("/v1/auth/sso/google/authorize", post(sso_google_authorize_handler))
         .route("/v1/auth/sso/google/callback", post(sso_google_callback_handler))

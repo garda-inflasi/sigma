@@ -45,6 +45,7 @@ const NAMA_TAB = {
   profil: "Edit Profil",
   "ganti-password": "Ganti Kata Sandi",
   mfa: "Verifikasi 2 Langkah",
+  passkey: "Passkey",
   keamanan: "Perangkat & Sesi Aktif",
   aktivitas: "Aktivitas Akun",
 } as const;
@@ -62,7 +63,7 @@ function render(url = "/profil") {
 }
 
 describe("ProfilPage: kerangka", () => {
-  it("judul halaman, tablist 'Bagian profil' dengan lima tab berurutan, dan satu tabpanel", () => {
+  it("judul halaman, tablist 'Bagian profil' dengan enam tab berurutan, dan satu tabpanel", () => {
     render();
 
     assert.ok(screen.getByRole("heading", { level: 1, name: "Profil saya" }));

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM passkey_tantangan\n              WHERE hash = $1 AND pengguna_id IS NOT DISTINCT FROM $2 AND kedaluwarsa > NOW()\n             RETURNING keadaan",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "keadaan",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "da6d391c70002bf8ff086307efbce829289aaf57297858925560260225e48bbe"
+}

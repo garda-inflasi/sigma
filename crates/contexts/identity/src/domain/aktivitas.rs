@@ -60,7 +60,7 @@ pub struct Kejadian {
     /// Orders events of the same moment, together with `waktu`.
     pub urut: String,
     pub jenis: JenisKejadian,
-    /// `SANDI` or `GOOGLE`, for sign-ins where it is known.
+    /// `SANDI`, `GOOGLE` or `PASSKEY`, for sign-ins where it is known.
     pub metode: Option<String>,
     pub perangkat: PerangkatSesi,
     /// Address of a failed attempt, whose city was not looked up when it happened.
@@ -95,6 +95,8 @@ fn kalimat(aksi: &str, is_pelaku: bool) -> &'static str {
         ("MFA_SETUP", _) => "Menyiapkan verifikasi 2 langkah",
         ("MFA_VERIFY" | "AKTIFKAN_MFA", _) => "Mengaktifkan verifikasi 2 langkah atau membuat kode cadangan",
         ("MFA_DISABLE", _) => "Menonaktifkan verifikasi 2 langkah",
+        ("PASSKEY_DAFTAR", _) => "Mendaftarkan passkey di satu perangkat",
+        ("PASSKEY_HAPUS", _) => "Menghapus passkey",
         ("HARGA_INPUT", _) => "Mengirim entri harga",
         ("HARGA_UBAH", _) => "Mengubah entri harga",
         ("HARGA_CATATAN", _) => "Menambahkan catatan pada entri harga",

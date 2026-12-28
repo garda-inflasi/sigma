@@ -37,6 +37,7 @@ members = [
     "crates/contexts/ml-api",
     "crates/adapters/security",
     "crates/adapters/email",
+    "crates/adapters/passkey",
     "crates/adapters/sso-oidc",
     "crates/adapters/geoip",
     "crates/adapters/postgres-primary",

@@ -285,6 +285,159 @@
         "summary": "Verifikasi OTP pertama & terbitkan kode cadangan"
       }
     },
+    "/v1/auth/passkey": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Daftar passkey akun sendiri"
+      }
+    },
+    "/v1/auth/passkey/daftar/mulai": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Mulai mendaftarkan perangkat (konfirmasi sandi)"
+      }
+    },
+    "/v1/auth/passkey/daftar/selesai": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Simpan passkey perangkat"
+      }
+    },
+    "/v1/auth/passkey/masuk/mulai": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Mulai masuk dengan passkey"
+      }
+    },
+    "/v1/auth/passkey/masuk/selesai": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Masuk dengan jawaban passkey"
+      }
+    },
+    "/v1/auth/passkey/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "summary": "Status masuk dengan passkey"
+      }
+    },
+    "/v1/auth/passkey/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Rate Limited"
+          },
+          "503": {
+            "description": "Adapter pending wiring"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Hapus satu passkey milik sendiri"
+      }
+    },
     "/v1/auth/refresh": {
       "post": {
         "responses": {

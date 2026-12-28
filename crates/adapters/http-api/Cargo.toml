@@ -41,6 +41,7 @@ security = { path = "../security" }
 serde.workspace = true
 serde_json.workspace = true
 spasial = { path = "../../contexts/spasial" }
+passkey-adapter = { path = "../passkey" }
 sso-oidc = { path = "../sso-oidc" }
 thiserror.workspace = true
 tokio.workspace = true

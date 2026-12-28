@@ -71,7 +71,13 @@ pub fn is_forbidden_during_impersonation(method: &str, path: &str) -> bool {
             && (matches!(
                 path,
                 "/v1/auth/me" | "/v1/auth/change-password" | "/v1/auth/logout-all"
-            ) || ["/v1/auth/mfa", "/v1/auth/sessions", "/v1/users", "/v1/roles"]
+            ) || [
+                    "/v1/auth/mfa",
+                    "/v1/auth/passkey",
+                    "/v1/auth/sessions",
+                    "/v1/users",
+                    "/v1/roles",
+                ]
                 .iter()
                 .any(|p| under(p))
                 || under("/admin/v1/users")
@@ -104,6 +110,8 @@ mod tests {
         for (method, path) in [
             ("POST", "/v1/auth/mfa/setup"),
             ("PATCH", "/v1/auth/me"),
+            ("POST", "/v1/auth/passkey/daftar/selesai"),
+            ("DELETE", "/v1/auth/passkey/x"),
             ("DELETE", "/v1/auth/sessions/x"),
             ("PATCH", "/v1/users/x"),
             ("GET", "/v1/admin/impersonation/policy"),

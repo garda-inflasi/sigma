@@ -468,10 +468,16 @@ async fn p9_the_web_sees_what_it_always_saw() {
     assert_eq!((status, isi == png), (200, true));
     for (nama, nilai) in [
         ("content-type", "image/png"),
-        ("cache-control", "no-store, no-cache, must-revalidate"),
+        ("cache-control", "private, no-cache"),
         ("content-disposition", "inline; filename=\"bukti-lapangan\""),
     ] {
         assert_eq!(h[nama], nilai, "{nama}");
     }
-    assert!(!h.contains_key("etag"));
+    // The browser may keep the photo, but asks again every time.
+    let req = permintaan(Method::GET, &path, &token)
+        .header("if-none-match", &h["etag"])
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, isi) = panggil(&web, req).await;
+    assert_eq!((status, isi.is_empty()), (304, true));
 }

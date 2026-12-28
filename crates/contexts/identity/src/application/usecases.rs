@@ -4,6 +4,7 @@ mod keluar;
 mod masuk;
 mod masuk_google;
 mod mfa;
+mod passkey;
 mod penerbit;
 mod perbarui_sesi;
 mod profil;
@@ -17,13 +18,13 @@ use std::sync::Arc;
 use kernel::Clock;
 
 use super::ports::inbound::{
-    AktifkanMfa, Aktivasi, CabutSesi, CabutSesiLain, DaftarSesi, GantiSandi, Keluar, KeluarSemua,
-    KodeCadanganBaru, Masuk, MasukGoogle, MintaReset, NonaktifkanMfa, PerbaruiSesi, ProfilSaya, ResetSandi,
+    AktifkanMfa, Aktivasi, CabutSesi, CabutSesiLain, DaftarPasskey, DaftarSesi, GantiSandi, KelolaPasskey, Keluar,
+    KeluarSemua, KodeCadanganBaru, Masuk, MasukGoogle, MasukPasskey, MintaReset, NonaktifkanMfa, PerbaruiSesi, ProfilSaya, ResetSandi,
     RiwayatAktivitas, RiwayatMasuk, SiapkanMfa, UbahProfil, ValidasiMfa,
 };
 use super::ports::outbound::{
     Google, IdentitasQueries, IdentitasUow, Impersonasi, Kriptografi, Lokasi, PenandaCabut,
-    PencatatPercobaan, Sandi, StateGoogle, Surat,
+    PencatatPercobaan, Sandi, StateGoogle, Surat, TantanganPasskey, VerifikatorPasskey,
 };
 
 #[derive(Clone)]
@@ -32,6 +33,8 @@ pub struct IdentitasDeps {
     pub uow: Arc<dyn IdentitasUow>,
     pub percobaan: Arc<dyn PencatatPercobaan>,
     pub state_google: Arc<dyn StateGoogle>,
+    pub tantangan_passkey: Arc<dyn TantanganPasskey>,
+    pub passkey: Arc<dyn VerifikatorPasskey>,
     pub sandi: Arc<dyn Sandi>,
     pub kripto: Arc<dyn Kriptografi>,
     pub surat: Arc<dyn Surat>,
@@ -53,6 +56,9 @@ pub struct IdentitasUseCases {
     pub masuk: Arc<dyn Masuk>,
     pub validasi_mfa: Arc<dyn ValidasiMfa>,
     pub masuk_google: Arc<dyn MasukGoogle>,
+    pub masuk_passkey: Arc<dyn MasukPasskey>,
+    pub daftar_passkey: Arc<dyn DaftarPasskey>,
+    pub kelola_passkey: Arc<dyn KelolaPasskey>,
     pub aktivasi: Arc<dyn Aktivasi>,
     pub minta_reset: Arc<dyn MintaReset>,
     pub reset_sandi: Arc<dyn ResetSandi>,
@@ -85,6 +91,9 @@ pub fn build(deps: IdentitasDeps) -> IdentitasUseCases {
         masuk: Arc::new(masuk::MasukService(d.clone())),
         validasi_mfa: Arc::new(validasi_mfa::ValidasiMfaService(d.clone())),
         masuk_google: Arc::new(masuk_google::MasukGoogleService(d.clone())),
+        masuk_passkey: Arc::new(passkey::MasukPasskeyService(d.clone())),
+        daftar_passkey: Arc::new(passkey::DaftarPasskeyService(d.clone())),
+        kelola_passkey: Arc::new(passkey::KelolaPasskeyService(d.clone())),
         aktivasi: Arc::new(aktivasi::AktivasiService(d.clone())),
         minta_reset: Arc::new(reset_sandi::MintaResetService(d.clone())),
         reset_sandi: Arc::new(reset_sandi::ResetSandiService(d.clone())),

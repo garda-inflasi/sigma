@@ -149,6 +149,9 @@ function FotoBesar({ entri }: { entri: EntriHarga }) {
   );
 }
 
+/** Kotak yang sama untuk foto dan ikon, supaya sejajar dari baris ke baris dan muat di tinggi baris tabel. */
+const KOTAK_SEL = "size-8 shrink-0";
+
 /**
  * Foto bukti petugas di sel tabel: versi kecil di tempat, versi asli dalam dialog saat diklik. Tanpa foto (atau di mode mock, yang
  * tidak punya berkas) hanya ikon kamera.
@@ -156,10 +159,15 @@ function FotoBesar({ entri }: { entri: EntriHarga }) {
 export function FotoBukti({ entri }: { entri: EntriHarga }) {
   if (!entri.adaFoto || MODE_MOCK)
     return (
-      <Camera
-        className={cn("size-4", entri.adaFoto ? "text-data-600" : "opacity-25")}
-        aria-label={entri.adaFoto ? "Ada foto" : "Tanpa foto"}
-      />
+      <span className={cn(KOTAK_SEL, "grid place-items-center")}>
+        <Camera
+          className={cn(
+            "size-4",
+            entri.adaFoto ? "text-data-600" : "opacity-25",
+          )}
+          aria-label={entri.adaFoto ? "Ada foto" : "Tanpa foto"}
+        />
+      </span>
     );
   return <FotoKecil entri={entri} />;
 }
@@ -195,17 +203,24 @@ function FotoKecil({ entri }: { entri: EntriHarga }) {
   const [buka, setBuka] = useState(false);
   return (
     // Klik di dialog ikut merambat lewat pohon React ke baris tabel, yang akan membuka panel detail.
-    <span className="inline-flex" onClick={(ev) => ev.stopPropagation()}>
+    <span className="flex shrink-0" onClick={(ev) => ev.stopPropagation()}>
       <button
         type="button"
         onClick={() => setBuka(true)}
         aria-label={`Lihat ${teksAlt(entri).toLowerCase()}`}
         title={isError ? "Foto tidak bisa dimuat" : "Lihat foto asli"}
-        className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground outline-none hover:border-data-600 focus-visible:ring-[3px] focus-visible:ring-ring/30"
+        className={cn(
+          KOTAK_SEL,
+          "relative grid place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground outline-none hover:border-data-600 focus-visible:ring-[3px] focus-visible:ring-ring/30",
+        )}
       >
         {alamat ? (
           // eslint-disable-next-line @next/next/no-img-element -- alamat blob: tidak bisa lewat next/image
-          <img src={alamat} alt="" className="size-full object-cover" />
+          <img
+            src={alamat}
+            alt=""
+            className="absolute inset-0 size-full object-cover"
+          />
         ) : isError ? (
           <ImageOff className="size-4" />
         ) : (

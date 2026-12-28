@@ -17,7 +17,7 @@ export const LABEL_TAB_PROFIL: Record<TabProfil, string> = {
   profil: "Edit Profil",
   "ganti-password": "Ganti Kata Sandi",
   mfa: "Verifikasi 2 Langkah",
-  passkey: "Passkey",
+  passkey: "Sidik Jari",
   keamanan: "Perangkat & Sesi Aktif",
   aktivitas: "Aktivitas Akun",
 };

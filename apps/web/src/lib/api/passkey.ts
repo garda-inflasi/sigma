@@ -1,6 +1,11 @@
 import { bffFetch } from "@/lib/api/client";
 import {
+  BELUM_TERDAFTAR,
   buatPasskey,
+  GalatPasskey,
+  ingatKunci,
+  kunciPerangkat,
+  lupakanKunci,
   namaPerangkat,
   pakaiPasskey,
   type OpsiDaftar,
@@ -45,21 +50,29 @@ export const passkeyKlien = {
       password,
     });
     const kredensial = await buatPasskey(opsi);
-    return toPasskey(
+    const passkey = toPasskey(
       await kirim<PasskeyWire>("/daftar/selesai", {
         kredensial,
         nama: namaPerangkat(navigator.userAgent),
       }),
     );
+    ingatKunci({
+      passkey: passkey.id,
+      kredensial: kredensial.id,
+      pemilik: opsi.user.id,
+    });
+    return passkey;
   },
 
-  hapus: (id: string) =>
-    bffFetch<{ success: true }>(
-      `/api/auth/passkey/${encodeURIComponent(id)}`,
-      { method: "DELETE" },
-    ),
+  hapus: async (id: string): Promise<void> => {
+    await bffFetch(`/api/auth/passkey/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    lupakanKunci(id);
+  },
 
   masuk: async (redirect: string): Promise<{ tujuan: string }> => {
+    if (kunciPerangkat().length === 0) throw new GalatPasskey(BELUM_TERDAFTAR);
     const { opsi } = await kirim<{ opsi: OpsiMasuk }>("/masuk/mulai", {});
     const kredensial = await pakaiPasskey(opsi);
     return kirim<{ tujuan: string }>("/masuk/selesai", { kredensial, redirect });

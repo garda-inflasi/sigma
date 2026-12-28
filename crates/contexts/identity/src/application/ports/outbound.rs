@@ -180,7 +180,12 @@ pub trait IdentitasTx: Send {
     async fn jumlah_passkey(&mut self, pengguna_id: Uuid) -> Result<usize, RepoError>;
     /// Find an enrolled device by its credential and hold it, so that a counter is checked once.
     async fn kunci_kredensial(&mut self, kredensial_id: &str) -> Result<Option<PasskeyTersimpan>, RepoError>;
-    async fn catat_pakai_passkey(&mut self, id: Uuid, kunci: &Value, pada: DateTime<Utc>) -> Result<(), RepoError>;
+    async fn catat_pakai_passkey(
+        &mut self,
+        id: Uuid,
+        kunci: &Value,
+        pada: DateTime<Utc>,
+    ) -> Result<(), RepoError>;
     /// Name of the removed one; `None` when the account has no such passkey.
     async fn hapus_passkey(&mut self, pengguna_id: Uuid, id: Uuid) -> Result<Option<String>, RepoError>;
     async fn hapus_semua_passkey(&mut self, pengguna_id: Uuid) -> Result<u64, RepoError>;

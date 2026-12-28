@@ -18,9 +18,10 @@ use std::sync::Arc;
 use kernel::Clock;
 
 use super::ports::inbound::{
-    AktifkanMfa, Aktivasi, CabutSesi, CabutSesiLain, DaftarPasskey, DaftarSesi, GantiSandi, KelolaPasskey, Keluar,
-    KeluarSemua, KodeCadanganBaru, Masuk, MasukGoogle, MasukPasskey, MintaReset, NonaktifkanMfa, PerbaruiSesi, ProfilSaya, ResetSandi,
-    RiwayatAktivitas, RiwayatMasuk, SiapkanMfa, UbahProfil, ValidasiMfa,
+    AktifkanMfa, Aktivasi, CabutSesi, CabutSesiLain, DaftarPasskey, DaftarSesi, GantiSandi, KelolaPasskey,
+    Keluar, KeluarSemua, KodeCadanganBaru, Masuk, MasukGoogle, MasukPasskey, MintaReset, NonaktifkanMfa,
+    PerbaruiSesi, ProfilSaya, ResetSandi, RiwayatAktivitas, RiwayatMasuk, SiapkanMfa, UbahProfil,
+    ValidasiMfa,
 };
 use super::ports::outbound::{
     Google, IdentitasQueries, IdentitasUow, Impersonasi, Kriptografi, Lokasi, PenandaCabut,

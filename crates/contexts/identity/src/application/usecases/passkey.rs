@@ -85,7 +85,9 @@ impl DaftarPasskey for DaftarPasskeyService {
             .map_err(|e| galat(e, IdentitasError::PasskeyGagalDaftar))?;
         let mut tx = d.uow.mulai().await?;
         // Held until the end, so that two devices at once cannot pass the limit.
-        tx.kunci_kontak(cmd.pengguna_id).await?.ok_or(IdentitasError::AkunTidakAda)?;
+        tx.kunci_kontak(cmd.pengguna_id)
+            .await?
+            .ok_or(IdentitasError::AkunTidakAda)?;
         if tx.jumlah_passkey(cmd.pengguna_id).await? >= MAKS_PASSKEY {
             return Err(IdentitasError::PasskeyPenuh);
         }
@@ -124,21 +126,32 @@ impl MasukPasskey for MasukPasskeyService {
     async fn jalankan(&self, cmd: MasukPasskeyCommand) -> Result<SesiTerbit, IdentitasError> {
         let d = &self.0;
         let ditolak = || IdentitasError::PasskeyDitolak;
-        let keadaan = d.pakai_tantangan(None, &cmd.tantangan).await?.ok_or_else(ditolak)?;
+        let keadaan = d
+            .pakai_tantangan(None, &cmd.tantangan)
+            .await?
+            .ok_or_else(ditolak)?;
         let (pengguna_id, kredensial_id) = d.passkey.pemilik(&cmd.jawaban).ok_or_else(ditolak)?;
         let mut tx = d.uow.mulai().await?;
         let tersimpan = tx.kunci_kredensial(&kredensial_id).await?;
-        let tersimpan = tersimpan.filter(|t| t.pengguna_id == pengguna_id).ok_or_else(ditolak)?;
+        let tersimpan = tersimpan
+            .filter(|t| t.pengguna_id == pengguna_id)
+            .ok_or_else(ditolak)?;
         let kunci = match d.passkey.selesai_masuk(&keadaan, &cmd.jawaban, &tersimpan.kunci) {
             Ok(kunci) => kunci,
             Err(e) => {
                 drop(tx);
-                d.catat_gagal(Some(pengguna_id), &cmd.asal, "PASSKEY_DITOLAK").await;
+                d.catat_gagal(Some(pengguna_id), &cmd.asal, "PASSKEY_DITOLAK")
+                    .await;
                 return Err(galat(e, ditolak()));
             }
         };
-        let akun = tx.akun(pengguna_id).await?.filter(|a| a.is_aktif).ok_or_else(ditolak)?;
-        tx.catat_pakai_passkey(tersimpan.id, &kunci, d.clock.now()).await?;
+        let akun = tx
+            .akun(pengguna_id)
+            .await?
+            .filter(|a| a.is_aktif)
+            .ok_or_else(ditolak)?;
+        tx.catat_pakai_passkey(tersimpan.id, &kunci, d.clock.now())
+            .await?;
         // User verification is required, so this was the device and its owner: two factors already.
         d.mulai_sesi(tx, akun, Metode::Passkey, &cmd.asal).await
     }

@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { screen, waitFor, within } from "@testing-library/react";
 import { MasukPasskey } from "@/app/(auth)/masuk/masuk-passkey";
-import { dariBase64Url, keBase64Url, namaPerangkat } from "@/lib/auth/passkey";
+import {
+  dariBase64Url,
+  ingatKunci,
+  keBase64Url,
+  kunciPerangkat,
+  namaPerangkat,
+} from "@/lib/auth/passkey";
 import {
   galatApi,
   pasangFetchPalsu,
@@ -101,11 +107,16 @@ describe("TabPasskey", () => {
       "Bwg",
     );
 
+    assert.deepEqual(kunciPerangkat(), [
+      { passkey: "pk-1", kredensial: "Bwg", pemilik: "BAUG" },
+    ]);
+
     await user.click(
-      screen.getByRole("button", { name: "Hapus passkey Chrome di macOS" }),
+      screen.getByRole("button", { name: "Hapus Chrome di macOS" }),
     );
     await user.click(await screen.findByRole("button", { name: "Ya, hapus" }));
     await screen.findByText("Belum ada perangkat yang terdaftar.");
+    assert.deepEqual(kunciPerangkat(), []);
   });
 
   it("perangkat tanpa sensor tidak ditawari mendaftar", async () => {
@@ -123,28 +134,44 @@ describe("TabPasskey", () => {
 describe("MasukPasskey", () => {
   const mulai = { opsi: { challenge: "AQID", allowCredentials: [] } };
 
-  it("perangkat yang belum didaftarkan diberi tahu cara mengaktifkan", async () => {
+  it("perangkat yang belum didaftarkan diberi petunjuk tanpa membuka dialog peramban", async () => {
     api = pasangFetchPalsu({ "POST /api/auth/passkey/masuk/mulai": mulai });
-    sensor.get = ditolak;
+    let dibuka = false;
+    sensor.get = () => (dibuka = true);
     const { user } = renderHalaman(<MasukPasskey redirect="/" />);
     const tombol = await screen.findByRole("button", {
       name: "Masuk dengan sidik jari",
     });
-    assert.ok(screen.getByText(/Aktifkan dulu setelah masuk/));
+    assert.ok(screen.getByText(/Daftarkan dulu laptop ini/));
     await user.click(tombol);
-    await screen.findByText(/lalu aktifkan di Profil, tab Passkey/);
-    assert.ok(!api.panggilan.some((p) => p.path.endsWith("/selesai")));
+    await screen.findByText(/Laptop ini belum didaftarkan/);
+    assert.equal(dibuka, false);
+    assert.equal(api.panggilan.length, 0);
+  });
+
+  it("dibatalkan: pesannya bisa dicoba lagi", async () => {
+    ingatKunci({ passkey: "pk-1", kredensial: "Bwg", pemilik: "BAUG" });
+    api = pasangFetchPalsu({ "POST /api/auth/passkey/masuk/mulai": mulai });
+    sensor.get = ditolak;
+    const { user } = renderHalaman(<MasukPasskey redirect="/" />);
+    await user.click(
+      await screen.findByRole("button", { name: "Masuk dengan sidik jari" }),
+    );
+    await screen.findByText(/Dibatalkan atau waktunya habis/);
   });
 
   it("menandatangani tantangan server; penolakan server tampil apa adanya", async () => {
-    const pesan = "Passkey tidak dikenali.";
+    const pesan = "Perangkat tidak dikenali.";
     api = pasangFetchPalsu({
       "POST /api/auth/passkey/masuk/mulai": mulai,
       "POST /api/auth/passkey/masuk/selesai": () => galatApi(401, pesan),
     });
+    ingatKunci({ passkey: "pk-1", kredensial: "Bwg", pemilik: "BAUG" });
     let tantangan = "";
+    let diminta: PublicKeyCredentialDescriptor[] | undefined;
     sensor.get = (o) => {
       tantangan = keBase64Url(o.publicKey!.challenge as ArrayBuffer);
+      diminta = o.publicKey!.allowCredentials;
       return {
         id: "Bwg",
         rawId: biner(7, 8),
@@ -153,7 +180,7 @@ describe("MasukPasskey", () => {
           authenticatorData: biner(1),
           clientDataJSON: biner(2),
           signature: biner(3),
-          userHandle: biner(4),
+          userHandle: null,
         },
       };
     };
@@ -164,7 +191,17 @@ describe("MasukPasskey", () => {
     await screen.findByText(pesan);
     assert.equal(tantangan, "AQID");
     const kirim = api.panggilan.find((p) => p.path.endsWith("/selesai"));
-    assert.equal((kirim?.body as { redirect: string }).redirect, "/data/harga");
+    const isi = kirim?.body as {
+      redirect: string;
+      kredensial: { response: { userHandle: string } };
+    };
+    assert.equal(isi.redirect, "/data/harga");
+    assert.equal(isi.kredensial.response.userHandle, "BAUG");
+    // Kuncinya disebut dan hanya sensor bawaan: peramban tidak menawarkan HP atau kode QR.
+    assert.deepEqual(
+      diminta?.map((d) => [keBase64Url(d.id as ArrayBuffer), d.transports]),
+      [["Bwg", ["internal"]]],
+    );
   });
 
   it("tidak tampil di perangkat tanpa sensor", async () => {

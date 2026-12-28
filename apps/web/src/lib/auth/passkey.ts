@@ -1,14 +1,27 @@
 /**
  * Passkey di sisi peramban: masuk dengan sidik jari, wajah, atau PIN perangkat. Peramban hanya menyerahkan tanda tangan;
  * sidik jari tidak pernah keluar dari perangkat. Perangkat harus didaftarkan lebih dulu di /profil/passkey.
+ * Di layar fitur ini selalu disebut "sidik jari"; "passkey" hanya nama teknisnya.
  */
 
 /** Cookie httpOnly berumur pendek yang mengikat upacara passkey ke peramban yang memulainya. */
 export const PASSKEY_COOKIE = "garda_passkey";
 export const PASSKEY_COOKIE_MAX_AGE = 5 * 60;
 
-/** Penanda di peramban ini bahwa passkey pernah didaftarkan atau dipakai di sini. Hanya untuk petunjuk di layar. */
-const KUNCI_PENANDA = "garda.passkey.aktif";
+/**
+ * Kunci yang didaftarkan di peramban ini (bukan rahasia). Dengan menyebut kuncinya, peramban langsung meminta sidik
+ * jari; tanpa itu ia menawarkan HP, kode QR, atau kunci keamanan, yang membingungkan di laptop yang belum didaftarkan.
+ */
+const KUNCI_SIMPAN = "garda.sidik-jari";
+
+export interface KunciPerangkat {
+  /** Id passkey di server. */
+  passkey: string;
+  /** Id kunci di perangkat, base64url. */
+  kredensial: string;
+  /** Pemilik kunci (`user.id` WebAuthn), base64url. */
+  pemilik: string;
+}
 
 type Deskriptor = Omit<PublicKeyCredentialDescriptor, "id"> & { id: string };
 
@@ -55,44 +68,52 @@ export async function passkeyDidukung(): Promise<boolean> {
   }
 }
 
-export function passkeyPernahDipakai(): boolean {
+export function kunciPerangkat(): KunciPerangkat[] {
   try {
-    return localStorage.getItem(KUNCI_PENANDA) === "1";
+    const isi: unknown = JSON.parse(localStorage.getItem(KUNCI_SIMPAN) ?? "[]");
+    return Array.isArray(isi)
+      ? isi.filter((k) => k?.passkey && k.kredensial && k.pemilik)
+      : [];
   } catch {
-    return false;
+    return [];
   }
 }
 
-export function tandaiPasskey(aktif: boolean): void {
+function simpanKunci(kunci: KunciPerangkat[]): void {
   try {
-    if (aktif) localStorage.setItem(KUNCI_PENANDA, "1");
-    else localStorage.removeItem(KUNCI_PENANDA);
+    localStorage.setItem(KUNCI_SIMPAN, JSON.stringify(kunci));
   } catch {
-    // Penyimpanan diblokir: petunjuknya saja yang kurang tepat.
+    // Penyimpanan diblokir: halaman masuk akan meminta perangkat didaftarkan lagi.
   }
 }
+
+/** Satu akun punya satu kunci per perangkat: pendaftaran ulang menggantikan yang lama. */
+export const ingatKunci = (baru: KunciPerangkat) =>
+  simpanKunci([
+    ...kunciPerangkat().filter((k) => k.pemilik !== baru.pemilik),
+    baru,
+  ]);
+export const lupakanKunci = (passkey: string) =>
+  simpanKunci(kunciPerangkat().filter((k) => k.passkey !== passkey));
 
 /** Galat dengan kalimat yang boleh tampil. */
 export class GalatPasskey extends Error {}
 
-function terjemahkan(err: unknown, untuk: "daftar" | "masuk"): GalatPasskey {
+function terjemahkan(err: unknown): GalatPasskey {
   const nama = err instanceof Error ? err.name : "";
   if (nama === "InvalidStateError")
-    return new GalatPasskey("Perangkat ini sudah terdaftar.");
+    return new GalatPasskey("Perangkat ini sudah terdaftar. Hapus dulu dari daftar, lalu daftarkan lagi.");
   if (nama === "SecurityError")
-    return new GalatPasskey("Passkey hanya bisa dipakai di alamat resmi aplikasi.");
-  if (nama === "NotAllowedError" || nama === "AbortError") {
-    return new GalatPasskey(
-      untuk === "masuk" && !passkeyPernahDipakai()
-        ? "Belum ada passkey yang dipakai. Masuk dengan kata sandi, lalu aktifkan di Profil, tab Passkey."
-        : "Dibatalkan atau waktunya habis. Coba lagi.",
-    );
-  }
-  return new GalatPasskey("Perangkat ini tidak dapat memproses passkey.");
+    return new GalatPasskey("Sidik jari hanya bisa dipakai di alamat resmi aplikasi.");
+  if (nama === "NotAllowedError" || nama === "AbortError")
+    return new GalatPasskey("Dibatalkan atau waktunya habis. Coba lagi.");
+  return new GalatPasskey("Perangkat ini tidak dapat membaca sidik jari.");
 }
 
 /** Minta sidik jari dan buat kunci baru di perangkat ini; hasilnya dikirim ke server. */
-export async function buatPasskey(opsi: OpsiDaftar): Promise<unknown> {
+export async function buatPasskey(
+  opsi: OpsiDaftar,
+): Promise<{ id: string; [bagian: string]: unknown }> {
   let k: PublicKeyCredential | null;
   try {
     k = (await navigator.credentials.create({
@@ -104,9 +125,9 @@ export async function buatPasskey(opsi: OpsiDaftar): Promise<unknown> {
       },
     })) as PublicKeyCredential | null;
   } catch (err) {
-    throw terjemahkan(err, "daftar");
+    throw terjemahkan(err);
   }
-  if (!k) throw terjemahkan(null, "daftar");
+  if (!k) throw terjemahkan(null);
   const r = k.response as AuthenticatorAttestationResponse;
   return {
     id: k.id,
@@ -120,21 +141,31 @@ export async function buatPasskey(opsi: OpsiDaftar): Promise<unknown> {
   };
 }
 
-/** Minta sidik jari dan tanda tangani tantangan server dengan kunci yang sudah terdaftar. */
+export const BELUM_TERDAFTAR =
+  "Laptop ini belum didaftarkan. Masuk dengan kata sandi, lalu daftarkan di Profil, tab Sidik Jari.";
+
+/** Minta sidik jari dan tanda tangani tantangan server dengan kunci yang terdaftar di perangkat ini. */
 export async function pakaiPasskey(opsi: OpsiMasuk): Promise<unknown> {
+  const kunci = kunciPerangkat();
   let k: PublicKeyCredential | null;
   try {
     k = (await navigator.credentials.get({
       publicKey: {
         ...opsi,
         challenge: dariBase64Url(opsi.challenge),
-        allowCredentials: opsi.allowCredentials?.map(deskriptor),
+        allowCredentials: kunci.map((x) =>
+          deskriptor({
+            type: "public-key",
+            id: x.kredensial,
+            transports: ["internal"],
+          }),
+        ),
       },
     })) as PublicKeyCredential | null;
   } catch (err) {
-    throw terjemahkan(err, "masuk");
+    throw terjemahkan(err);
   }
-  if (!k) throw terjemahkan(null, "masuk");
+  if (!k) throw terjemahkan(null);
   const r = k.response as AuthenticatorAssertionResponse;
   return {
     id: k.id,
@@ -144,7 +175,10 @@ export async function pakaiPasskey(opsi: OpsiMasuk): Promise<unknown> {
       authenticatorData: keBase64Url(r.authenticatorData),
       clientDataJSON: keBase64Url(r.clientDataJSON),
       signature: keBase64Url(r.signature),
-      userHandle: r.userHandle ? keBase64Url(r.userHandle) : null,
+      // Boleh kosong bila kuncinya disebut lebih dulu; server mencari akun dengannya, lalu memeriksa tanda tangannya.
+      userHandle: r.userHandle
+        ? keBase64Url(r.userHandle)
+        : (kunci.find((x) => x.kredensial === k.id)?.pemilik ?? null),
     },
   };
 }

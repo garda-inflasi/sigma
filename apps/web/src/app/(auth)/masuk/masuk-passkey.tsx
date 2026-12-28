@@ -9,9 +9,8 @@ import { SpringButton } from "@/components/garda/spring-button";
 import { passkeyKlien } from "@/lib/api/passkey";
 import {
   GalatPasskey,
+  kunciPerangkat,
   passkeyDidukung,
-  passkeyPernahDipakai,
-  tandaiPasskey,
 } from "@/lib/auth/passkey";
 import {
   galatAuth,
@@ -28,7 +27,7 @@ import {
 export function MasukPasskey({ redirect }: { redirect: string }) {
   const router = useRouter();
   const [didukung, setDidukung] = useState(false);
-  const [pernah, setPernah] = useState(false);
+  const [terdaftar, setTerdaftar] = useState(false);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState<GalatAuth | null>(null);
   const sekarang = useSekarang(galat?.sampaiMs !== undefined);
@@ -38,7 +37,7 @@ export function MasukPasskey({ redirect }: { redirect: string }) {
     let aktif = true;
     void passkeyDidukung().then((ya) => {
       if (!aktif) return;
-      setPernah(passkeyPernahDipakai());
+      setTerdaftar(kunciPerangkat().length > 0);
       setDidukung(ya);
     });
     return () => {
@@ -53,7 +52,6 @@ export function MasukPasskey({ redirect }: { redirect: string }) {
     setGalat(null);
     try {
       const { tujuan } = await passkeyKlien.masuk(redirect);
-      tandaiPasskey(true);
       toast.success("Berhasil masuk", {
         description: "Mengalihkan ke ruang kerja Anda…",
       });
@@ -95,9 +93,9 @@ export function MasukPasskey({ redirect }: { redirect: string }) {
           <KotakGalatAuth galat={galat} sekarang={sekarang} />
         </div>
       ) : (
-        !pernah && (
+        !terdaftar && (
           <p className="mt-2 text-center text-xs leading-relaxed text-muted-foreground">
-            Aktifkan dulu setelah masuk: Profil, tab Passkey.
+            Daftarkan dulu laptop ini setelah masuk: Profil, tab Sidik Jari.
           </p>
         )
       )}

@@ -46,6 +46,7 @@ uuid.workspace = true
 webpush = { path = "../../crates/adapters/webpush" }
 
 [dev-dependencies]
+base64.workspace = true
 ews = { path = "../../crates/contexts/ews" }
 harga = { path = "../../crates/contexts/harga" }
 ingestion = { path = "../../crates/contexts/ingestion" }

@@ -1,5 +1,5 @@
 import { EVALUASI_KOSONG, STATUS_EVALUASI_KOSONG, type EvaluasiModel, type StatusEvaluasi } from "./evaluasi-model";
-import { adminFetch, ApiError, apiFetch, apiFetchEnvelope, mockDelay, MODE_MOCK } from "./client";
+import { adminFetch, ApiError, apiFetch, apiFetchEnvelope, apiFetchGambar, mockDelay, MODE_MOCK } from "./client";
 import { getLingkunganData } from "@/lib/stores/ui-store";
 import {
   ringkasanEksekutifKosong,
@@ -36,8 +36,8 @@ import {
 import { mockAktivitasLapangan, mockAktivitasPetugas, mockLogistik, mockProdusen, mockStok } from "./dashboard-operasional-mock";
 import { toSiklusAktif, type SiklusAktif, type SiklusAktifResponse } from "./siklus";
 import {
-  filterMockEntri, ringkasanDariEntri, toEntriHarga, toHargaQuery, toRiwayatStatus, toDetailHarga,
-  type DetailHarga, type EntriHargaResponse, type HargaDetailResponse, type HargaParams, type RincianBulk, type RiwayatStatus, type RiwayatStatusResponse, type RingkasanHarga,
+  filterMockEntri, ringkasanDariEntri, toEntriHarga, toHargaQuery, toRiwayatStatus, toDetailHarga, pathFotoHarga,
+  type DetailHarga, type EntriHargaResponse, type HargaDetailResponse, type HargaParams, type UkuranFoto, type RincianBulk, type RiwayatStatus, type RiwayatStatusResponse, type RingkasanHarga,
 } from "./harga";
 import { toLineageHarga, type LineageResponse } from "./harga-lineage";
 import { mockLineageById } from "./harga-lineage-mock";
@@ -322,6 +322,8 @@ export const api = {
     /** Bukti dan bendera validasi otomatis satu entri; mode mock tidak punya data ini. */
     detail: (id: string): Promise<DetailHarga> =>
       MODE_MOCK ? mockDelay({ bendera: [] }) : apiFetch<HargaDetailResponse>(`/v1/harga/${encodeURIComponent(id)}`).then(toDetailHarga),
+    /** Foto bukti satu entri; mode mock tidak punya berkas foto. */
+    foto: (id: string, ukuran: UkuranFoto): Promise<Blob> => apiFetchGambar(pathFotoHarga(id, ukuran)),
     /** Perpindahan status satu entri; mode mock tidak punya riwayat tersimpan. */
     riwayat: (id: string): Promise<RiwayatStatus[]> =>
       MODE_MOCK ? mockDelay([]) : apiFetch<RiwayatStatusResponse[]>(`/v1/harga/${encodeURIComponent(id)}/riwayat`).then((rows) => rows.map(toRiwayatStatus)),

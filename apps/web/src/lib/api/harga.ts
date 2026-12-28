@@ -106,6 +106,12 @@ export function toHargaQuery(p: HargaParams = {}): string {
   return `?${qs.toString()}`;
 }
 
+/** `thumb`: JPEG kecil (sisi terpanjang 160 px); `asli`: berkas yang dikirim petugas, sampai 5 MB. */
+export type UkuranFoto = "thumb" | "asli";
+
+export const pathFotoHarga = (id: string, ukuran: UkuranFoto) =>
+  `/v1/lapangan/harga/${encodeURIComponent(id)}/foto?ukuran=${ukuran}`;
+
 /** Penyaring yang sama dengan server, untuk data mock. */
 export function filterMockEntri(
   rows: EntriHarga[],
@@ -195,15 +201,27 @@ export interface FlagValidasiResponse {
 export interface HargaDetailResponse extends EntriHargaResponse {
   lat?: number | null;
   lng?: number | null;
+  pasar_lat?: number | null;
+  pasar_lng?: number | null;
+  pasar_radius_meter?: number | null;
   foto_url?: string | null;
   catatan?: string | null;
   flag_validasi: FlagValidasiResponse;
 }
 
-/** Bukti dan bendera validasi otomatis satu entri, untuk panel detail. */
+/** Titik pasar dan radius geofence-nya menurut master data. */
+export interface LokasiPasar {
+  lat: number;
+  lng: number;
+  radiusMeter?: number;
+}
+
+/** Bukti dan bendera validasi otomatis satu entri, untuk modal detail. */
 export interface DetailHarga {
   lat?: number;
   lng?: number;
+  /** Tidak ada bila pasarnya tidak tercatat di master data. */
+  pasar?: LokasiPasar;
   fotoUrl?: string;
   /** Penjelasan petugas, mis. mengapa harganya berbeda. */
   catatan?: string;
@@ -232,6 +250,9 @@ export function toDetailHarga(r: HargaDetailResponse): DetailHarga {
   return {
     lat: r.lat ?? undefined,
     lng: r.lng ?? undefined,
+    ...(r.pasar_lat != null && r.pasar_lng != null
+      ? { pasar: { lat: r.pasar_lat, lng: r.pasar_lng, radiusMeter: r.pasar_radius_meter ?? undefined } }
+      : {}),
     fotoUrl: r.foto_url ?? undefined,
     catatan: r.catatan || undefined,
     median: r.flag_validasi.median || undefined,

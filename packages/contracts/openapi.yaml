@@ -2755,8 +2755,9 @@ paths:
         (hanya petugas pencatat), `harga.validasi` untuk validasi, tolak, dan kembalikan, `harga.publikasi`
         untuk publikasi. Validator dan penerbit tidak boleh sama dengan petugas pencatat, dan penerbit tidak boleh
         sama dengan validator entri itu, jadi pencatat, validator, dan penerbit adalah tiga orang berbeda
-        (pemisahan tugas, juga dijaga CHECK `chk_entri_harga_pemisahan_tugas` dan `chk_entri_harga_pemisahan_penerbit`
-        di basis data). Percobaan yang melanggarnya dilaporkan `pemisahan_tugas` dan dicatat di audit dengan hasil
+        (pemisahan tugas, juga dijaga CHECK `chk_entri_harga_pemisahan_tugas`, `chk_entri_harga_pemisahan_penerbit`,
+        dan trigger `trg_entri_harga_penerbit` di basis data). Pengecualian: Superadmin (`ADMIN_SISTEM`) boleh
+        menerbitkan entri yang ia validasi sendiri, tetapi tetap tidak boleh memutus entri yang ia catat sendiri. Percobaan yang melanggarnya dilaporkan `pemisahan_tugas` dan dicatat di audit dengan hasil
         `DITOLAK`. Entri yang dilewati dilaporkan di `rincian` beserta sebabnya.
         Entri di luar cakupan baris aktor (Koordinator dan Agregator: di luar kabupaten tugasnya dan bukan
         catatannya; Mahasiswa: bukan catatannya) tidak dikunci dan tidak diubah, dan dilaporkan `tidak_ditemukan`,
@@ -11392,6 +11393,17 @@ components:
                 lng:
                   type: number
                   nullable: true
+                pasar_lat:
+                  type: number
+                  nullable: true
+                  description: Titik pasar dari master data; null bila pasarnya tidak ada di master.
+                pasar_lng:
+                  type: number
+                  nullable: true
+                pasar_radius_meter:
+                  type: integer
+                  nullable: true
+                  description: Radius geofence pasar.
                 foto_url:
                   type: string
                   nullable: true

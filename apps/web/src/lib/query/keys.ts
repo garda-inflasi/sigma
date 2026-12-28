@@ -1,7 +1,7 @@
 import type { FilterRiwayat } from "@/lib/api/riwayat-pipeline";
 import type { AuditFilter } from "@/lib/api/audit";
 import type { FilterOperasional, SaringanOperasional } from "@/lib/api/dashboard";
-import type { HargaParams } from "@/lib/api/harga";
+import type { HargaParams, UkuranFoto } from "@/lib/api/harga";
 import type { ColdStorageParams } from "@/lib/api/cold-storage-query";
 import type { ParamDaftarDataset, SaringPratinjau } from "@/lib/api/crawler-dataset";
 import type { FilterIndikator } from "@/lib/api/indikator";
@@ -76,6 +76,7 @@ export const qk = {
     list: (params: HargaParams = {}) => ["harga", "list", params, env()] as const,
     saya: () => ["harga", "saya", env()] as const,
     detail: (id: string) => ["harga", "detail", id, env()] as const,
+    foto: (id: string, ukuran: UkuranFoto) => ["harga", "foto", id, ukuran, env()] as const,
     riwayat: (id: string) => ["harga", "riwayat", id, env()] as const,
     lineage: (id: string) => ["harga", "lineage", id, env()] as const,
     ringkasan: (hari: number) => ["harga", "ringkasan", hari, env()] as const,

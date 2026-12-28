@@ -137,6 +137,7 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "backoffice",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "cold-storage",

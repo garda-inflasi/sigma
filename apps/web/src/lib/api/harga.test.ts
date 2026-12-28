@@ -200,6 +200,12 @@ describe("toDetailHarga", () => {
   const dasar = { ...respons, lat: 5.56, lng: 95.32, foto_url: null };
   const bersih = { di_luar_rentang: false, outlier: false, duplikat: false, luar_geofence: false, tanpa_lokasi: false, bentrok: false };
 
+  it("titik pasar hanya ada bila pasarnya tercatat di master", () => {
+    const pasar = (lat: number | null) => toDetailHarga({ ...dasar, pasar_lat: lat, pasar_lng: 95.32, pasar_radius_meter: 400, flag_validasi: bersih }).pasar;
+    assert.deepEqual(pasar(5.55), { lat: 5.55, lng: 95.32, radiusMeter: 400 });
+    assert.equal(pasar(null), undefined);
+  });
+
   it("mengurutkan bendera yang menyala dari yang paling berat", () => {
     const detail = toDetailHarga({ ...dasar, flag_validasi: { ...bersih, luar_geofence: true, di_luar_rentang: true, outlier: true, median: 52000, jarak_meter: 2200 } });
 

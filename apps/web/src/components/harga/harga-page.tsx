@@ -1,16 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
-import { Check, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { DataTable, type GroupBy } from "@/components/data-table/data-table";
 import {
   HalamanPas,
@@ -18,224 +8,30 @@ import {
   RingkasanKeputusan,
   type ItemRingkas,
 } from "@/components/garda/halaman-pas";
-import {
-  ActivityTimeline,
-  ChecklistProgress,
-  InspectorRingkasan,
-  InspectorSection,
-  MetaGrid,
-  MetaItem,
-  type TimelineEntry,
-} from "@/components/garda/inspector";
 import { Istilah } from "@/components/garda/istilah";
 import { PageHeader } from "@/components/garda/page-header";
-import { PanelGalat } from "@/components/garda/panel-galat";
-import { Shimmer } from "@/components/garda/shimmer";
-import { STATUS_ENTRI, StatusBadge } from "@/components/garda/status-badge";
+import { STATUS_ENTRI } from "@/components/garda/status-badge";
 import { FilterSelect } from "@/components/master/filter-select";
 import { Button } from "@/components/ui/button";
 import type { EntriHarga, StatusEntri } from "@/lib/data/types";
-import { toneClass } from "@/lib/design/tokens";
 import { GLOSARIUM } from "@/lib/glosarium";
-import {
-  formatAngka,
-  formatPersen,
-  formatRupiah,
-  formatTanggal,
-} from "@/lib/format";
+import { formatAngka } from "@/lib/format";
 import { useTabHalaman } from "@/lib/hooks/use-tab-halaman";
-import { fadeUp, stagger } from "@/lib/motion/presets";
-import { Camera, MapPin, MapPinOff } from "lucide-react";
 import { HARGA_PAGE_LIMIT, type HargaParams } from "@/lib/api/harga";
-import { MODE_MOCK } from "@/lib/api/client";
-import {
-  useDetailHarga,
-  useEntriHarga,
-  useRingkasanHarga,
-  useRiwayatStatus,
-} from "@/lib/query/hooks";
+import { useEntriHarga, useRingkasanHarga } from "@/lib/query/hooks";
 import { qk } from "@/lib/query/keys";
-import { cn } from "@/lib/utils";
+import { DetailEntriDialog } from "./detail-entri-dialog";
 import {
   FACET_STATUS_ENTRI,
   useHargaBulkActions,
   useHargaColumns,
 } from "./harga-table";
-import { LineageEntri } from "./lineage-entri";
 
 const PILIHAN_STATUS = [
   "semua",
   ...(Object.keys(STATUS_ENTRI) as StatusEntri[]),
 ] as const;
-const ALUR: StatusEntri[] = ["DRAF", "DIAJUKAN", "DIVALIDASI", "DIPUBLIKASI"];
-/** Entri KONFLIK sudah dicatat, tetapi belum diajukan: petugasnya masih harus mengecek harganya. */
-const posisiAlur = (s: StatusEntri) => (s === "KONFLIK" ? 0 : ALUR.indexOf(s));
 const getId = (r: EntriHarga) => r.id;
-
-/** Arti deviasi satu entri dalam kalimat, memakai ambang warna yang sama dengan tabel. */
-function artiDeviasi(pct: number) {
-  const a = Math.abs(pct);
-  if (a === 0) return "Sama dengan median 7 hari pasar ini.";
-  const posisi = `${formatPersen(a)} ${pct > 0 ? "di atas" : "di bawah"} median 7 hari pasar ini`;
-  if (a > 25) return `${posisi}. Periksa lebih dulu sebelum divalidasi.`;
-  if (a > 10) return `${posisi}. Perlu dicermati.`;
-  return `${posisi}. Selisihnya kecil.`;
-}
-
-/** Timeline alur entri: draf → diajukan → divalidasi → dipublikasi (atau ditolak). */
-function AlurEntri({ e }: { e: EntriHarga }) {
-  const ditolak = e.status === "DITOLAK";
-  const idx = ditolak ? 1 : posisiAlur(e.status);
-  const label: Record<StatusEntri, string> = {
-    DRAF: "Dicatat agen",
-    DIAJUKAN: "Diajukan & cek otomatis",
-    DIVALIDASI: "Divalidasi koordinator",
-    DIPUBLIKASI: "Dipublikasi ke gold layer",
-    DITOLAK: "Ditolak",
-    KONFLIK: "Perlu dicek petugas",
-  };
-  return (
-    <motion.ol
-      variants={stagger(0.08)}
-      initial="hidden"
-      animate="show"
-      className="relative space-y-4 pl-7"
-    >
-      <span className="absolute top-2 bottom-2 left-[9px] w-0.5 bg-border" />
-      {[...ALUR, ...(ditolak ? (["DITOLAK"] as StatusEntri[]) : [])].map(
-        (s, i) => {
-          const done = ditolak ? i <= 1 || s === "DITOLAK" : i <= idx;
-          const tone = s === "DITOLAK" ? "defisit" : done ? "data" : "netral";
-          return (
-            <motion.li key={s} variants={fadeUp} className="relative">
-              <span
-                className={cn(
-                  "absolute top-0.5 -left-7 grid size-5 place-items-center rounded-full text-white",
-                  done ? toneClass[tone].bg : "bg-navy-300",
-                )}
-              >
-                {s === "DITOLAK" ? (
-                  <X className="size-3" />
-                ) : done ? (
-                  <Check className="size-3" />
-                ) : null}
-              </span>
-              <p
-                className={cn(
-                  "text-[13px]",
-                  done ? "font-medium" : "text-muted-foreground",
-                )}
-              >
-                {label[s]}
-              </p>
-              {done && s === "DRAF" && (
-                <p className="text-xs text-muted-foreground">
-                  {e.petugasNama},{" "}
-                  <span className="num">
-                    {formatTanggal(e.dicatatPada, "d MMM HH.mm")}
-                  </span>
-                </p>
-              )}
-              {done && s === "DIAJUKAN" && (
-                <p className="text-xs text-muted-foreground">
-                  Rentang wajar, outlier, geofence, duplikasi
-                </p>
-              )}
-            </motion.li>
-          );
-        },
-      )}
-    </motion.ol>
-  );
-}
-
-/** Bendera validasi otomatis, lokasi GPS, dan bukti satu entri dari server. */
-function BuktiOtomatis({ id }: { id: string }) {
-  const { data, isLoading, isError, error } = useDetailHarga(id);
-  if (isLoading)
-    return (
-      <div role="status" aria-label="Memuat cek otomatis">
-        <Shimmer className="h-10 w-full" />
-      </div>
-    );
-  if (isError)
-    return <PanelGalat judul="Cek otomatis gagal dimuat." error={error} />;
-  if (!data) return null;
-  return (
-    <div className="space-y-3">
-      {data.bendera.length > 0 ? (
-        <ul className="space-y-1.5">
-          {data.bendera.map((b) => (
-            <li
-              key={b.kode}
-              className="flex items-start gap-2 rounded-md bg-waspada-soft px-3 py-2 text-[13px] text-waspada-ink"
-            >
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-              {b.label}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-md bg-normal-soft px-3 py-2 text-[13px] text-normal-ink">
-          Lolos semua cek otomatis.
-        </p>
-      )}
-      {data.catatan && (
-        <p className="rounded-md bg-muted p-3 text-[13px] whitespace-pre-line">
-          <span className="font-medium">Catatan petugas:</span> {data.catatan}
-        </p>
-      )}
-      {data.lat !== undefined && data.lng !== undefined && (
-        <p className="text-xs text-muted-foreground">
-          Lokasi GPS{" "}
-          <span className="num">
-            {data.lat.toFixed(5)}, {data.lng.toFixed(5)}
-          </span>
-          {data.jarakMeter ? (
-            <> ({data.jarakMeter.toLocaleString("id-ID")} m dari pasar)</>
-          ) : null}{" "}
-          <a
-            className="text-data-700 underline-offset-4 hover:underline"
-            href={`https://www.openstreetmap.org/?mlat=${data.lat}&mlon=${data.lng}#map=17/${data.lat}/${data.lng}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Buka peta
-          </a>
-        </p>
-      )}
-      {data.median ? (
-        <p className="text-xs text-muted-foreground">
-          Pembanding <span className="num">{formatRupiah(data.median)}</span>
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-/** Linimasa perpindahan status dari server: siapa, kapan, dan alasannya. */
-function RiwayatEntri({ id }: { id: string }) {
-  const { data, isLoading, isError, error } = useRiwayatStatus(id);
-  if (isLoading)
-    return (
-      <div role="status" aria-label="Memuat riwayat" className="space-y-3">
-        <Shimmer className="h-10 w-full" />
-        <Shimmer className="h-10 w-full" />
-      </div>
-    );
-  if (isError)
-    return <PanelGalat judul="Riwayat status gagal dimuat." error={error} />;
-  const entries: TimelineEntry[] = (data ?? []).map((h, i) => ({
-    id: `${h.ke}-${h.waktu}-${i}`,
-    title: STATUS_ENTRI[h.ke].label,
-    meta: `${h.olehNama ?? "Sistem"}, ${formatTanggal(h.waktu, "d MMM HH.mm")}`,
-    note: h.alasan ?? undefined,
-    tone: h.ke === "DITOLAK" ? "defisit" : "data",
-  }));
-  return (
-    <ActivityTimeline entries={entries} empty="Belum ada riwayat status." />
-  );
-}
 
 /** Urutan tampil grup status: yang butuh tindakan lebih dulu. */
 const URUTAN_GRUP: StatusEntri[] = [
@@ -339,16 +135,6 @@ export function HargaPage() {
     },
   ];
 
-  const alur = ALUR.map((st) => ({
-    id: st,
-    label: STATUS_ENTRI[st].label,
-    done: detail
-      ? detail.status === "DITOLAK"
-        ? st === "DRAF" || st === "DIAJUKAN"
-        : ALUR.indexOf(st) <= posisiAlur(detail.status)
-      : false,
-  }));
-
   return (
     <HalamanPas>
       <PageHeader
@@ -431,112 +217,7 @@ export function HargaPage() {
           }
         />
       </IsiPas>
-      <Sheet
-        open={!!detail}
-        onOpenChange={(o: boolean) => !o && setDetail(null)}
-      >
-        <SheetContent className="sm:max-w-lg">
-          {detail && (
-            <>
-              <SheetHeader>
-                <SheetTitle>{detail.komoditasNama}</SheetTitle>
-                <SheetDescription>
-                  {detail.pasarNama}, {detail.wilayah}
-                </SheetDescription>
-              </SheetHeader>
-              <SheetBody>
-                <InspectorRingkasan
-                  className="border-b-0"
-                  status={
-                    <StatusBadge tone={STATUS_ENTRI[detail.status].tone}>
-                      {STATUS_ENTRI[detail.status].label}
-                    </StatusBadge>
-                  }
-                  nilai={
-                    <>
-                      {formatRupiah(detail.harga)}
-                      <span className="text-sm font-normal text-muted-foreground">
-                        /{detail.satuan}
-                      </span>
-                    </>
-                  }
-                  keterangan={artiDeviasi(detail.deviasiPct)}
-                />
-                <InspectorSection title="Rincian">
-                  <MetaGrid>
-                    <MetaItem label="Deviasi (median 7 hari)">
-                      <span className="num">
-                        {formatPersen(detail.deviasiPct, { signed: true })}
-                      </span>
-                    </MetaItem>
-                    <MetaItem label="Petugas">{detail.petugasNama}</MetaItem>
-                    <MetaItem label="Dicatat">
-                      <span className="num">
-                        {formatTanggal(detail.dicatatPada, "d MMM yyyy, HH.mm")}
-                      </span>
-                    </MetaItem>
-                    <MetaItem label="Kualitas / tipe">
-                      {detail.kualitas} · {detail.tipe}
-                    </MetaItem>
-                    <MetaItem label="Foto">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Camera
-                          className="size-3.5 text-muted-foreground"
-                          strokeWidth={1.75}
-                        />
-                        {detail.adaFoto ? "Terlampir" : "Tanpa foto"}
-                      </span>
-                    </MetaItem>
-                    <MetaItem label="Lokasi">
-                      {detail.dalamGeofence ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin
-                            className="size-3.5 text-normal-ink"
-                            strokeWidth={1.75}
-                          />
-                          Dalam geofence
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPinOff
-                            className="size-3.5 text-waspada-ink"
-                            strokeWidth={1.75}
-                          />
-                          Di luar geofence
-                        </span>
-                      )}
-                    </MetaItem>
-                  </MetaGrid>
-                  {detail.alasanPenolakan && (
-                    <p className="rounded-md bg-defisit-soft p-3 text-[13px] text-defisit-ink">
-                      <span className="font-medium">Alasan penolakan:</span>{" "}
-                      {detail.alasanPenolakan}
-                    </p>
-                  )}
-                </InspectorSection>
-                <InspectorSection title="Progres alur">
-                  <ChecklistProgress label="Progres alur entri" items={alur} />
-                </InspectorSection>
-                {!MODE_MOCK && (
-                  <InspectorSection title="Cek otomatis">
-                    <BuktiOtomatis id={detail.id} />
-                  </InspectorSection>
-                )}
-                <InspectorSection title="Aktivitas">
-                  {MODE_MOCK ? (
-                    <AlurEntri e={detail} />
-                  ) : (
-                    <RiwayatEntri id={detail.id} />
-                  )}
-                </InspectorSection>
-                <InspectorSection title="Asal data">
-                  <LineageEntri id={detail.id} />
-                </InspectorSection>
-              </SheetBody>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+      <DetailEntriDialog entri={detail} onTutup={() => setDetail(null)} />
     </HalamanPas>
   );
 }

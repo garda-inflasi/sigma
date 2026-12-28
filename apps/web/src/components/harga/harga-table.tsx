@@ -2,7 +2,6 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import {
-  Camera,
   CheckCheck,
   Download,
   MapPinOff,
@@ -24,6 +23,7 @@ import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { useBulkAction } from "@/lib/query/hooks";
 import { qk } from "@/lib/query/keys";
 import { cn } from "@/lib/utils";
+import { FotoBukti } from "./foto-bukti";
 
 export function useHargaColumns(opts: { ringkas?: boolean } = {}) {
   return useMemo<ColumnDef<EntriHarga>[]>(() => {
@@ -100,13 +100,7 @@ export function useHargaColumns(opts: { ringkas?: boolean } = {}) {
         enableSorting: false,
         cell: ({ row: { original: r } }) => (
           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-            <Camera
-              className={cn(
-                "size-4",
-                r.adaFoto ? "text-data-600" : "opacity-25",
-              )}
-              aria-label={r.adaFoto ? "Ada foto" : "Tanpa foto"}
-            />
+            <FotoBukti entri={r} />
             {!r.dalamGeofence && (
               <MapPinOff
                 className="size-4 text-waspada"
@@ -152,9 +146,7 @@ export function useHargaColumns(opts: { ringkas?: boolean } = {}) {
     return opts.ringkas
       ? cols.filter(
           (c) =>
-            !["bukti", "petugasNama"].includes(
-              (c.id ?? (c as { accessorKey?: string }).accessorKey) as string,
-            ),
+            (c as { accessorKey?: string }).accessorKey !== "petugasNama",
         )
       : cols;
   }, [opts.ringkas]);

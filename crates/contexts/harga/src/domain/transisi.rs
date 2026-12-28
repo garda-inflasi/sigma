@@ -71,15 +71,21 @@ impl AksiHarga {
     /// `None` when the actor may apply this action to an entry in `status`, otherwise the reason code.
     ///
     /// Three-role separation: the recorder may not validate, reject or publish their own entry, and the
-    /// validator may not publish what they validated.
-    pub fn periksa(self, status: &str, aktor_pencatat: bool, aktor_validator: bool) -> Option<&'static str> {
+    /// validator may not publish what they validated. Only the superadmin may do both of the last two.
+    pub fn periksa(
+        self,
+        status: &str,
+        aktor_pencatat: bool,
+        aktor_validator: bool,
+        is_superadmin: bool,
+    ) -> Option<&'static str> {
         if !self.dari().contains(&status) {
             return Some(SEBAB_STATUS);
         }
         match self {
             Self::Ajukan if !aktor_pencatat => Some(SEBAB_BUKAN_PEMILIK),
             Self::Validasi | Self::Tolak | Self::Publikasi if aktor_pencatat => Some(SEBAB_PEMISAHAN_TUGAS),
-            Self::Publikasi if aktor_validator => Some(SEBAB_PEMISAHAN_TUGAS),
+            Self::Publikasi if aktor_validator && !is_superadmin => Some(SEBAB_PEMISAHAN_TUGAS),
             _ => None,
         }
     }
@@ -92,13 +98,13 @@ mod tests {
     #[test]
     fn status_order_is_enforced() {
         assert_eq!(
-            AksiHarga::Publikasi.periksa("DIAJUKAN", false, false),
+            AksiHarga::Publikasi.periksa("DIAJUKAN", false, false, false),
             Some(SEBAB_STATUS)
         );
-        assert_eq!(AksiHarga::Publikasi.periksa("DIVALIDASI", false, false), None);
-        assert_eq!(AksiHarga::Kembalikan.periksa("DIVALIDASI", false, true), None);
+        assert_eq!(AksiHarga::Publikasi.periksa("DIVALIDASI", false, false, false), None);
+        assert_eq!(AksiHarga::Kembalikan.periksa("DIVALIDASI", false, true, false), None);
         assert_eq!(
-            AksiHarga::Validasi.periksa("DITOLAK", false, false),
+            AksiHarga::Validasi.periksa("DITOLAK", false, false, false),
             Some(SEBAB_STATUS)
         );
     }
@@ -106,24 +112,43 @@ mod tests {
     #[test]
     fn three_roles_stay_separate() {
         for aksi in [AksiHarga::Validasi, AksiHarga::Tolak] {
-            assert_eq!(aksi.periksa("DIAJUKAN", true, false), Some(SEBAB_PEMISAHAN_TUGAS));
+            assert_eq!(aksi.periksa("DIAJUKAN", true, false, false), Some(SEBAB_PEMISAHAN_TUGAS));
         }
         assert_eq!(
-            AksiHarga::Publikasi.periksa("DIVALIDASI", false, true),
+            AksiHarga::Publikasi.periksa("DIVALIDASI", false, true, false),
             Some(SEBAB_PEMISAHAN_TUGAS)
         );
         assert_eq!(
-            AksiHarga::Ajukan.periksa("DRAF", false, false),
+            AksiHarga::Ajukan.periksa("DRAF", false, false, false),
             Some(SEBAB_BUKAN_PEMILIK)
         );
-        assert_eq!(AksiHarga::Ajukan.periksa("DRAF", true, false), None);
+        assert_eq!(AksiHarga::Ajukan.periksa("DRAF", true, false, false), None);
+    }
+
+    #[test]
+    fn the_superadmin_may_validate_and_publish_the_same_entry() {
+        let periksa = |aksi: AksiHarga, status, pencatat, validator| aksi.periksa(status, pencatat, validator, true);
+        assert_eq!(periksa(AksiHarga::Validasi, "DIAJUKAN", false, false), None);
+        assert_eq!(periksa(AksiHarga::Publikasi, "DIVALIDASI", false, true), None);
+        // The order of the steps stays, and nobody judges a price they recorded.
+        assert_eq!(
+            periksa(AksiHarga::Publikasi, "DIAJUKAN", false, false),
+            Some(SEBAB_STATUS)
+        );
+        for (aksi, status) in [
+            (AksiHarga::Validasi, "DIAJUKAN"),
+            (AksiHarga::Tolak, "DIAJUKAN"),
+            (AksiHarga::Publikasi, "DIVALIDASI"),
+        ] {
+            assert_eq!(periksa(aksi, status, true, true), Some(SEBAB_PEMISAHAN_TUGAS));
+        }
     }
 
     #[test]
     fn a_conflict_is_settled_by_its_owner_only() {
-        assert_eq!(AksiHarga::Ajukan.periksa("KONFLIK", true, false), None);
+        assert_eq!(AksiHarga::Ajukan.periksa("KONFLIK", true, false, false), None);
         assert_eq!(
-            AksiHarga::Ajukan.periksa("KONFLIK", false, false),
+            AksiHarga::Ajukan.periksa("KONFLIK", false, false, false),
             Some(SEBAB_BUKAN_PEMILIK)
         );
         for aksi in [
@@ -133,7 +158,7 @@ mod tests {
             AksiHarga::Kembalikan,
         ] {
             assert_eq!(
-                aksi.periksa("KONFLIK", false, false),
+                aksi.periksa("KONFLIK", false, false, false),
                 Some(SEBAB_STATUS),
                 "{aksi:?}"
             );

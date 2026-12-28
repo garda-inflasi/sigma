@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Extension, Path};
+use axum::extract::{Extension, Path, Query};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -47,7 +47,7 @@ pub const LAPANGAN_ROUTE_SPECS: &[(Method, &str, &str, usize, u64, &str)] = &[
     (Method::POST, "/v1/lapangan/tugas/bulk", IZIN_TUGAS, 256 * 1024, 15, "Tandai selesai atau unduh acuan beberapa tugas"),
     (Method::POST, "/v1/lapangan/harga", "harga.input", 64 * 1024, 10, "Kiriman harga sync PWA (reuse harga)"),
     (Method::POST, "/v1/lapangan/harga/{id}/foto", "harga.input", PHOTO_UPLOAD_LIMIT_BYTES, 30, "Upload foto bukti lapangan (maks 5 MB)"),
-    (Method::GET, "/v1/lapangan/harga/{id}/foto", "harga.input|harga.lihat|harga.validasi", 64 * 1024, 15, "Download foto bukti (nosniff)"),
+    (Method::GET, "/v1/lapangan/harga/{id}/foto", "harga.input|harga.lihat|harga.validasi", 64 * 1024, 45, "Foto bukti asli, atau kecil dengan ?ukuran=thumb (nosniff, ETag)"),
     (Method::GET, "/v1/lapangan/acuan", "harga.input", 64 * 1024, 10, "Data acuan offline PWA"),
     (Method::GET, "/v1/lapangan/kode-etik", IZIN_KODE_ETIK, 64 * 1024, 10, "Status & teks kode etik"),
     (Method::POST, "/v1/lapangan/kode-etik/setuju", IZIN_KODE_ETIK, 64 * 1024, 10, "Persetujuan kode etik pencacah"),
@@ -326,11 +326,35 @@ async fn upload_foto(
     hasil.await.unwrap_or_else(|r| *r)
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct FotoQuery {
+    ukuran: Option<String>,
+}
+
+fn ukuran_foto(q: &FotoQuery) -> Result<Ukuran, Box<Response>> {
+    match q.ukuran.as_deref() {
+        None | Some("" | "asli") => Ok(Ukuran::Asli),
+        Some("thumb") => Ok(Ukuran::Thumb),
+        Some(_) => Err(Box::new(galat(ProblemCode::ValidationFailed, "ukuran harus asli atau thumb"))),
+    }
+}
+
+/// Tags of `If-None-Match` without quotes and the weak mark a proxy may have added.
+fn tag_klien(headers: &HeaderMap) -> Vec<String> {
+    let nilai = headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok());
+    nilai
+        .flat_map(|v| v.split(','))
+        .map(|t| t.trim().trim_start_matches("W/").trim_matches('"').to_owned())
+        .collect()
+}
+
 /// Managers and validators see every photo, everybody else those from their own regency.
 async fn download_foto(
     deps: Option<Extension<G1LiveDeps>>,
     principal: Option<Extension<Principal>>,
     Path(entri_id): Path<i64>,
+    Query(q): Query<FotoQuery>,
+    headers: HeaderMap,
 ) -> Response {
     let hasil = async {
         let (p, pemilik_id) = pemanggil(principal)?;
@@ -343,17 +367,25 @@ async fn download_foto(
         let query = UnduhFotoQuery {
             entri_id,
             peminta: Peminta::Akses(AksesFoto { pemilik_id, semua, kabupaten_kode }),
-            ukuran: Ukuran::Asli,
-            sudah_punya: vec![],
+            ukuran: ukuran_foto(&q)?,
+            sudah_punya: tag_klien(&headers),
         };
         let foto = uc.unduh_foto.jalankan(query).await.map_err(galat_foto)?;
-        let mut resp = foto.isi.unwrap_or_default().into_response();
+        let mut resp = match foto.isi {
+            Some(isi) => isi.into_response(),
+            None => StatusCode::NOT_MODIFIED.into_response(),
+        };
         let ct = HeaderValue::from_str(&foto.mime)
             .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
         let h = resp.headers_mut();
         h.insert(header::CONTENT_TYPE, ct);
         h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
         h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("inline; filename=\"bukti-lapangan\""));
+        // Kept by the browser but asked for every time: the next account on this computer may not be allowed to see it.
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+        if let Ok(tag) = HeaderValue::from_str(&format!("\"{}\"", foto.tag)) {
+            h.insert(header::ETAG, tag);
+        }
         Ok::<_, Box<Response>>(resp)
     };
     hasil.await.unwrap_or_else(|r| *r)

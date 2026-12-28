@@ -24,11 +24,12 @@ export interface ApiEnvelope<T> {
   dataEnv?: LingkunganData;
 }
 
-async function kirimApi<T>(
+/** Mengirim permintaan ber-sesi; jawaban selain 2xx menjadi `ApiError`. */
+async function mintaApi(
   path: string,
   init: RequestInit & { idempotencyKey?: string },
   base = API_BASE,
-): Promise<ApiEnvelope<T> & { res: Response }> {
+): Promise<Response> {
   const { idempotencyKey, headers, ...rest } = init;
   const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
   const envAktif = getLingkunganData();
@@ -55,6 +56,15 @@ async function kirimApi<T>(
     const { message, detail } = (payload ?? {}) as { message?: string; detail?: string };
     throw new ApiError(res.status, message ?? detail ?? `Permintaan gagal (${res.status})`, payload);
   }
+  return res;
+}
+
+async function kirimApi<T>(
+  path: string,
+  init: RequestInit & { idempotencyKey?: string },
+  base = API_BASE,
+): Promise<ApiEnvelope<T> & { res: Response }> {
+  const res = await mintaApi(path, init, base);
   if (res.status === 204) return { data: undefined as T, res };
   const body = (await res.json()) as unknown;
   // Backend Go membungkus semua respons sebagai { code, message, data?, ml?, data_env? }.
@@ -86,6 +96,11 @@ async function kirimApi<T>(
 
 export async function apiFetch<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
   return (await kirimApi<T>(path, init)).data;
+}
+
+/** Isi berkas gambar dari API. */
+export async function apiFetchGambar(path: string): Promise<Blob> {
+  return (await mintaApi(path, { headers: { Accept: "image/*" } })).blob();
 }
 
 /** Seperti `apiFetch`, untuk rute admin yang diteruskan BFF. */

@@ -81,7 +81,7 @@ const ENTRI_KOLOM: &str = "e.id::text AS id, e.kode, e.komoditas_kode,
        (e.foto_url IS NOT NULL OR EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id)) AS ada_foto";
 
 /// `foto_url` follows the attachments; the column itself is only read for entries from before that.
-const DETAIL_KOLOM: &str = "e.lat, e.lng,
+const DETAIL_KOLOM: &str = "e.lat, e.lng, p.lat AS pasar_lat, p.lng AS pasar_lng, p.radius_meter AS pasar_radius_meter,
        CASE WHEN EXISTS (SELECT 1 FROM lampiran_entri l WHERE l.entri_id = e.id)
             THEN '/v1/lapangan/harga/' || e.id || '/foto' ELSE e.foto_url END AS foto_url, e.catatan, e.kode_pedagang,
        e.divalidasi_oleh::text AS divalidasi_oleh, e.divalidasi_pada,
@@ -366,7 +366,8 @@ impl PgOps0510 {
     }
 
     /// Apply one status change to many entries. Entries that may not change are skipped with a reason; the
-    /// others go through. Attempts that break the separation of duties are audited as `DITOLAK`.
+    /// others go through. Attempts that break the separation of duties are audited as `DITOLAK`; entries the
+    /// superadmin publishes after validating them are named in the audit as `rangkap_superadmin`.
     pub async fn bulk_harga_tx(
         &self,
         ids: &[i64],
@@ -402,6 +403,8 @@ impl PgOps0510 {
         .await
         .map_err(|e| map_db("bulk_harga_lock", e))?;
 
+        let is_superadmin = principal.is_some_and(|p| p.has_role("ADMIN_SISTEM"));
+        let mut rangkap: Vec<String> = Vec::new();
         let mut hasil = HasilBulkHarga::default();
         let mut dari: Vec<String> = Vec::new();
         let mut pemilik: BTreeMap<Uuid, Vec<i64>> = BTreeMap::new();
@@ -413,10 +416,13 @@ impl PgOps0510 {
             let status: String = row.get("status");
             let pencatat = row.get::<Option<Uuid>, _>("petugas_id") == Some(actor_id);
             let validator = row.get::<Option<Uuid>, _>("divalidasi_oleh") == Some(actor_id);
-            match aksi.periksa(&status, pencatat, validator) {
+            match aksi.periksa(&status, pencatat, validator, is_superadmin) {
                 Some(sebab) => hasil.dilewati.push((id, sebab)),
                 None => {
                     hasil.berhasil.push(id);
+                    if aksi == AksiHarga::Publikasi && validator {
+                        rangkap.push(id.to_string());
+                    }
                     dari.push(status);
                     if let Some(petugas) = row.get::<Option<Uuid>, _>("petugas_id") {
                         pemilik.entry(petugas).or_default().push(id);
@@ -466,8 +472,12 @@ impl PgOps0510 {
                 umumkan_penolakan(&mut tx, &pemilik).await?;
             }
             let ids: Vec<String> = hasil.berhasil.iter().map(i64::to_string).collect();
+            let mut metadata = json!({ "ids": ids, "gagal": hasil.dilewati.len(), "alasan": alasan });
+            if !rangkap.is_empty() {
+                metadata["rangkap_superadmin"] = json!(rangkap);
+            }
             let event = AuditWriteEvent {
-                metadata: Some(json!({ "ids": ids, "gagal": hasil.dilewati.len(), "alasan": alasan })),
+                metadata: Some(metadata),
                 ..AuditWriteEvent::baru(
                     Some(actor_id),
                     format!("HARGA_{}", aksi.nama()),

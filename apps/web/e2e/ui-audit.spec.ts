@@ -160,7 +160,7 @@ test.describe("interaksi UI baru", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("validasi harga: grup lipat, bilah aksi massal, dan drawer rincian", async ({ page }) => {
+  test("validasi harga: grup lipat, bilah aksi massal, dan modal rincian", async ({ page }) => {
     await masukSebagai(page, "manajerProgram");
     await buka(page, "/data/harga");
     await tungguTenang(page);

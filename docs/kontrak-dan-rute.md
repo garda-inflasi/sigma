@@ -22,6 +22,7 @@ Desember 2026. Skema EWS dijelaskan terpisah di [skema-ews.md](skema-ews.md).
 | `000164` | Kolom `entri_harga.akurasi_m`, `sumber_lokasi`, `perangkat_id`, `versi_app` (nullable, ber-`CHECK`); indeks `(petugas_id, dicatat_pada DESC, id DESC)` menggantikan `idx_entri_harga_petugas_dicatat`; `mv_kpi_operasional` dan `kinerja_petugas` mengecualikan `KONFLIK`. **API baru gagal tanpa `000163` dan `000164`.** |
 | `000165` | Kolom `refresh_tokens.perangkat_id`, `perangkat_nama`, `platform`, `versi_app`, `kota` (nullable); tabel `perangkat_push` (satu baris per pengguna dan perangkat, terikat sesi) dan trigger yang menghapusnya begitu sesi dicabut dari mana pun |
 | `000166` | Tabel `notifikasi_perangkat` (antrean push per HP: status, percobaan, unik per peristiwa dan perangkat) dan indeks tenggat `tugas_lapangan`. Down menghapus keduanya; notifikasi yang belum terkirim hilang. **`worker` baru gagal tanpa migrasi ini, dan harus menyala sebelum `api`/`api-mobile` baru:** `worker` lama memindahkan peristiwa push yang tidak dikenalnya ke dead letter. |
+| `000167` | Superadmin (`ADMIN_SISTEM`) boleh memublikasikan entri harga yang ia validasi sendiri. Bagian "penerbit bukan validator" dari CHECK `chk_entri_harga_pemisahan_penerbit` pindah ke trigger `trg_entri_harga_penerbit`, yang membaca peran penerbit; peran lain tetap ditolak. Penerbit bukan pencatat tetap berlaku bagi semua. Tanpa migrasi ini publikasi oleh superadmin atas validasinya sendiri dijawab 403. |
 
 Jalankan migrasi sebelum `api` yang baru: daftar proyeksi membaca `ml_forecast_series`. Skrip deploy sudah
 melakukannya. Di laptop, `api` tidak menjalankan migrasi sendiri, jadi pakai `make db/migrate`.
@@ -73,6 +74,7 @@ data kosong, sehingga semua migrasi diulang dari awal.
 | `GET /v1/lapangan/tugas/penerima` (web)        | Baru, izin `tugas.kelola`: petugas yang boleh diberi tugas oleh pemanggil. `GET /v1/lapangan/tugas*` di web juga memuat `petugas_id`. |
 | `POST /v1/lapangan/kode-etik/setuju` (web)     | Versi yang tidak aktif dijawab 404, juga bila dulu pernah disetujui (sebelumnya 200). |
 | `POST /v1/lapangan/harga/{id}/foto` (web)      | Mengganti foto entri yang sudah divalidasi atau dipublikasi dijawab 409. Hanya pemilik entri yang boleh mengunggah. |
+| `GET /v1/lapangan/harga/{id}/foto` (web)       | `?ukuran=thumb` (JPEG, sisi terpanjang 160 px) atau `asli` (bawaan, seperti sebelumnya); nilai lain 400. `ETag` per ukuran dan `If-None-Match` → 304. `Cache-Control: private, no-cache`: browser menyimpan foto, tetapi izin diperiksa setiap kali. |
 | api-mobile                                     | Kontraknya di `openapi/mobile.json`, bukan di sini. `GET /v1/harga/{id}` di sana juga terbuka untuk `harga.input` (hanya entri sendiri); di web tetap `harga.lihat`. |
 | `POST /v1/auth/change-password`, `/reset-password` (web) | Kata sandi baru yang sama dengan yang lama dijawab 400. |
 | Konfirmasi kata sandi di profil (web)          | Lebih dari 5 kali salah dijawab 429 (ganti kata sandi, 2FA). |

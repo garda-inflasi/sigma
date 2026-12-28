@@ -12,7 +12,7 @@ import { labelKode } from "@/lib/kode";
 import { ringkasHasilKartu, type AksiKartu, type BuatIntervensiInput, type KeputusanPersetujuan } from "@/lib/api/intervensi";
 import type { SumberBulkAksi } from "@/lib/api/sumber";
 import type { AuditFilter } from "@/lib/api/audit";
-import { ringkasSebab, type HargaParams } from "@/lib/api/harga";
+import { ringkasSebab, type HargaParams, type UkuranFoto } from "@/lib/api/harga";
 import { MASTER_BULK_LABEL, ringkasDitolak, type KecamatanParams, type MasterBulkAksi, type PedagangParams } from "@/lib/api/master";
 import { ENTITAS_LABEL, pesanGalatMaster, type EntitasPerubahan, type PerubahanParams, type UsulanBody } from "@/lib/api/master-perubahan";
 import { useOptionalSession } from "@/lib/auth/session-context";
@@ -403,6 +403,16 @@ export const useRiwayatHargaSaya = () => useQuery({ queryKey: qk.harga.saya(), q
 /** Bukti dan bendera validasi otomatis satu entri. */
 export const useDetailHarga = (id: string | undefined) =>
   useQuery({ queryKey: qk.harga.detail(id ?? ""), queryFn: () => api.harga.detail(id!), enabled: !!id });
+/** Foto bukti satu entri. Foto asli cepat dilepas dari memori karena bisa 5 MB per berkas. */
+export const useFotoHarga = (id: string, ukuran: UkuranFoto) =>
+  useQuery({
+    queryKey: qk.harga.foto(id, ukuran),
+    queryFn: () => api.harga.foto(id, ukuran),
+    staleTime: 5 * 60_000,
+    // Berkas yang memang tidak ada (entri lama) atau di luar izin tidak akan muncul bila diminta lagi.
+    retry: (gagal, e) => gagal < 1 && !(e instanceof ApiError && e.status < 500),
+    ...(ukuran === "asli" ? { gcTime: 30_000 } : {}),
+  });
 /** Perpindahan status satu entri (timeline detail). */
 export const useRiwayatStatus = (id: string | undefined) =>
   useQuery({ queryKey: qk.harga.riwayat(id ?? ""), queryFn: () => api.harga.riwayat(id!), enabled: !!id });

@@ -72,14 +72,14 @@ pub fn is_forbidden_during_impersonation(method: &str, path: &str) -> bool {
                 path,
                 "/v1/auth/me" | "/v1/auth/change-password" | "/v1/auth/logout-all"
             ) || [
-                    "/v1/auth/mfa",
-                    "/v1/auth/passkey",
-                    "/v1/auth/sessions",
-                    "/v1/users",
-                    "/v1/roles",
-                ]
-                .iter()
-                .any(|p| under(p))
+                "/v1/auth/mfa",
+                "/v1/auth/passkey",
+                "/v1/auth/sessions",
+                "/v1/users",
+                "/v1/roles",
+            ]
+            .iter()
+            .any(|p| under(p))
                 || under("/admin/v1/users")
                 || under("/admin/v1/roles"))
 }

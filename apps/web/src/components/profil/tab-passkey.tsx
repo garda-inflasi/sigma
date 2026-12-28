@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { WaktuRelatif } from "@/components/waktu/waktu-relatif";
 import { passkeyKlien, type Passkey } from "@/lib/api/passkey";
-import { passkeyDidukung, tandaiPasskey } from "@/lib/auth/passkey";
+import { passkeyDidukung } from "@/lib/auth/passkey";
 import { formatTanggal } from "@/lib/format";
 import { qk } from "@/lib/query/keys";
 
@@ -64,7 +64,7 @@ function BarisPasskey({
         variant="outline"
         size="sm"
         onClick={onHapus}
-        aria-label={`Hapus passkey ${passkey.nama}`}
+        aria-label={`Hapus ${passkey.nama}`}
         className="shrink-0 max-sm:h-11"
       >
         Hapus
@@ -73,7 +73,7 @@ function BarisPasskey({
   );
 }
 
-/** Tab "Passkey": mendaftarkan sidik jari perangkat ini untuk masuk, dan mencabut perangkat yang terdaftar. */
+/** Tab "Sidik Jari": mendaftarkan sidik jari perangkat ini untuk masuk, dan mencabut perangkat yang terdaftar. */
 export function TabPasskey() {
   const qc = useQueryClient();
   const { data, isPending, isError, error, refetch } = useQuery({
@@ -100,10 +100,9 @@ export function TabPasskey() {
   const daftarkan = useMutation({
     mutationFn: passkeyKlien.daftarkan,
     onSuccess: () => {
-      tandaiPasskey(true);
       tutup();
       void segarkan();
-      toast.success("Passkey aktif", {
+      toast.success("Sidik jari aktif", {
         description: "Lain kali Anda bisa masuk dengan sidik jari.",
       });
     },
@@ -111,11 +110,10 @@ export function TabPasskey() {
   const hapus = useMutation({
     mutationFn: (p: Passkey) => passkeyKlien.hapus(p.id),
     onSuccess: () => {
-      if (data?.length === 1) tandaiPasskey(false);
-      toast.success("Passkey dihapus");
+      toast.success("Perangkat dihapus");
     },
     onError: (err) =>
-      toast.error("Gagal menghapus passkey", { description: pesan(err) }),
+      toast.error("Gagal menghapus perangkat", { description: pesan(err) }),
     onSettled: () => {
       setDihapus(null);
       void segarkan();
@@ -190,7 +188,7 @@ export function TabPasskey() {
         <p className="text-xs leading-relaxed text-muted-foreground">
           Sidik jari tidak pernah dikirim ke server; yang disimpan hanya kunci
           publik. Hapus perangkat yang hilang atau tidak dipakai lagi. Jangan
-          daftarkan komputer bersama. Passkey ikut terhapus bila kata sandi
+          daftarkan komputer bersama. Pendaftaran ini ikut terhapus bila kata sandi
           diatur ulang.
         </p>
       </div>
@@ -213,7 +211,7 @@ export function TabPasskey() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Hapus passkey ini?</AlertDialogTitle>
+            <AlertDialogTitle>Hapus perangkat ini?</AlertDialogTitle>
             <AlertDialogDescription>
               {dihapus?.nama} tidak bisa dipakai masuk dengan sidik jari lagi.
               Sesi yang sedang berjalan tidak berakhir.

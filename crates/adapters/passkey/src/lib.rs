@@ -52,7 +52,10 @@ impl PasskeyAdapter {
             .domain()
             .ok_or_else(|| internal("alamat aplikasi harus memakai nama domain"))?;
         let webauthn = WebauthnBuilder::new(host, &origin)
-            .and_then(|b| b.rp_name(RP_NAME).build())
+            .and_then(|b| {
+                // On a developer's machine the web is opened through the proxy (80) or `next dev` (3000).
+                b.rp_name(RP_NAME).allow_any_port(host == "localhost").build()
+            })
             .map_err(internal)?;
         Ok(Self { webauthn })
     }

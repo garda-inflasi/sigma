@@ -90,7 +90,7 @@ async fn hapus(deps: Deps, principal: Caller, ip: Ip, headers: HeaderMap, Path(i
         let id = Uuid::parse_str(&id).map_err(|_| tolak(IdentitasError::PasskeyTidakAda))?;
         let (uc, asal) = identitas(&deps, &ip, &headers)?;
         uc.kelola_passkey.hapus(pemanggil.pengguna_id, id, asal).await.map_err(tolak)?;
-        Ok(pesan("Passkey dihapus"))
+        Ok(pesan("Perangkat dihapus"))
     };
     jawab(hapus.await)
 }

@@ -45,7 +45,7 @@ const NAMA_TAB = {
   profil: "Edit Profil",
   "ganti-password": "Ganti Kata Sandi",
   mfa: "Verifikasi 2 Langkah",
-  passkey: "Passkey",
+  passkey: "Sidik Jari",
   keamanan: "Perangkat & Sesi Aktif",
   aktivitas: "Aktivitas Akun",
 } as const;

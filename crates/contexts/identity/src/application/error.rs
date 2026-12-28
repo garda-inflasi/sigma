@@ -93,16 +93,18 @@ pub enum IdentitasError {
     KodeAktivasiSalah,
     #[error("MFA wajib untuk peran Anda dan tidak dapat dinonaktifkan")]
     MfaDiwajibkan,
-    #[error("masuk dengan passkey belum diaktifkan")]
+    #[error("masuk dengan sidik jari belum diaktifkan")]
     PasskeyNonaktif,
     /// The same for a device that is not enrolled, an inactive account and a wrong signature.
-    #[error("Passkey tidak dikenali. Masuk dengan kata sandi, lalu daftarkan perangkat ini di Profil.")]
+    #[error(
+        "Sidik jari perangkat ini tidak dikenali. Masuk dengan kata sandi, lalu daftarkan perangkat ini di Profil."
+    )]
     PasskeyDitolak,
-    #[error("Pendaftaran passkey tidak berhasil atau waktunya habis. Ulangi dari awal.")]
+    #[error("Pendaftaran sidik jari tidak berhasil atau waktunya habis. Ulangi dari awal.")]
     PasskeyGagalDaftar,
-    #[error("passkey tidak ditemukan")]
+    #[error("perangkat tidak ditemukan")]
     PasskeyTidakAda,
-    #[error("Jumlah passkey sudah maksimal. Hapus salah satu lebih dulu.")]
+    #[error("Jumlah perangkat sudah maksimal. Hapus salah satu lebih dulu.")]
     PasskeyPenuh,
     #[error(transparent)]
     Google(GalatGoogle),
